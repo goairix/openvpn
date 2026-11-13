@@ -1,0 +1,76 @@
+package policy
+
+import (
+	"net/netip"
+	"reflect"
+	"testing"
+)
+
+func TestNormalizeResource(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"10.30.0.5", "10.30.0.5/32"},
+		{"10.30.0.5/24", "10.30.0.0/24"},
+		{"2001:db8::1", ""},
+		{"10.30.0.5/33", ""},
+		{"example.org", ""},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			prefix, err := NormalizeResource(tc.value)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("accepted %q", tc.value)
+				}
+			} else if err != nil || prefix.String() != tc.want {
+				t.Fatalf("got %s, %v, want %s", prefix, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestInheritedGrants(t *testing.T) {
+	state := State{
+		Users:             []User{{ID: "user", Enabled: true, Departments: []string{"ldap:child", "ldap:other"}, Groups: []string{"ldap:group"}}},
+		Devices:           []Device{{UserID: "user", TunnelIP: netip.MustParseAddr("10.8.0.2"), Enabled: true}},
+		DepartmentParents: map[string]string{"ldap:child": "ldap:middle", "ldap:middle": "ldap:parent", "ldap:parent": "", "ldap:other": "", "other:parent": ""},
+		Resources: map[string]netip.Prefix{
+			"network": netip.MustParsePrefix("10.30.0.0/24"),
+			"host":    netip.MustParsePrefix("10.30.0.5/32"),
+			"group":   netip.MustParsePrefix("10.40.0.0/24"),
+			"foreign": netip.MustParsePrefix("10.50.0.0/24"),
+		},
+		Grants: []Grant{
+			{DepartmentSubject, "ldap:parent", "network"},
+			{UserSubject, "user", "host"},
+			{GroupSubject, "ldap:group", "group"},
+			{DepartmentSubject, "other:parent", "foreign"},
+		},
+	}
+	for _, want := range [][]string{{"10.30.0.0/24", "10.40.0.0/24"}, {"10.30.0.5/32", "10.40.0.0/24"}, {}} {
+		snapshot, err := BuildSnapshot(1, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, device := range snapshot.Devices {
+			for _, prefix := range device.Destinations {
+				got = append(got, prefix.String())
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		if len(state.Users[0].Departments) > 1 {
+			state.Users[0].Departments = []string{"ldap:other"}
+		} else {
+			state.Users[0].Enabled = false
+		}
+	}
+}
+
+func TestInvalidDepartmentTree(t *testing.T) {
+	for _, parents := range []map[string]string{{"a": "b", "b": "a"}, {"a": "b"}} {
+		if _, err := BuildSnapshot(1, State{DepartmentParents: parents}); err == nil {
+			t.Fatalf("accepted invalid department hierarchy: %v", parents)
+		}
+	}
+}
