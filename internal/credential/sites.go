@@ -28,7 +28,7 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 		return Delivery{}, domain.ErrForbidden
 	}
 	if !site.Enabled || site.Deleted || state.Instance == nil {
-		return Delivery{}, fmt.Errorf("站点未启用或 VPN 未配置")
+		return Delivery{}, fmt.Errorf("节点未启用或 VPN 未配置")
 	}
 	var binding domain.Device
 	for _, d := range state.Devices {
@@ -47,11 +47,11 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 		}
 		err = s.DB.Update(ctx, actor, "site.profile.issue "+id, func(st *domain.State) error {
 			if !st.User(actor).Can(domain.ModuleSites) || !reflect.DeepEqual(st.Sites[id], site) {
-				return fmt.Errorf("站点状态已变更")
+				return fmt.Errorf("节点状态已变更")
 			}
 			for _, d := range st.Devices {
 				if d.SiteID == id && !d.Revoked {
-					return fmt.Errorf("站点凭证已存在，请重试")
+					return fmt.Errorf("节点凭证已存在，请重试")
 				}
 			}
 			ip, err := domain.AllocateTunnelIP(st.Instance.TunnelNetwork, st.Devices)
@@ -73,7 +73,7 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 	if binding.Pending {
 		err = s.DB.Update(ctx, actor, "site.profile.activate "+id, func(st *domain.State) error {
 			if !st.User(actor).Can(domain.ModuleSites) || !reflect.DeepEqual(st.Sites[id], site) {
-				return fmt.Errorf("站点状态已变更")
+				return fmt.Errorf("节点状态已变更")
 			}
 			for i := range st.Devices {
 				d := &st.Devices[i]
@@ -83,7 +83,7 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 					return nil
 				}
 			}
-			return fmt.Errorf("站点凭证状态已变更")
+			return fmt.Errorf("节点凭证状态已变更")
 		})
 		if err != nil {
 			return Delivery{}, err
@@ -98,7 +98,7 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 		return Delivery{}, err
 	}
 	if !state.User(actor).Can(domain.ModuleSites) || !reflect.DeepEqual(state.Sites[id], site) {
-		return Delivery{}, fmt.Errorf("站点状态已变更")
+		return Delivery{}, fmt.Errorf("节点状态已变更")
 	}
 	if state.WireGuard != nil && state.WireGuard.Enabled {
 		prefix := state.WireGuard.TunnelNetwork

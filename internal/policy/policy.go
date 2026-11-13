@@ -219,9 +219,12 @@ func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {
 
 // Resource carries the identity and display name of an authorized network resource.
 type Resource struct {
-	ID        string
-	Name      string
-	Addresses domain.ResourceAddresses
+	// NodeName and AccessMode describe the authorized target, without exposing credentials.
+	NodeName   string                `json:",omitempty"`
+	AccessMode domain.SiteAccessMode `json:",omitempty"`
+	ID         string
+	Name       string
+	Addresses  domain.ResourceAddresses
 }
 
 // UserResources returns authorized resources without merging distinct resource IDs.
@@ -251,7 +254,12 @@ func UserResources(state domain.State, user domain.User) ([]Resource, error) {
 		if name == "" {
 			name = id
 		}
-		resources = append(resources, Resource{ID: id, Name: name, Addresses: slices.Clone(addresses)})
+		row := Resource{ID: id, Name: name, Addresses: slices.Clone(addresses)}
+		if owner := state.ResourceSites[id]; owner != "" {
+			row.NodeName = state.Sites[owner].Name
+			row.AccessMode = state.Sites[owner].AccessMode.Effective()
+		}
+		resources = append(resources, row)
 	}
 	return resources, nil
 }

@@ -98,7 +98,7 @@ func (a *app) sessionsStatus(w http.ResponseWriter, r *http.Request) {
 		for _, d := range state.Devices {
 			if d.ID == session.CommonName && d.SiteID != "" {
 				item.SiteID = d.SiteID
-				item.DisplayName = "站点：" + state.Sites[d.SiteID].Name
+				item.DisplayName = "节点：" + state.Sites[d.SiteID].Name
 			}
 		}
 		rows = append(rows, item)

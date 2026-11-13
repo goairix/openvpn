@@ -43,7 +43,7 @@ func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Pre
 		}
 		site, ok := st.Sites[siteID]
 		if !ok || !site.Enabled || site.Deleted || site.Protocol != domain.ProtocolWireGuard {
-			return nil, fmt.Errorf("WireGuard 站点不可用")
+			return nil, fmt.Errorf("WireGuard 节点不可用")
 		}
 		routes := []netip.Prefix{st.WireGuard.TunnelNetwork}
 		if st.Instance != nil {

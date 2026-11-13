@@ -125,14 +125,14 @@ func (s State) ValidateVPNs() error {
 			reservations[ip] = id
 		}
 		if !site.Protocol.Valid() {
-			return fmt.Errorf("未知站点协议")
+			return fmt.Errorf("未知节点协议")
 		}
 		if site.Deleted {
 			continue
 		}
 		for _, p := range site.Prefixes {
 			if s.WireGuard != nil && p.Overlaps(s.WireGuard.TunnelNetwork) {
-				return fmt.Errorf("站点网段与 WireGuard 地址池重叠")
+				return fmt.Errorf("节点网段与 WireGuard 地址池重叠")
 			}
 		}
 	}
@@ -146,7 +146,7 @@ func (s State) ValidateVPNs() error {
 			continue
 		}
 		if d.SiteID != "" && d.Protocol.Effective() != s.Sites[d.SiteID].Protocol.Effective() {
-			return fmt.Errorf("站点协议与凭证不一致")
+			return fmt.Errorf("节点协议与凭证不一致")
 		}
 		if d.Protocol.Effective() != ProtocolWireGuard {
 			continue

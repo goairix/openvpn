@@ -60,18 +60,18 @@ func (s State) ValidateSites() error {
 			continue
 		}
 		if id != site.ID || !site.AccessMode.Valid() || (site.AccessMode.Effective() == SiteAccessLAN && len(site.Prefixes) == 0) || (site.AccessMode == SiteAccessTunnel && (site.Protocol != ProtocolWireGuard || len(site.Prefixes) != 0 || !site.TunnelAddress.IsValid())) {
-			return fmt.Errorf("无效站点")
+			return fmt.Errorf("无效节点")
 		}
 		for i, p := range site.Prefixes {
 			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() {
-				return fmt.Errorf("站点网段必须为规范 IPv4 CIDR")
+				return fmt.Errorf("节点网段必须为规范 IPv4 CIDR")
 			}
 			if s.Instance != nil && p.Overlaps(s.Instance.TunnelNetwork) {
-				return fmt.Errorf("站点网段与 VPN 地址池冲突")
+				return fmt.Errorf("节点网段与 VPN 地址池冲突")
 			}
 			for j, q := range site.Prefixes {
 				if i != j && p.Overlaps(q) {
-					return fmt.Errorf("站点内网段重叠")
+					return fmt.Errorf("节点内网段重叠")
 				}
 			}
 			for otherID, other := range s.Sites {
@@ -80,7 +80,7 @@ func (s State) ValidateSites() error {
 				}
 				for _, q := range other.Prefixes {
 					if p.Overlaps(q) {
-						return fmt.Errorf("站点网段与 %s 重叠", other.Name)
+						return fmt.Errorf("节点网段与 %s 重叠", other.Name)
 					}
 				}
 			}
@@ -93,11 +93,11 @@ func (s State) ValidateSites() error {
 		site, ok := s.Sites[siteID]
 		addresses := s.Resources[resource]
 		if !ok || site.Deleted || len(addresses) == 0 {
-			return fmt.Errorf("资源关联了不存在的站点或资源")
+			return fmt.Errorf("资源关联了不存在的节点或资源")
 		}
 		for _, p := range addresses {
 			if !site.ContainsPrefix(p) {
-				return fmt.Errorf("资源地址不属于站点 %s", site.Name)
+				return fmt.Errorf("资源地址不属于节点 %s", site.Name)
 			}
 		}
 	}
@@ -120,7 +120,7 @@ func (s State) ValidateSites() error {
 			for _, p := range addresses {
 				for _, q := range site.Prefixes {
 					if p.Overlaps(q) {
-						return fmt.Errorf("资源与站点 %s 网段重叠，请先关联站点或调整资源范围", site.Name)
+						return fmt.Errorf("资源与节点 %s 网段重叠，请先关联节点或调整资源范围", site.Name)
 					}
 				}
 			}
@@ -132,7 +132,7 @@ func (s State) ValidateSites() error {
 			continue
 		}
 		if _, ok := s.Sites[d.SiteID]; !ok || d.UserID != "" || bindings[d.SiteID] {
-			return fmt.Errorf("站点凭证身份无效或重复")
+			return fmt.Errorf("节点凭证身份无效或重复")
 		}
 		bindings[d.SiteID] = true
 	}

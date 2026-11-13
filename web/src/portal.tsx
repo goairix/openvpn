@@ -46,6 +46,7 @@ export function PersonalPortal({ me, busy, error, onDownload, onLogout, onDownlo
         <div className="portal-section-title"><span className="portal-resource-icon"><Icon name="resources"/></span><div><h2>可访问的资源 <span className="portal-count">{resources.length}</span></h2><p>连接 VPN 后，你可以访问以下已授权资源。</p></div></div>
         {resources.length ? <div className="portal-resources">{resources.map(resource=><details className="portal-resource" key={resource.ID}>
           <summary>{resource.Name}</summary>
+          {resource.NodeName && <p>{resource.NodeName} · {resource.AccessMode==='tunnel'?'隧道地址访问':'内网资源访问'}</p>}
           <div className="portal-addresses">{resource.Addresses.map(address=><Tag key={address}>{address}</Tag>)}</div>
         </details>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问资源"/>}
       </Card>

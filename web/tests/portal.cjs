@@ -14,7 +14,7 @@ async function main() {
       const page = await context.newPage()
       page.setDefaultTimeout(7000)
       page.on('pageerror', error => errors.push(error.message))
-      const state = { authenticated: false, User: { ...user }, Resources: [{ ID: 'office', Name: '办公网络', Addresses: ['10.20.0.0/24', '10.30.0.8/32'] }], VPNConfigured: true, downloadError: false, requests: [], ...overrides }
+      const state = { authenticated: false, User: { ...user }, Resources: [{ ID: 'office', Name: '办公网络', NodeName:'运维节点', AccessMode:'tunnel', Addresses: ['10.20.0.0/24', '10.30.0.8/32'] }], VPNConfigured: true, downloadError: false, requests: [], ...overrides }
       const authenticated = { personal: false, admin: false }
       authenticated[path.startsWith('/admin') ? 'admin' : 'personal'] = state.authenticated
       await page.route('**/api/**', async route => {
@@ -57,6 +57,7 @@ async function main() {
     await personal.page.getByText('办公网络', { exact: true }).waitFor()
     await personal.page.locator('summary').filter({ hasText: '办公网络' }).click()
     await personal.page.getByText('10.30.0.8/32', { exact: true }).waitFor()
+    await personal.page.getByText('运维节点 · 隧道地址访问',{exact:true}).waitFor()
     await personal.page.locator('summary').filter({ hasText: '办公网络' }).click()
     const clientLinks = personal.page.getByRole('link', { name: /官方下载/ })
     assert.equal(await clientLinks.count(), 2)

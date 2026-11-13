@@ -50,11 +50,11 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 				}
 			}
 			if state.Sites[site.ID].Enabled {
-				return fmt.Errorf("请先停用站点再切换协议")
+				return fmt.Errorf("请先停用节点再切换协议")
 			}
 			for _, d := range state.Devices {
 				if d.SiteID == site.ID && !d.Revoked {
-					return fmt.Errorf("请先吊销旧站点凭证")
+					return fmt.Errorf("请先吊销旧节点凭证")
 				}
 			}
 		}
@@ -97,7 +97,7 @@ func (s *Service) DeleteSite(ctx context.Context, actor, id string) error {
 		}
 		for _, owner := range state.ResourceSites {
 			if owner == id {
-				return fmt.Errorf("请先处理引用此站点的资源")
+				return fmt.Errorf("请先处理引用此节点的资源")
 			}
 		}
 		for i := range state.Devices {
