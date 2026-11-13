@@ -32,7 +32,7 @@ OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
 
 「网络配置 → VPN配置」提供 UDP/TCP 监听、IPv4 分流、路由/NAT、DNS、TLS、数据加密、会话和 MTU 设置。预览可查看生效值与候选值的差异。发布会重启 OpenVPN 并断开在线会话。客户端连接地址、端口、协议或 MTU 变更后，请重新下载凭证。发布失败会尝试恢复上一版，转发仍处于暂停状态时可从配置页重新发布。
 
-账号角色分为超级管理员、普通管理员和普通用户。默认本地 `admin` 是超级管理员；在「用户管理」列表的更多操作中将用户提升为普通管理员后，点击「模块权限」分配在线会话、用户管理、资源授权、VPN配置、身份集成或操作审计权限。普通管理员初始没有管理模块权限，不能升降角色或分配管理权限，也不能重置管理员密码、停用和删除管理员。个人 VPN 资源授权与管理权限独立。
+账号角色分为超级管理员、普通管理员和普通用户。默认本地 `admin` 是超级管理员；在「用户管理」列表的更多操作中将用户提升为普通管理员后，点击「模块权限」分配在线会话、用户管理、资源授权、VPN配置、站点接入、身份集成或操作审计权限。普通管理员初始没有管理模块权限，不能升降角色或分配管理权限，也不能重置管理员密码、停用和删除管理员。个人 VPN 资源授权与管理权限独立。
 
 升级会一次性将原有本地 `admin` 迁移为超级管理员，其余管理员需要重新分配模块权限，密码和 VPN 凭证不变。旧版程序不识别这些限制，不要与新版混用或直接降级运行。身份源包含管理员账号时，仅超级管理员可修改其认证配置。详见[权限验收记录](docs/superpowers/specs/2026-11-13-admin-access-acceptance.md)。
 
@@ -80,3 +80,7 @@ API 通过 `X-Session-Realm: personal` 或 `admin` 选择对应 Cookie（`openvp
 | `DISABLED`、`DISABLED_VALUE` | 成对配置，默认 `pwdAccountLockedTime` 与 `000001010000Z`。仅精确匹配才触发停用。 |
 
 例如 POSIX 组可配置 `OPENVPN_LDAP_GROUP_FILTER=(objectClass=posixGroup)`、`OPENVPN_LDAP_FIELD_GROUP_MEMBER=memberUid` 和 `OPENVPN_LDAP_FIELD_GROUP_MEMBER_BY=username`。
+
+## 家庭或分支站点
+
+通过公网 OpenVPN 和独立站点节点访问远端 IPv4 LAN。在“网络配置 → 站点接入”配置节点，在资源上选择所属站点并授权。Windows Server 2025 + VyOS 步骤见[站点部署与维护](docs/operations/site-windows-server.md)，实际验证范围见[站点验收记录](docs/superpowers/specs/2026-11-13-site-access-acceptance.md)。

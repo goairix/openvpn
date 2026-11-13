@@ -484,3 +484,7 @@ nft list table inet openvpn_management
 本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
 
 每次正式部署应留存：源码提交号、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。本次编写进行了路径/参数核对与文档命令语法检查，没有在生产服务器重新执行安装、停服备份或恢复操作。
+
+## 家庭或分支网络接入
+
+公网网关不必与目标资源处于同一 LAN。使用独立站点节点接入远端网络，资源选择所属站点后继续按用户授权。Windows Server 2025 + VyOS 的安装、服务启动、路由、回退及实机验收见[家庭站点接入](site-windows-server.md)。站点发布会重启单个 OpenVPN 实例，安排维护窗口。备份网关完整状态目录时必须包含 `sites.json` 和存在时的 `sites.pending`；故障恢复不得删除暂停标记来强行开放转发。
