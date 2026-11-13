@@ -32,7 +32,7 @@ export function Sites({send,refresh}:{send:(path:string,method:string,body?:unkn
   </Card>
   <Modal open={!!editing} title={editing?.ID?'编辑站点':'添加站点'} okText="保存并发布" cancelText="取消" confirmLoading={busy} onCancel={()=>setEditing(undefined)} onOk={async()=>{const v=await form.validateFields().catch(()=>null);if(v)await act(async()=>{await send(editing?.ID?'sites/'+editing.ID:'sites',editing?.ID?'PUT':'POST',{Name:v.Name,Enabled:v.Enabled,Prefixes:v.Prefixes.split(/[\n,，]+/).map((x:string)=>x.trim()).filter(Boolean)});setEditing(undefined)})}}>
    {error&&<Alert type="error" title={error} showIcon/>}
-   <Form form={form} layout="vertical">
+   <Form name="site" form={form} layout="vertical">
     <Form.Item name="Name" label="站点名称" rules={[{required:true,message:'填写站点名称'}]}><Input placeholder="家庭网络"/></Form.Item>
     <Form.Item name="Prefixes" label="承载 IPv4 网段" rules={[{required:true,message:'填写 CIDR 网段'}]} extra="每行一个 CIDR，不得与 VPN 地址池或其他站点重叠。"><Input.TextArea rows={4} placeholder="192.168.10.0/24"/></Form.Item>
     <Form.Item name="Enabled" label="启用站点" valuePropName="checked" extra="停用会撤销访问并吊销旧凭证；重新启用后需下载新配置。"><Switch/></Form.Item>

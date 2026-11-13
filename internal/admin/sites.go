@@ -35,6 +35,11 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		item := row{Site: site, CredentialState: "待签发"}
 		for _, d := range state.Devices {
+			if d.SiteID == site.ID && d.Revoked {
+				item.CredentialState = "已吊销"
+			}
+		}
+		for _, d := range state.Devices {
 			if d.SiteID != site.ID || d.Revoked {
 				continue
 			}

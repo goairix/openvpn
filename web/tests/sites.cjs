@@ -38,7 +38,8 @@ async function main(){
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:/^家庭网络$/}).click()
   await page.getByRole('button',{name:/^保\s*存$/}).click()
   await page.getByRole('cell',{name:'家庭 NAS',exact:true}).waitFor();assert.equal(saved.SiteID,'home')
-  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/openvpn-site-mobile.png',fullPage:true})
+  await page.getByRole('dialog').waitFor({state:'hidden'});await page.getByRole('menuitem',{name:'站点接入',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'添加站点',exact:true}).click();await page.getByLabel('站点名称',{exact:true}).waitFor();await page.screenshot({path:'/tmp/openvpn-site-mobile.png',fullPage:true,animations:'disabled'})
   user={...user,Modules:['resources']};await page.reload();await page.getByRole('heading',{name:'资源授权',exact:true}).waitFor();assert.equal(await page.getByRole('menuitem',{name:'站点接入',exact:true}).count(),0)
   assert.deepEqual(errors,[])
   console.log('PASS: site form, download, resource ownership, mobile rendering and module visibility')
