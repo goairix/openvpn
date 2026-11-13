@@ -60,18 +60,18 @@ function App() {
   const [form] = Form.useForm()
   const admin = Boolean(me?.User.Admin)
 
-  async function refresh() {
+  async function refresh(openHome = false) {
     const own = await (await request('me')).json() as MyVPN
-    setMe(own)
-    setData(own.User.Admin ? await (await request('state')).json() : undefined)
+    const management = own.User.Admin ? await (await request('state')).json() : undefined
     if (!own.User.Admin) setPage('我的 VPN')
-    return own
+    else if (openHome) setPage('在线会话')
+    setMe(own)
+    setData(management)
   }
   useEffect(() => {
     request('session').then(response=>response.json()).then(async result=>{
       setCSRF(result.CSRF)
-      const own = await refresh()
-      if (own.User.Admin) setPage('在线会话')
+      await refresh(true)
     }).catch(()=>{})
   },[])
   useEffect(() => {
@@ -133,8 +133,7 @@ function App() {
     <Form layout="vertical" initialValues={{Source:'local'}} onFinish={values=>void act(async()=>{
       const result=await (await request('session','POST',values)).json()
       setCSRF(result.CSRF)
-      const own=await refresh()
-      setPage(own.User.Admin?'在线会话':'我的 VPN')
+      await refresh(true)
     })}>
       <Form.Item name="Username" label="账号名" rules={required}><Input autoComplete="username"/></Form.Item>
       <Form.Item name="Password" label="密码" rules={required}><Input.Password autoComplete="current-password"/></Form.Item>
