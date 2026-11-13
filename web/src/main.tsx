@@ -10,6 +10,7 @@ import { can, roleName } from './access'
 import { Icon, Status, UserIdentity } from './ui'
 import { Navigation, pageInfo, visiblePages, type Page } from './navigation'
 import { UserDetails, type User, type Resource } from './users'
+import { PersonalPortal, type MyVPN } from './portal'
 
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type State = {
@@ -17,11 +18,12 @@ type State = {
   Audit: { At: string; Actor: string; Action: string }[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
-type MyVPN = { User: User; Resources: Resource[]; VPNConfigured: boolean }
 type Session = { ClientID: string; CommonName: string; UserID: string; Username: string; DisplayName: string; RemoteAddress: string; TunnelIP: string; ConnectedAt: string; BytesReceived: number; BytesSent: number }
 type Sessions = { Available: boolean; ObservedAt: string; Sessions?: Session[]; OnlineUsers?: number }
 const policyLabels: Record<string,string> = {pending:'发布中',applied:'已生效',isolated:'已隔离','revocation-failed':'撤权未生效',failed:'发布失败',unavailable:'网关不可用','config-paused':'转发已暂停'}
 const subjectLabels = {user:'用户',department:'部门',group:'目录组'}
+// The entry URL chooses the portal; a user's admin role never changes the root landing page.
+const adminEntry = window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/')
 
 async function request(path: string, method = 'GET', body?: unknown, csrf?: string, headers?: Record<string,string>) {
   const response = await fetch('/api/' + path, {
@@ -67,13 +69,13 @@ function App() {
   const [kind,setKind] = useState<Grant['Kind']>('user')
   const [form] = Form.useForm()
   const superAdmin = Boolean(me?.User.SuperAdmin)
-  const sessionAccess = can(me?.User,'sessions')
+  const sessionAccess = adminEntry && can(me?.User,'sessions')
   const resourceAccess = can(me?.User,'resources')
 
   async function refresh(openHome = false) {
     const own = await (await request('me')).json() as MyVPN
-    const management = own.User.Admin ? await (await request('state')).json() : undefined
-    const available=visiblePages(own.User)
+    const management = adminEntry && own.User.Admin ? await (await request('state')).json() : undefined
+    const available: Page[]=adminEntry ? visiblePages(own.User) : ['我的连接']
     setPage(current=>openHome || !available.includes(current)?available[0]:current)
     const nextSignature=JSON.stringify([own.User.ID,own.User.Admin,own.User.SuperAdmin,own.User.Modules])
     if(accessSignature.current && accessSignature.current!==nextSignature){setDetailUser(undefined);setModal(undefined)}
@@ -83,9 +85,10 @@ function App() {
     setData(management)
   }
   useEffect(() => {
+    document.title = adminEntry ? 'OpenVPN 管理端' : '我的 OpenVPN'
     request('session').then(response=>response.json()).then(async result=>{
       setCSRF(result.CSRF)
-      await refresh(true)
+      await refresh(true).catch(failure=>setError(failure instanceof Error ? failure.message : '页面加载失败'))
     }).catch(()=>{})
   },[])
   useEffect(() => {
@@ -122,6 +125,10 @@ function App() {
     finally { setBusy(false) }
   }
   const send = (path:string,method:string,body?:unknown,headers?:Record<string,string>) => request(path,method,body,csrf,headers)
+  const logout = () => void act(async()=>{
+    await send('session','DELETE')
+    setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);setDetailUser(undefined);setModal(undefined);changePage('我的连接')
+  })
   function disconnectSession(session:Session) {
     confirmation.confirm({title:'断开此连接？',content:`${session.DisplayName||session.Username||'未识别凭证'} · ${session.RemoteAddress}。仅断开这条会话，账号与授权保留，客户端可能自动重连。`,okText:'断开连接',cancelText:'取消',okButtonProps:{danger:true},onOk:()=>act(async()=>{
       const {ClientID,CommonName,RemoteAddress,ConnectedAt}=session
@@ -159,8 +166,8 @@ function App() {
       setModal(undefined)
     },'已保存')
   }
-  if (!csrf) return <main className="login"><section className="login-intro"><div className="brand"><span className="brand-mark"><Icon name="shield"/></span><div><strong>OpenVPN</strong><small>ACCESS CONSOLE</small></div></div><div className="login-copy"><span className="login-symbol"><Icon name="shield"/></span><h1>安全连接，<br/>从这里开始。</h1><p>统一管理用户身份与网络资源访问，<br/>让每一次远程连接都有明确的权限边界。</p></div><span className="login-footer">OpenVPN · 访问管理控制台</span></section><section className="login-panel"><Card className="login-card">
-    <Typography.Title level={2}>登录控制台</Typography.Title><Typography.Paragraph type="secondary">使用本地账号或企业 LDAP 账号登录</Typography.Paragraph>
+  if (!csrf) return <main className="login"><section className="login-intro"><div className="brand"><span className="brand-mark"><Icon name="shield"/></span><div><strong>OpenVPN</strong><small>{adminEntry?'ACCESS CONSOLE':'MY VPN'}</small></div></div><div className="login-copy"><span className="login-symbol"><Icon name="shield"/></span><h1>安全连接，<br/>从这里开始。</h1><p>{adminEntry?<>统一管理用户身份与网络资源访问，<br/>让每一次远程连接都有明确的权限边界。</>:<>下载你的专属 VPN 配置，<br/>安全访问工作所需的网络资源。</>}</p></div><span className="login-footer">OpenVPN · {adminEntry?'访问管理控制台':'个人连接门户'}</span></section><section className="login-panel"><Card className="login-card">
+    <Typography.Title level={2}>{adminEntry?'登录管理端':'登录我的 VPN'}</Typography.Title><Typography.Paragraph type="secondary">使用本地账号或企业 LDAP 账号登录</Typography.Paragraph>
     {error && <Alert className="login-error" type="error" showIcon title={error}/>}
     <Form layout="vertical" initialValues={{Source:'local'}} onFinish={values=>void act(async()=>{
       const result=await (await request('session','POST',values)).json()
@@ -172,7 +179,15 @@ function App() {
       <Form.Item name="Source" label="账号来源"><Select options={[{value:'',label:'本地账号'},{value:'ldap',label:'LDAP'}]}/></Form.Item>
       <Button type="primary" htmlType="submit" block loading={busy}>登录</Button>
     </Form>
-  </Card><p className="login-note">普通用户登录后可下载个人 VPN 配置</p></section></main>
+  </Card><p className="login-note">{adminEntry?'仅限具备管理权限的账号访问':'登录后下载个人配置，查看可访问资源'}</p></section></main>
+
+  if (!me) return <main className="portal"><div className="portal-container"><Card>{error?<Alert type="error" showIcon title={error}/>:<div className="loading-panel"><Spin/></div>}<Button onClick={logout} disabled={busy}>退出登录</Button></Card></div></main>
+  if (!adminEntry) return <PersonalPortal me={me} busy={busy} error={error} onDownload={()=>void act(()=>mutate('me/profile','POST'))} onLogout={logout}/>
+  if (!me.User.Admin) return <main className="portal"><div className="portal-container"><Card>
+    <Typography.Title level={2}>当前账号没有管理权限</Typography.Title><Typography.Paragraph type="secondary">你可以前往个人页面下载 VPN 配置。如需管理权限，请联系超级管理员。</Typography.Paragraph>
+    {error&&<Alert type="error" showIcon title={error}/>}
+    <Space><Button type="primary" href="/">前往我的 VPN</Button><Button onClick={logout} disabled={busy}>退出登录</Button></Space>
+  </Card></div></main>
 
   const users = data?.Data.Users || []
   const resources = Object.entries(data?.Data.Resources || {})
@@ -209,7 +224,7 @@ function App() {
         <Breadcrumb items={[{title:<Icon name="home"/>},{title:pageInfo[page].group},{title:page}]}/>
         <Space size="middle">
           {policy&&<Tag className="policy-tag" color={policy.State==='applied'?'success':'warning'} title={'策略版本 '+policy.Active.Version+' / '+policy.DesiredVersion}>{policyLabels[policy.State]||'待发布'}</Tag>}
-          <Dropdown trigger={['click']} menu={{items:[{key:'logout',label:'退出登录',onClick:()=>void act(async()=>{await send('session','DELETE');setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);changePage('我的连接')})}]}}>
+          <Dropdown trigger={['click']} menu={{items:[{key:'logout',label:'退出登录',onClick:logout}]}}>
             <button className="account-menu" aria-label="账号菜单"><Avatar shape="square">{(me?.User.DisplayName||'A').slice(0,1)}</Avatar><span><strong>{me?.User.DisplayName||'OpenVPN'}</strong><small>{me?roleName(me.User):''}</small></span></button>
           </Dropdown>
         </Space>

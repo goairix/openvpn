@@ -11,7 +11,7 @@ async function main() {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     page.setDefaultTimeout(15000)
-    await page.goto(url)
+    await page.goto(new URL('/admin', url).href)
     await page.getByLabel('账号名', { exact: true }).fill(username)
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByRole('button', { name: /^登\s*录$/ }).click()

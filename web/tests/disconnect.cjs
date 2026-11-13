@@ -19,7 +19,7 @@ async function main() {
       if (calls === 1) await route.fulfill({ status: 409, json: { Error: '测试网关暂时不可用' } })
       else { rows = rows.slice(1); await route.fulfill({ json: {} }) }
     })
-    await page.goto(url)
+    await page.goto(new URL('/admin', url).href)
     await page.getByLabel('账号名', { exact: true }).fill(username)
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByRole('button', { name: /^登\s*录$/ }).click()

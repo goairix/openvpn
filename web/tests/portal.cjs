@@ -1,0 +1,120 @@
+// Exercise the real UI with API fixtures, without touching users or issuing real credentials.
+const assert = require('node:assert/strict')
+const { chromium } = require('playwright-core')
+
+async function main() {
+  const { OPENVPN_TEST_URL: url, CHROME_PATH: executablePath } = process.env
+  assert(url && executablePath, 'Set OPENVPN_TEST_URL and CHROME_PATH')
+  const browser = await chromium.launch({ executablePath })
+  try {
+    const errors = []
+    const user = { ID: 'local:portal-test', Username: 'portal-test', DisplayName: '门户测试用户', Admin: true, SuperAdmin: true, Enabled: true }
+    async function scenario(path, overrides = {}) {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } })
+      const page = await context.newPage()
+      page.setDefaultTimeout(7000)
+      page.on('pageerror', error => errors.push(error.message))
+      const state = { authenticated: false, User: { ...user }, Resources: [{ ID: 'office', Name: '办公网络', Addresses: ['10.20.0.0/24', '10.30.0.8/32'] }], VPNConfigured: true, downloadError: false, requests: [], ...overrides }
+      await page.route('**/api/**', async route => {
+        const req = route.request(), endpoint = new URL(req.url()).pathname
+        state.requests.push(endpoint)
+        const json = (body, status = 200) => route.fulfill({ status, json: body })
+        if (endpoint === '/api/session') {
+          if (req.method() === 'DELETE') { state.authenticated = false; return json({}) }
+          if (req.method() === 'POST') state.authenticated = true
+          return state.authenticated ? json({ CSRF: 'test-csrf', User: state.User }) : json({ Error: '请登录' }, 401)
+        }
+        if (!state.authenticated) return json({ Error: '请登录' }, 401)
+        if (endpoint === '/api/me') return state.meError ? json({ Error: '测试：个人数据读取失败' }, 503) : json({ User: state.User, Resources: state.Resources, VPNConfigured: state.VPNConfigured })
+        if (endpoint === '/api/state') return json({ Data: {}, Policy: { State: 'applied', Active: { Version: 1 }, DesiredVersion: 1, Error: '' } })
+        if (endpoint === '/api/sessions') return json({ Available: true, Sessions: [], OnlineUsers: 0 })
+        if (endpoint === '/api/me/profile') {
+          assert.equal(req.method(), 'POST')
+          assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+          if (state.downloadError) return json({ Error: '测试：凭证暂时无法签发' }, 503)
+          return route.fulfill({ contentType: 'application/x-openvpn-profile', body: 'client\n# test profile only\n' })
+        }
+        throw new Error('Unexpected API request: ' + endpoint)
+      })
+      await page.goto(new URL(path, url).href)
+      return { context, page, state }
+    }
+    async function login(page, title) {
+      await page.getByRole('heading', { name: title, exact: true }).waitFor()
+      await page.getByLabel('账号名', { exact: true }).fill('portal-test')
+      await page.getByLabel('密码', { exact: true }).fill('fixture-password')
+      await page.getByRole('button', { name: /^登\s*录$/ }).click()
+    }
+    const personal = await scenario('/')
+    await login(personal.page, '登录我的 VPN')
+    await personal.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
+    assert.equal(await personal.page.locator('.sidebar').count(), 0, 'Root must never show management navigation, even for super admins')
+    await personal.page.getByText('办公网络', { exact: true }).waitFor()
+    await personal.page.locator('summary').filter({ hasText: '办公网络' }).click()
+    await personal.page.getByText('10.30.0.8/32', { exact: true }).waitFor()
+    await personal.page.locator('summary').filter({ hasText: '办公网络' }).click()
+    const clientLinks = personal.page.getByRole('link', { name: /官方下载/ })
+    assert.equal(await clientLinks.count(), 2)
+    for (const link of await clientLinks.all()) assert.equal(new URL(await link.getAttribute('href')).hostname, 'openvpn.net')
+    const downloadButton = personal.page.getByRole('button', { name: '下载我的 .ovpn', exact: true })
+    personal.state.downloadError = true
+    await downloadButton.click()
+    await personal.page.getByText('测试：凭证暂时无法签发', { exact: true }).waitFor()
+    personal.state.downloadError = false
+    const download = personal.page.waitForEvent('download')
+    await downloadButton.click()
+    assert.equal((await download).suggestedFilename(), 'client.ovpn')
+    await personal.page.reload()
+    await personal.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
+    assert(!personal.state.requests.some(path => path === '/api/state' || path === '/api/sessions'), 'Personal page must not query management APIs')
+    if (process.env.OPENVPN_SCREENSHOT_DIR) await personal.page.screenshot({ path: process.env.OPENVPN_SCREENSHOT_DIR + '/portal-desktop.png', fullPage: true })
+    await personal.page.setViewportSize({ width: 390, height: 844 })
+    await personal.page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
+    assert.equal(await personal.page.locator('.portal').count(), 1)
+    assert(await personal.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Personal page must fit mobile')
+    if (process.env.OPENVPN_SCREENSHOT_DIR) await personal.page.screenshot({ path: process.env.OPENVPN_SCREENSHOT_DIR + '/portal-mobile.png', fullPage: true })
+    await personal.page.getByRole('button', { name: '退出登录', exact: true }).click()
+    await personal.page.getByRole('heading', { name: '登录我的 VPN', exact: true }).waitFor()
+    await personal.context.close()
+
+    for (const path of ['/admin', '/admin/']) {
+      const admin = await scenario(path)
+      await login(admin.page, '登录管理端')
+      await admin.page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
+      await admin.page.reload()
+      await admin.page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
+      await admin.page.goto(new URL('/', url).href)
+      await admin.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
+      assert.equal(await admin.page.locator('.sidebar').count(), 0)
+      await admin.context.close()
+    }
+    const denied = await scenario('/admin', { User: { ...user, Admin: false, SuperAdmin: false } })
+    await login(denied.page, '登录管理端')
+    await denied.page.getByText('当前账号没有管理权限', { exact: true }).waitFor()
+    assert(!denied.state.requests.includes('/api/state'))
+    await denied.page.getByRole('link', { name: '前往我的 VPN', exact: true }).click()
+    await denied.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
+    await denied.context.close()
+
+    const limited = await scenario('/admin', { authenticated: true, User: { ...user, SuperAdmin: false, Modules: ['resources'] } })
+    await limited.page.getByRole('heading', { name: '资源授权', exact: true }).waitFor()
+    assert.equal(await limited.page.getByRole('menuitem', { name: '用户管理', exact: true }).count(), 0)
+    await limited.context.close()
+
+    const failed = await scenario('/', { authenticated: true, meError: true })
+    await failed.page.getByText('测试：个人数据读取失败', { exact: true }).waitFor()
+    await failed.page.getByRole('button', { name: '退出登录', exact: true }).click()
+    await failed.page.getByRole('heading', { name: '登录我的 VPN', exact: true }).waitFor()
+    await failed.context.close()
+
+    for (const missing of [{ Resources: [], text: '尚未获得资源授权，请联系管理员。' }, { VPNConfigured: false, text: 'VPN 服务尚未配置，请联系管理员。' }]) {
+      const empty = await scenario('/', { authenticated: true, User: { ...user, Admin: false, SuperAdmin: false }, ...missing })
+      await empty.page.getByText(missing.text, { exact: true }).waitFor()
+      assert(await empty.page.getByRole('button', { name: '下载我的 .ovpn', exact: true }).isDisabled())
+      await empty.context.close()
+    }
+    assert.deepEqual(errors, [])
+    console.log('PASS: path-based portals, admin and user roles, login/reload/logout, personal API isolation, download/error/disabled states, responsive layout')
+  } finally { await browser.close() }
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })
