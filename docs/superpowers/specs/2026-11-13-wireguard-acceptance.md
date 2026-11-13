@@ -14,7 +14,7 @@
 | 在线撤权 | 保持已有 TCP/UDP；撤销资源 A，记录版本 2 确认时间，此后应用报文超时阻断；资源 B 的 TCP/UDP 保持可达。第二用户/站点不受影响 |
 | 身份边界 | 用户冒用其他用户/站点源地址、站点冒用用户、用户互访、站点主动跨站点均拒绝；站点消失和错误出口路由不能泄漏流量；宽泛 established 规则不能绕过检查，测试路径不存在 flowtable |
 | 吊销与换 key | 真隧道移除 peer 后原流量阻断；新公钥安装后旧私钥不能恢复访问；替换客户端 key 后仅当前授权恢复 |
-| OpenVPN 回归 | `TestOpenVPNOnlineRevocation` 与 `TestSiteOpenVPNRevocation` 的 route/nat 子用例、实际 nft 发布/启动屏障回归通过 |
+| OpenVPN 回归 | `TestOpenVPNOnlineRevocation` 与 `TestSiteOpenVPNRevocation` 的 route/nat 子用例、实际 nft 发布/启动屏障回归通过；`site-systemd.py prepare/fault` 验证真实 OpenVPN 配置重启、失败回滚保留屏障和重试恢复 |
 | systemd 故障 | `wireguard-systemd.py prepare` 四处故障注入（peer、route、nft、解除屏障）均保持两个接口阻断；同版本重试恢复。丢弃 HTTP 响应后读回恢复，旧 peer 吊销/换 key，WG-only 独立 systemd 服务重启通过 |
 | systemd 重启 | 实际重启专用 QEMU VM，控制面先停用以检查启动默认拒绝，再启动控制面；`verify` 通过，server key 摘要不变、已吊销 peer 未复活、站点路由及发布恢复、OpenVPN 服务 active |
 

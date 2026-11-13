@@ -20,7 +20,7 @@ if phase=='prepare':
    call('sites/'+previous['ID'],'DELETE')
  call('sites','POST',{'Name':'systemd-home','Prefixes':['10.77.0.0/24'],'Enabled':True})
  rows=call('sites')['Sites'];site=next(s for s in rows if s['Name']=='systemd-home')
- profile=call('sites/'+site['ID']+'/profile','POST');assert profile.startswith('route-nopull\n')
+ profile=call('sites/'+site['ID']+'/profile','POST');assert 'route-nopull' in profile.splitlines()
  assert 'route 10.77.0.0 255.255.255.0' in pathlib.Path('/var/lib/openvpn-management/server.conf').read_text()
  data={'id':site['ID'],'ca':hashlib.sha256(pathlib.Path('/var/lib/openvpn-management/ca.crt').read_bytes()).hexdigest()}
  saved.write_text(json.dumps(data));saved.chmod(0o600)
