@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"openvpn-management/internal/application"
 	"openvpn-management/internal/credential"
 	"openvpn-management/internal/directory"
 	"openvpn-management/internal/domain"
@@ -605,8 +606,8 @@ func LoadPassword(path string) (string, error) {
 		return "", err
 	}
 	password := strings.TrimSpace(string(data))
-	if len(password) < 12 {
-		return "", fmt.Errorf("administrator password must contain at least 12 characters")
+	if err := application.ValidateLocalPassword(password); err != nil {
+		return "", fmt.Errorf("管理员初始化密码: %w", err)
 	}
 	return password, nil
 }

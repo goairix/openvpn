@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -26,9 +27,21 @@ func localAccount(username, displayName string) (domain.User, error) {
 	return domain.User{ID: "local:" + strings.ToLower(username), Username: username, DisplayName: displayName, Enabled: true}, nil
 }
 
+// ValidateLocalPassword applies the same policy to setup, account creation and password resets.
+func ValidateLocalPassword(password string) error {
+	if utf8.RuneCountInString(password) < 8 {
+		return errors.New("本地密码至少需要 8 个字符")
+	}
+	// bcrypt accepts at most 72 bytes, including multi-byte characters.
+	if len(password) > 72 {
+		return errors.New("本地密码最多支持 72 字节")
+	}
+	return nil
+}
+
 func passwordHash(password string) (string, error) {
-	if len(password) < 12 || len(password) > 72 {
-		return "", fmt.Errorf("本地密码长度须为 12 到 72 字节")
+	if err := ValidateLocalPassword(password); err != nil {
+		return "", err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	return string(hash), err

@@ -153,7 +153,7 @@ function App() {
       </>}
       {page === '身份源' && me?.User.Admin && <LDAPSettings csrf={csrf} request={request} onSync={() => mutate('directory/sync', 'POST')} />}
       {page === '账号' && <><Panel title="创建本地账号"><form onSubmit={event => submit(event, form => mutate('users', 'POST', { Username: form.get('username'), DisplayName: form.get('name'), Password: form.get('password') }))}>
-        <Field name="username" label="账号名" /><Field name="name" label="显示名" /><Field name="password" label="初始密码（至少 12 字节）" type="password" /><button disabled={busy}>创建账号</button>
+        <Field name="username" label="账号名" /><Field name="name" label="显示名" /><Field name="password" label="初始密码（至少 8 个字符）" type="password" /><button disabled={busy}>创建账号</button>
       </form></Panel><Panel title="VPN 用户">
         {data?.DirectoryConfigured && <button className="quiet" disabled={busy} onClick={() => void act(() => mutate('directory/sync', 'POST'), '同步完成')}>同步企业目录</button>}
         <Table headings={['用户', '来源', '角色', '状态', '操作']} rows={users.map(user => [
@@ -161,7 +161,7 @@ function App() {
           <div className="actions">
             <button disabled={busy || !user.Enabled} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Admin: !user.Admin }))}>{user.Admin ? '设为普通用户' : '提升为管理员'}</button>
             {!user.Source && <details><summary>重置密码</summary><form onSubmit={event => submit(event, form => mutate('users/' + encodeURIComponent(user.ID) + '/password', 'PUT', { Password: form.get('password') }))}>
-              <Field name="password" label="新密码" type="password" /><button disabled={busy}>保存密码</button>
+              <Field name="password" label="新密码（至少 8 个字符）" type="password" /><button disabled={busy}>保存密码</button>
             </form></details>}
             <button disabled={busy} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Enabled: !user.Enabled }))}>{user.Enabled ? '停用' : '启用'}</button></div>,
         ])} /></Panel></>}
