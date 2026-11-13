@@ -31,10 +31,11 @@ async function main(){
   await page.getByRole('button',{name:'保存并发布',exact:true}).click()
   await page.waitForFunction(()=>document.body.innerText.includes('配置已保存'))
   assert.equal(saved.PublicHost,'vpn.example.test');assert.equal(saved.Enabled,true);assert.equal(saved.Port,51820)
-  await page.getByRole('menuitem',{name:'站点接入',exact:true}).click()
-  await page.getByRole('button',{name:'添加站点',exact:true}).click()
-  await page.getByLabel('站点名称',{exact:true}).fill('家庭网络')
+  await page.getByRole('menuitem',{name:'接入节点',exact:true}).click()
+  await page.getByRole('button',{name:'添加节点',exact:true}).click()
+  await page.getByLabel('节点名称',{exact:true}).fill('家庭网络')
   await page.getByLabel('接入协议',{exact:true}).click();await page.getByLabel('接入协议',{exact:true}).press('ArrowDown');await page.getByLabel('接入协议',{exact:true}).press('Enter')
+  await page.getByLabel('访问方式',{exact:true}).click();await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:/^内网资源访问$/}).click()
   await page.getByLabel('承载 IPv4 网段',{exact:true}).fill('192.168.10.0/24')
   await page.getByRole('button',{name:'保存并发布',exact:true}).click();await page.getByRole('cell',{name:'家庭网络',exact:true}).waitFor();assert.equal(saved.Protocol,'wireguard')
   await page.getByRole('button',{name:'下载配置',exact:true}).click();let download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'home-site.conf')
@@ -52,7 +53,7 @@ async function main(){
   assert(!requests.some(p=>['/api/state','/api/wireguard','/api/wireguard/peers','/api/sessions'].includes(p)))
   await page.getByRole('button',{name:'吊销 WireGuard 凭证',exact:true}).click();await page.getByRole('button',{name:/确\s*定$/}).click();await page.waitForFunction(()=>document.body.innerText.includes('已吊销'));assert(revoked)
   await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:'/tmp/openvpn-wireguard-mobile.png',fullPage:true})
-  user={...user,Modules:['sites']};personal=false;await page.goto(new URL('/admin',process.env.OPENVPN_TEST_URL).href);await page.getByRole('heading',{name:'站点接入',exact:true}).waitFor();assert.equal(await page.getByRole('menuitem',{name:'WireGuard配置',exact:true}).count(),0)
+  user={...user,Modules:['sites']};personal=false;await page.goto(new URL('/admin',process.env.OPENVPN_TEST_URL).href);await page.getByRole('heading',{name:'接入节点',exact:true}).waitFor();assert.equal(await page.getByRole('menuitem',{name:'WireGuard配置',exact:true}).count(),0)
   assert.deepEqual(errors,[]);console.log('PASS: WG configuration, site protocol/download, observations, personal realm, revoke, module visibility and mobile')
  }finally{await browser.close()}
 }

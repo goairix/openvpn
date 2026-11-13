@@ -76,12 +76,15 @@ func managementView(state domain.State, user domain.User) map[string]any {
 	if user.Can(domain.ModuleResources) {
 		data["Resources"], data["ResourceNames"], data["Grants"] = state.Resources, state.ResourceNames, state.Grants
 		names := map[string]string{}
+		options := make([]map[string]any, 0)
 		for id, site := range state.Sites {
 			if !site.Deleted {
 				names[id] = site.Name
+				options = append(options, map[string]any{"ID": id, "Name": site.Name, "Protocol": site.Protocol.Effective(), "AccessMode": site.AccessMode.Effective(), "TunnelAddress": site.TunnelAddress, "Enabled": site.Enabled})
 			}
 		}
 		data["SiteNames"], data["ResourceSites"] = names, state.ResourceSites
+		data["SiteOptions"] = options
 	}
 	if user.Can(domain.ModuleVPN) {
 		data["Instance"] = state.Instance

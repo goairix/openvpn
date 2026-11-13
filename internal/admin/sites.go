@@ -172,7 +172,7 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !contained || !site.Enabled || site.Deleted || site.Protocol != domain.ProtocolWireGuard || state.WireGuard == nil {
-			fail(w, 400, fmt.Errorf("请选择已启用的 WireGuard 站点，并填写其承载网段内的 Windows 内网 IPv4 地址"))
+			fail(w, 400, fmt.Errorf("请选择已启用的 WireGuard 节点，并填写其承载网段内的 Windows 内网 IPv4 地址"))
 			return
 		}
 		config = &windows.Config{SiteID: site.ID, LanAddress: ip.String(), RemotePrefixes: []string{state.WireGuard.TunnelNetwork.String()}}
@@ -196,7 +196,7 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !reflect.DeepEqual(state.Sites[config.SiteID], requestedSite) {
-			fail(w, 409, fmt.Errorf("站点配置已变更，请重新下载"))
+			fail(w, 409, fmt.Errorf("节点配置已变更，请重新下载"))
 			return
 		}
 		for _, d := range state.Devices {
@@ -205,7 +205,7 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if config.TunnelAddress == "" {
-			fail(w, 409, fmt.Errorf("站点凭证已变更，请重新下载"))
+			fail(w, 409, fmt.Errorf("节点凭证已变更，请重新下载"))
 			return
 		}
 		bundle, err := windows.Bundle(delivery.Profile, *config)

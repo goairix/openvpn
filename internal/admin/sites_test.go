@@ -38,11 +38,12 @@ func TestSiteResourceAPI(t *testing.T) {
 	}
 	if err = service.Update(ctx, "test", "config", func(s *domain.State) error {
 		s.Instance = &domain.Config{TunnelNetwork: netip.MustParsePrefix("10.8.0.0/24")}
+		s.WireGuard = &domain.WireGuardConfig{Enabled: true, Port: 51820, PublicHost: "vpn.example.com", TunnelNetwork: netip.MustParsePrefix("10.68.0.0/24"), MTU: 1420}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	app := New(Options{DB: service, Publisher: publish.New(service, &accessGateway{})})
+	app := New(Options{DB: service, Publisher: publish.New(service, &wgAPIGateway{})})
 	r := httptest.NewRequest("POST", "/api/session", strings.NewReader(`{"Username":"admin","Password":"test-password"}`))
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, r)
@@ -80,4 +81,31 @@ func TestSiteResourceAPI(t *testing.T) {
 	call("DELETE", "resources/"+resource, "", 200)
 	call("DELETE", "sites/"+id, "", 200)
 	call("GET", "sites", "", 200)
+	call("POST", "sites", `{"Name":"Compute","Protocol":"wireguard","AccessMode":"tunnel","Enabled":true}`, 200)
+	st, _ := service.State(ctx)
+	for key, n := range st.Sites {
+		if !n.Deleted {
+			id = key
+		}
+	}
+	call("POST", "resources", `{"Name":"Compute","SiteID":"`+id+`"}`, 200)
+	call("POST", "resources", `{"Name":"User","Addresses":["10.68.0.3"]}`, 400)
+	call("POST", "resources", `{"Name":"Pool","SiteID":"`+id+`","Addresses":["10.68.0.0/24"]}`, 400)
+	call("POST", "resources", `{"Name":"Wrong","SiteID":"`+id+`","Addresses":["10.68.0.3"]}`, 400)
+}
+
+func TestNodeOptionsRedaction(t *testing.T) {
+	st := domain.State{Sites: map[string]domain.Site{"node": {ID: "node", Name: "Compute", Protocol: domain.ProtocolWireGuard, AccessMode: domain.SiteAccessTunnel, TunnelAddress: netip.MustParseAddr("10.68.0.2"), DeploymentID: "wg-012345abcdef"}}}
+	viewer := domain.User{Enabled: true, Admin: true, Modules: []domain.Module{domain.ModuleResources}}
+	view := managementView(st, viewer)
+	if view["SiteOptions"] == nil {
+		t.Fatal("missing node options")
+	}
+	b, _ := json.Marshal(view)
+	if strings.Contains(string(b), "DeploymentID") || view["Sites"] != nil {
+		t.Fatal("node internals leaked")
+	}
+	if managementView(st, domain.User{})["SiteOptions"] != nil {
+		t.Fatal("unprivileged node listing")
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -443,7 +444,7 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 		input.Addresses = []string{input.Address}
 	}
 	addresses, err := policy.NormalizeResources(input.Addresses)
-	if err != nil || input.Name == "" || len(input.Name) > 120 {
+	if (err != nil && !(len(input.Addresses) == 0 && input.SiteID != "")) || input.Name == "" || len(input.Name) > 120 {
 		fail(w, 400, errors.New("请输入资源名称和有效 IPv4 地址或网段"))
 		return
 	}
@@ -456,6 +457,22 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.change(w, r, fmt.Sprintf("resource.save %s name=%q", id, input.Name), func(state *domain.State) error {
+		if input.SiteID != "" {
+			node, ok := state.Sites[input.SiteID]
+			if !ok || node.Deleted {
+				return errors.New("接入节点不存在")
+			}
+			if node.AccessMode == domain.SiteAccessTunnel {
+				target := netip.PrefixFrom(node.TunnelAddress, 32)
+				if len(addresses) > 0 && (len(addresses) != 1 || addresses[0] != target) {
+					return errors.New("隧道资源地址必须为所选节点的固定 /32")
+				}
+				addresses = domain.ResourceAddresses{target}
+			}
+		}
+		if len(addresses) == 0 {
+			return errors.New("请填写内网资源地址")
+		}
 		if r.Method == http.MethodPut {
 			if _, ok := state.Resources[id]; !ok {
 				return errors.New("资源不存在")

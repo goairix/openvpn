@@ -17,7 +17,7 @@ import { AuditLog, type AuditEvent } from './audit'
 
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type State = {
-  Data: { SiteNames?:Record<string,string>; ResourceSites?:Record<string,string>; Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
+  Data: { SiteOptions?:{ID:string;Name:string;AccessMode:'lan'|'tunnel';TunnelAddress:string;Enabled:boolean}[]; SiteNames?:Record<string,string>; ResourceSites?:Record<string,string>; Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
   Audit: AuditEvent[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
@@ -71,6 +71,8 @@ function App() {
   const [editingResource,setEditingResource] = useState<string>()
   const [kind,setKind] = useState<Grant['Kind']>('user')
   const [form] = Form.useForm()
+  const selectedNodeID=Form.useWatch('SiteID',form)
+  const selectedNode=data?.Data.SiteOptions?.find(n=>n.ID===selectedNodeID)
   const superAdmin = Boolean(me?.User.SuperAdmin)
   const sessionAccess = adminEntry && can(me?.User,'sessions')
   const resourceAccess = can(me?.User,'resources')
@@ -163,7 +165,7 @@ function App() {
     if (!values || !modal) return
     await act(async()=>{
       if (modal==='account') await mutate('users','POST',values)
-      else if (modal==='resource') await mutate(editingResource?'resources/'+editingResource:'resources',editingResource?'PUT':'POST',{Name:values.Name,SiteID:values.SiteID||'',Addresses:values.Addresses.split(/[\n,，]+/).map((v:string)=>v.trim()).filter(Boolean)})
+      else if (modal==='resource') await mutate(editingResource?'resources/'+editingResource:'resources',editingResource?'PUT':'POST',{Name:values.Name,SiteID:values.SiteID||'',Addresses:(values.Addresses||'').split(/[\n,，]+/).map((v:string)=>v.trim()).filter(Boolean)})
       else if (modal==='grant') await mutate('grants','POST', {...values,Kind:kind})
       else await mutate('users/'+encodeURIComponent(modal.ID)+'/password','PUT',values)
       setModal(undefined)
@@ -297,7 +299,7 @@ function App() {
             <Tabs activeKey={resourceTab} onChange={key=>{setResourceTab(key);setSearch('')}} items={[
               {key:'resources',label:'资源管理',children:<>
                 {toolbar('搜索资源名称或地址')}
-                <GridTable headings={['资源名称','所属站点','IPv4 地址 / CIDR','操作']} rows={resources.filter(([id,address])=>matches(names[id]||id,...address)).map(([id,address])=>({
+                <GridTable headings={['资源名称','关联节点','IPv4 地址 / CIDR','操作']} rows={resources.filter(([id,address])=>matches(names[id]||id,...address)).map(([id,address])=>({
                   id,cells:[<strong>{names[id]||id}</strong>,data?.Data.SiteNames?.[data?.Data.ResourceSites?.[id]||'']||'公网网关',<div className="address-list">{address.map(value=><Typography.Text code key={value}>{value}</Typography.Text>)}</div>,<Space size={2}><Button type="link" onClick={()=>{showModal('resource');setEditingResource(id);form.setFieldsValue({Name:names[id],SiteID:data?.Data.ResourceSites?.[id]||'',Addresses:address.join('\n')})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="text" danger disabled={busy}>删除</Button></Popconfirm></Space>]
                 }))}/>
               </>},
@@ -310,7 +312,7 @@ function App() {
               </>},
             ]}/>
           </Card>}
-          {can(me?.User,'sites') && page==='站点接入' && <Sites send={send} refresh={refresh}/>}
+          {can(me?.User,'sites') && page==='接入节点' && <Sites send={send} refresh={refresh}/>}
           {can(me?.User,'vpn') && data && page==='VPN配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
           {can(me?.User,'directory') && page==='身份集成' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
           {can(me?.User,'audit') && page==='操作审计' && <AuditLog events={data?.Audit||[]}/>}
@@ -331,8 +333,8 @@ function App() {
         {(modal==='account'||(modal && typeof modal==='object')) && <Form.Item name="Password" label="密码（至少 8 个字符）" rules={passwordRules}><Input.Password autoComplete="new-password"/></Form.Item>}
         {modal==='resource' && <>
           <Form.Item name="Name" label="资源名称" rules={required}><Input/></Form.Item>
-          <Form.Item name="SiteID" label="所属站点" initialValue=""><Select options={[{value:'',label:'公网网关（直接可达）'},...Object.entries(data?.Data.SiteNames||{}).map(([value,label])=>({value,label}))]}/></Form.Item>
-          <Form.Item name="Addresses" label="IPv4 地址或 CIDR" rules={required} extra="每行一个地址或网段，也可使用逗号分隔"><Input.TextArea rows={5} placeholder={"10.20.0.0/24\n10.30.0.8"}/></Form.Item>
+          <Form.Item name="SiteID" label="关联节点" initialValue=""><Select onChange={id=>{const node=data?.Data.SiteOptions?.find(n=>n.ID===id);if(node?.AccessMode==='tunnel')form.setFieldValue('Addresses',node.TunnelAddress+'/32');else if(selectedNode?.AccessMode==='tunnel')form.setFieldValue('Addresses','')}} options={[{value:'',label:'公网网关（直接可达）'},...Object.entries(data?.Data.SiteNames||{}).map(([value,label])=>({value,label}))]}/></Form.Item>
+          <Form.Item name="Addresses" label="IPv4 地址或 CIDR" rules={required} extra="每行一个地址或网段，也可使用逗号分隔"><Input.TextArea readOnly={selectedNode?.AccessMode==='tunnel'} rows={5} placeholder={"10.20.0.0/24\n10.30.0.8"}/></Form.Item>
         </>}
         {modal==='grant' && <>
           <Form.Item label="对象类型"><Select value={kind} onChange={value=>{setKind(value);form.setFieldValue('SubjectID',undefined)}}

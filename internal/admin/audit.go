@@ -59,14 +59,14 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		for _, device := range state.Devices {
 			if device.ID == id {
 				if device.SiteID != "" {
-					return "站点：" + state.Sites[device.SiteID].Name
+					return "节点：" + state.Sites[device.SiteID].Name
 				}
 				return userName(device.UserID)
 			}
 		}
 		return "VPN 凭证（账号未留存）"
 	}
-	moduleNames := map[string]string{"wireguard": "WireGuard 配置", "sites": "站点接入", "accounts": "用户管理", "resources": "资源授权", "sessions": "在线会话", "vpn": "VPN 配置", "directory": "身份集成", "audit": "操作审计"}
+	moduleNames := map[string]string{"wireguard": "WireGuard 配置", "sites": "接入节点", "accounts": "用户管理", "resources": "资源授权", "sessions": "在线会话", "vpn": "VPN 配置", "directory": "身份集成", "audit": "操作审计"}
 	result := make([]auditEntry, 0, len(events))
 	for _, event := range events {
 		entry := auditEntry{Event: event, ActorName: userName(event.Actor), Operation: "其他操作", Target: "—", Result: "recorded"}
@@ -92,13 +92,13 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		}
 		switch code {
 		case "site.save", "site.delete", "site.profile.issue", "site.profile.activate", "site.profile.download", "site.profile.revoke":
-			entry.Operation = map[string]string{"site.save": "保存站点", "site.delete": "删除站点", "site.profile.issue": "签发站点凭证", "site.profile.activate": "启用站点凭证", "site.profile.download": "下载站点配置", "site.profile.revoke": "吊销站点凭证"}[code]
+			entry.Operation = map[string]string{"site.save": "保存节点", "site.delete": "删除节点", "site.profile.issue": "签发节点凭证", "site.profile.activate": "启用节点凭证", "site.profile.download": "下载节点配置", "site.profile.revoke": "吊销节点凭证"}[code]
 			entry.Target = state.Sites[id].Name
 			if params["name"] != "" {
 				entry.Target = params["name"]
 			}
 			if entry.Target == "" {
-				entry.Target = "站点（名称未留存）"
+				entry.Target = "节点（名称未留存）"
 			}
 		case "local-user.bootstrap", "local-user.create", "local-user.password", "user.delete":
 			entry.Operation = map[string]string{"local-user.bootstrap": "初始化本地管理员", "local-user.create": "创建本地账号", "local-user.password": "重置登录密码", "user.delete": "删除用户"}[code]
