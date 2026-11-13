@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Alert, Avatar, Button, Checkbox, Descriptions, Drawer, Select, Space, Spin, Table, Tabs, Tag, Typography } from 'antd'
 import { can, moduleLabels, roleName, type Module } from './access'
-import { Alert, Button, Descriptions, Drawer, Select, Space, Spin, Table, Tag, Typography } from 'antd'
+import { Status } from './ui'
 
 export type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; SuperAdmin: boolean; Modules?: Module[] | null; Enabled: boolean; NeedsReview: boolean; SourceDisabled: boolean }
 export type Resource = { ID: string; Name: string; Addresses: string[] }
@@ -8,8 +9,8 @@ type Detail = {
   User: User; Membership: { Departments: string[] | null; Groups: string[] | null }
   Resources: Resource[]; DirectResourceIDs: string[]; InheritedResources: Resource[]
 }
-export function UserDetails({ user, close, request, save, resources, departments, groups, sessions, currentUser }: {
-  currentUser: User; user: User; close: () => void
+export function UserDetails({ user, close, request, save, resources, departments, groups, sessions, currentUser, initialTab='basic' }: {
+  currentUser: User; user: User; close: () => void; initialTab?: string
   request: (path: string) => Promise<Response>
   save: (path: string, method: string, body: unknown) => Promise<void>
   resources: { value: string; label: string }[]
@@ -17,10 +18,12 @@ export function UserDetails({ user, close, request, save, resources, departments
   sessions?: { Available: boolean; Sessions?: { UserID: string; RemoteAddress: string; TunnelIP: string; ConnectedAt: string }[] }
 }) {
   const [detail,setDetail]=useState<Detail>()
+  const [tab,setTab]=useState(initialTab)
   const [selected,setSelected]=useState<string[]>([])
   const [modules,setModules]=useState<Module[]>([])
   const resourceAccess=can(currentUser,'resources')
   const sessionAccess=can(currentUser,'sessions')
+  const moduleAccess=currentUser.SuperAdmin&&user.Admin&&!user.SuperAdmin
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState('')
@@ -32,7 +35,8 @@ export function UserDetails({ user, close, request, save, resources, departments
     }).catch(e=>{if(active)setError(e.message)})
     return()=>{active=false}
   },[path,request])
-  async function submit(management=false){
+  async function submit(){
+    const management=tab==='modules'
     setBusy(true);setError('');setNotice('')
     try{
       await save(path+(management?'/modules':'/resources'),'PUT',management?{Modules:modules}:{ResourceIDs:selected})
@@ -41,54 +45,42 @@ export function UserDetails({ user, close, request, save, resources, departments
     }catch(e){setError(e instanceof Error?e.message:'保存失败')}
     finally{setBusy(false)}
   }
-  return <Drawer title={'用户详情 · '+user.Username} open onClose={close} size={640}>
-    <Space orientation="vertical" size="large" style={{width:'100%'}}>
-      {error&&<Alert type="error" showIcon title={error}/>}
-      {notice&&<Alert type="success" showIcon title={notice}/>}
-      {!detail?<Spin/>:<>
-        <Descriptions column={2} items={[
-          {key:'name',label:'显示名',children:detail.User.DisplayName},
-          {key:'source',label:'账号来源',children:detail.User.Source||'本地'},
-          {key:'role',label:'角色',children:roleName(detail.User)},
-          {key:'status',label:'状态',children:detail.User.Enabled?'已启用':'已停用'},
-          {key:'departments',label:'部门',children:(detail.Membership.Departments||[]).map(id=>departments[id]||id).join('、')||'—'},
-          {key:'groups',label:'目录组',children:(detail.Membership.Groups||[]).map(id=>groups[id]||id).join('、')||'—'},
-        ]}/>
-        {currentUser.SuperAdmin && detail.User.Admin && !detail.User.SuperAdmin && <div>
-          <Typography.Title level={5}>管理模块权限</Typography.Title>
-          <Typography.Paragraph type="secondary">授权包含模块的访问和操作，不包含管理员升降级及模块授权。</Typography.Paragraph>
-          <Select aria-label="管理模块权限" mode="multiple" showSearch optionFilterProp="label" style={{width:'100%'}} value={modules} onChange={setModules}
-            options={Object.entries(moduleLabels).map(([value,label])=>({value,label}))} disabled={busy} placeholder="选择允许管理的模块"/>
-          <Button type="primary" loading={busy} style={{marginTop:12}} onClick={()=>void submit(true)}>保存模块权限</Button>
-        </div>}
-        {resourceAccess && <><div>
-          <Typography.Title level={5}>直接授权</Typography.Title>
-          <Select aria-label="用户直接授权资源" mode="multiple" showSearch optionFilterProp="label" style={{width:'100%'}}
-            value={selected} onChange={setSelected} options={resources} disabled={busy} placeholder="选择资源"/>
-          <Button type="primary" loading={busy} style={{marginTop:12}} onClick={()=>void submit()}>保存资源授权</Button>
-        </div>
-        <div>
-          <Typography.Title level={5}>有效资源</Typography.Title>
-          <Typography.Paragraph type="secondary">部门和目录组继承的授权由对应组织管理。停用账号没有有效访问权限。</Typography.Paragraph>
-          <Table rowKey="ID" pagination={false} dataSource={detail.Resources} columns={[
-            {title:'资源',dataIndex:'Name'},
-            {title:'地址',render:(_,r:Resource)=>r.Addresses.join('、')},
-            {title:'来源',render:(_,r:Resource)=><Space wrap>
-              {detail.DirectResourceIDs.includes(r.ID)&&<Tag>直接授权</Tag>}
-              {detail.InheritedResources.some(item=>item.ID===r.ID)&&<Tag color="blue">组织继承</Tag>}
+  const editable=Boolean(detail)&&((tab==='resources'&&resourceAccess)||(tab==='modules'&&moduleAccess))
+  return <Drawer className="user-drawer" title="用户详情" open onClose={close} size={600} footer={<div className="drawer-footer"><Typography.Text type="secondary">管理权限与个人 VPN 授权独立</Typography.Text>{editable&&<Button type="primary" loading={busy} onClick={()=>void submit()}>{tab==='modules'?'保存模块权限':'保存资源授权'}</Button>}</div>}>
+    <div className="user-profile"><Avatar size={46} shape="square">{(user.DisplayName||user.Username).slice(0,1)}</Avatar><div><h2>{user.DisplayName||user.Username}</h2><p>{user.Username}<span> / </span>{user.Source||'本地账号'}</p></div><Tag color={user.SuperAdmin?'purple':user.Admin?'blue':undefined}>{roleName(detail?.User||user)}</Tag></div>
+    {error&&<Alert type="error" showIcon title={error}/>}
+    {notice&&<Alert type="success" showIcon title={notice}/>}
+    {!detail?!error&&<Spin/>:<Tabs activeKey={tab} onChange={key=>{setTab(key);setNotice('')}} items={[
+      {key:'basic',label:'基本信息',children:<><Descriptions layout="vertical" column={2} items={[
+        {key:'name',label:'账号名称',children:detail.User.Username},
+        {key:'source',label:'账号来源',children:detail.User.Source||'本地账号'},
+        {key:'role',label:'管理角色',children:roleName(detail.User)},
+        {key:'status',label:'账号状态',children:<Status tone={detail.User.Enabled&&!detail.User.SourceDisabled?'success':'neutral'}>{detail.User.Enabled&&!detail.User.SourceDisabled?'已启用':'已停用'}</Status>},
+        {key:'departments',label:'所属部门',children:(detail.Membership.Departments||[]).map(id=>departments[id]||id).join('、')||'—'},
+        {key:'groups',label:'所属目录组',children:(detail.Membership.Groups||[]).map(id=>groups[id]||id).join('、')||'—'},
+      ]}/><Alert type="info" showIcon title="本地账号由平台维护；目录账号的组织关系由身份源同步。"/></>},
+      ...(resourceAccess?[{key:'resources',label:'资源授权',children:<>
+        <div className="detail-section"><h3>直接授权</h3><p>选择该用户可以访问的资源，保存后生效。</p><Select aria-label="用户直接授权资源" mode="multiple" showSearch optionFilterProp="label" style={{width:'100%'}}
+          value={selected} onChange={setSelected} options={resources} disabled={busy} placeholder="选择资源"/></div>
+        <div className="detail-section"><h3>有效资源</h3><p>部门和目录组继承的权限需在组织授权中调整；停用账号没有有效访问权限。</p>
+          <Table rowKey="ID" pagination={false} size="small" dataSource={detail.Resources||[]} columns={[
+            {title:'资源',render:(_,r:Resource)=><div className="resource-identity"><strong>{r.Name}</strong><small>{r.Addresses.join('、')}</small></div>},
+            {title:'授权来源',width:150,render:(_,r:Resource)=><Space wrap size={4}>
+              {detail.DirectResourceIDs?.includes(r.ID)&&<Tag>直接授权</Tag>}
+              {detail.InheritedResources?.some(item=>item.ID===r.ID)&&<Tag color="blue">组织继承</Tag>}
             </Space>},
-          ]}/>
-        </div>
-        </>}
-        {sessionAccess && <div>
-          <Typography.Title level={5}>在线会话</Typography.Title>
-          {!sessions?.Available?<Alert type="warning" title="会话状态未知"/>:
-            <Table rowKey={r=>r.TunnelIP+r.RemoteAddress} pagination={false}
-              dataSource={(sessions.Sessions||[]).filter(s=>s.UserID===user.ID)}
-              columns={[{title:'来源地址',dataIndex:'RemoteAddress'},{title:'隧道地址',dataIndex:'TunnelIP'},
-                {title:'连接时间',render:(_,r)=>new Date(r.ConnectedAt).toLocaleString()}]}/>}
-        </div>}
-      </>}
-    </Space>
+          ]}/></div>
+      </>}]:[]),
+      ...(moduleAccess?[{key:'modules',label:'管理权限',children:<div className="detail-section"><h3>允许管理的模块</h3><p>模块包含查看和操作权限。管理员升降级始终由超级管理员执行。</p>
+        <Checkbox.Group className="module-grid" aria-label="管理模块权限" value={modules} onChange={values=>setModules(values as Module[])} disabled={busy} options={Object.entries(moduleLabels).map(([value,label])=>({value,label}))}/>
+        <Alert type="info" showIcon title="普通管理员不能修改管理员的角色、密码或启停状态。"/>
+      </div>}]:[]),
+      ...(sessionAccess?[{key:'sessions',label:'在线会话',children:<div className="detail-section"><h3>当前在线会话</h3>
+        {!sessions?.Available?<Alert type="warning" showIcon title="会话状态未知"/>:<Table size="small" rowKey={r=>r.TunnelIP+r.RemoteAddress} pagination={false} scroll={{x:480}} dataSource={(sessions.Sessions||[]).filter(s=>s.UserID===user.ID)} columns={[
+          {title:'来源地址',dataIndex:'RemoteAddress'},{title:'隧道地址',dataIndex:'TunnelIP'},
+          {title:'连接时间',render:(_,r)=>new Date(r.ConnectedAt).toLocaleString()},
+        ]}/>}
+      </div>}]:[]),
+    ]}/>}
   </Drawer>
 }

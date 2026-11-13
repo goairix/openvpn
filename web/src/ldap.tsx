@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Collapse, Form, Input, Space, Spin } from 'antd'
+import { Alert, Button, Card, Form, Grid, Input, Space, Spin, Tabs } from 'antd'
+
+import { Icon } from './ui'
 
 const mappings = [
   ['UserID', '用户 ID', 'entryUUID'], ['Username', '登录名', 'uid'], ['UserName', '显示名', 'cn'],
@@ -24,6 +26,8 @@ export function LDAPSettings({ csrf, request, onSync }: {
   onSync: () => Promise<void>
 }) {
   const [form] = Form.useForm()
+  const screens=Grid.useBreakpoint()
+  const [tab,setTab]=useState('connection')
   const [settings, setSettings] = useState<Settings>()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -42,31 +46,38 @@ export function LDAPSettings({ csrf, request, onSync }: {
       const result = await (await request(testing ? 'directory/test' : 'directory', testing ? 'POST' : 'PUT', values, csrf)).json()
       if (testing) setNotice(`连接成功，读取到 ${result.Users} 位用户、${result.Departments} 个部门和 ${result.Groups} 个目录组。`)
       else { setSettings(result); form.setFieldValue('Password',''); setNotice('LDAP 配置已保存') }
-    })).catch(() => {})
+    })).catch(() => {setTab('connection')})
   }
-  return <Card title="LDAP 身份源">
-    <Space orientation="vertical" size="middle" style={{width:'100%'}}>
-      {error && <Alert type="error" showIcon title={error}/>}
-      {notice && <Alert type="success" showIcon title={notice}/>}
-      {!settings ? !error && <Spin/> : <Form form={form} layout="vertical" initialValues={{...settings.Config, ID:settings.Config.ID || 'ldap'}} onFinish={() => void submit(false)}>
-        <div className="settings-grid">
-          {fields.map(([key,label,placeholder]) => <Form.Item key={key} name={key} label={label}
-            rules={['URL','BindDN','BaseDN'].includes(key) ? [{required:true,message:'请填写'+label}] : undefined}>
-            <Input placeholder={placeholder} readOnly={key==='ID' && Boolean(settings.Config.URL)}/>
-          </Form.Item>)}
-          <Form.Item name="Password" label="绑定密码" rules={settings.HasPassword ? undefined : [{required:true,message:'请输入绑定密码'}]}>
-            <Input.Password autoComplete="new-password" placeholder={settings.HasPassword ? '留空使用已保存的密码' : undefined}/>
-          </Form.Item>
-        </div>
-        <Collapse items={[{key:'mapping',label:'高级字段映射',forceRender:true,children:<div className="settings-grid">
-          {mappings.map(([key,label,placeholder])=><Form.Item key={key} name={['Fields',key]} label={label}><Input placeholder={placeholder}/></Form.Item>)}
-        </div>}]}/>
-        <Space wrap style={{marginTop:20}}>
-          <Button type="primary" htmlType="submit" loading={busy}>保存配置</Button>
-          <Button disabled={busy} onClick={() => void submit(true)}>测试连接</Button>
-          <Button disabled={busy || !settings.Config.URL} onClick={() => void action(async()=>{await onSync();setNotice('目录同步完成')})}>立即同步</Button>
-        </Space>
-      </Form>}
-    </Space>
+  const field = ([key,label,placeholder]:string[]) => <Form.Item key={key} name={key} label={label} rules={['URL','BindDN','BaseDN'].includes(key)?[{required:true,message:'请填写'+label}]:undefined}>
+    <Input placeholder={placeholder} readOnly={key==='ID'&&Boolean(settings?.Config.URL)}/>
+  </Form.Item>
+  return <Card className="settings-card">
+    {error&&<Alert className="settings-notice" type="error" showIcon title={error}/>}
+    {notice&&<Alert className="settings-notice" type="success" showIcon title={notice}/>}
+    {!settings?!error&&<div className="loading-panel"><Spin/></div>:<Form form={form} layout="vertical" initialValues={{...settings.Config,ID:settings.Config.ID||'ldap'}} onFinish={()=>void submit(false)} onFinishFailed={()=>setTab('connection')}>
+      <Tabs className="settings-tabs" tabPlacement={screens.md?'start':'top'} activeKey={tab} onChange={setTab} items={[
+        {key:'connection',label:'连接设置',icon:<Icon name="directory"/>,forceRender:true,children:<>
+          <div className="settings-section-heading"><h2>LDAP 连接</h2><p>通过安全连接接入企业目录。绑定账号用于查询人员与组织信息。</p></div>
+          <div className="settings-grid">{fields.slice(0,4).map(field)}
+            <Form.Item name="Password" label="绑定密码" rules={settings.HasPassword?undefined:[{required:true,message:'请输入绑定密码'}]}>
+              <Input.Password autoComplete="new-password" placeholder={settings.HasPassword?'留空使用已保存的密码':undefined}/>
+            </Form.Item>
+          </div>
+        </>},
+        {key:'scope',label:'同步范围',icon:<Icon name="users"/>,forceRender:true,children:<>
+          <div className="settings-section-heading"><h2>同步范围</h2><p>设置目录中需要读取的用户、部门与目录组。</p></div><div className="settings-grid">{fields.slice(4).map(field)}</div>
+        </>},
+        {key:'mapping',label:'字段映射',icon:<Icon name="settings"/>,forceRender:true,children:<>
+          <div className="settings-section-heading"><h2>字段映射</h2><p>按企业目录结构映射稳定身份、组织关系与停用状态。</p></div><div className="settings-grid">
+            {mappings.map(([key,label,placeholder])=><Form.Item key={key} name={['Fields',key]} label={label}><Input placeholder={placeholder}/></Form.Item>)}
+          </div>
+        </>},
+      ]}/>
+      <div className="settings-footer"><span><Icon name="info"/>配置保存与目录同步分别执行</span><Space wrap>
+        <Button disabled={busy} onClick={()=>void submit(true)}>测试连接</Button>
+        <Button disabled={busy||!settings.Config.URL} onClick={()=>void action(async()=>{await onSync();setNotice('目录同步完成')})}>立即同步</Button>
+        <Button type="primary" htmlType="submit" loading={busy}>保存配置</Button>
+      </Space></div>
+    </Form>}
   </Card>
 }

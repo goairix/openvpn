@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { Alert, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Typography } from 'antd'
+import { Alert, Button, Card, Form, Grid, Input, InputNumber, Modal, Select, Space, Table, Tabs, Typography } from 'antd'
+
+import { Icon } from './ui'
 
 export type Config = {
   ListenIP: string; Port: number; TunnelNetwork: string; Routes: string[] | null; DNS: string[] | null
@@ -38,6 +40,7 @@ export function VPNSettings({ config, paused, send, onStatusChange }: {
   onStatusChange: () => Promise<void>
 }) {
   const [form] = Form.useForm<Config>()
+  const screens=Grid.useBreakpoint()
   const [tab, setTab] = useState<Section>('listener')
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
@@ -79,33 +82,33 @@ export function VPNSettings({ config, paused, send, onStatusChange }: {
   const previous = initial(preview?.Current)
   const changed = preview ? (Object.keys(names) as (keyof Config)[]).filter(key => !preview.Current || show(previous[key]) !== show(preview.Candidate[key])) : []
 
-  return <Card title="实例设置">
-    <Space orientation="vertical" size="middle" style={{width:'100%'}}>
-      {error && <Alert type="error" showIcon title={error}/>}
-      {published && <Alert type="success" showIcon title="配置已生效"/>}
+  return <Card className="settings-card">
+    <div>
+      {error && <Alert className="settings-notice" type="error" showIcon title={error}/>}
+      {published && <Alert className="settings-notice" type="success" showIcon title="配置已生效"/>}
       <Form form={form} layout="vertical" initialValues={initial(config)}>
-        <Tabs activeKey={tab} onChange={key => setTab(key as Section)} items={[
-          {key:'listener', label:'监听与协议', forceRender:true, children:<div className="settings-grid">
+        <Tabs className="settings-tabs" tabPlacement={screens.md?'start':'top'} activeKey={tab} onChange={key => setTab(key as Section)} items={[
+          {key:'listener', label:'连接设置', icon:<Icon name="settings"/>, forceRender:true, children:<><div className="settings-section-heading"><h2>连接设置</h2><p>设置客户端连接地址，以及网关监听的协议和端口。</p></div><div className="settings-grid">
             {input('PublicHost','留空使用部署地址')}{input('ListenIP')}
             {select('Protocol',[{value:'udp',label:'UDP'},{value:'tcp',label:'TCP'}])}{number('Port',65535)}
-          </div>},
-          {key:'routes', label:'地址与路由', forceRender:true, children:<><div className="settings-grid">
+          </div><Alert type="info" showIcon title="修改连接地址、端口或协议后，用户需要重新下载连接配置。"/></>},
+          {key:'routes', label:'地址路由', icon:<Icon name="route"/>, forceRender:true, children:<><div className="settings-section-heading"><h2>地址路由</h2><p>配置隧道地址池与需要向客户端下发的业务路由。</p></div><div className="settings-grid">
             {input('TunnelNetwork')}{select('Forwarding',[{value:'route',label:'路由转发'},{value:'nat',label:'源地址转换（NAT）'}])}
             {list('Routes','输入 IPv4 CIDR 后按 Enter')}
           </div><Typography.Text type="secondary">路由转发需要业务网络配置回程路由。两种模式均执行资源访问策略。</Typography.Text></>},
-          {key:'dns', label:'DNS', forceRender:true, children:<div className="settings-grid">
+          {key:'dns', label:'域名解析', icon:<Icon name="globe"/>, forceRender:true, children:<><div className="settings-section-heading"><h2>域名解析</h2><p>向客户端下发内部 DNS 服务器与域名。DNS 服务器需要对应的路由与资源授权。</p></div><div className="settings-grid">
             {list('DNS','输入 IPv4 后按 Enter')}{list('DNSSearch','输入域名后按 Enter')}
-          </div>},
-          {key:'security', label:'加密与会话', forceRender:true, children:<div className="settings-grid">
+          </div></>},
+          {key:'security', label:'安全会话', icon:<Icon name="shield"/>, forceRender:true, children:<><div className="settings-section-heading"><h2>安全会话</h2><p>配置传输加密、会话保活与连接限制。</p></div><div className="settings-grid">
             {select('TLSMinimum',[{value:'',label:'OpenVPN 默认'},{value:'1.2',label:'TLS 1.2'},{value:'1.3',label:'TLS 1.3'}])}
             <Form.Item name="DataCiphers" label={names.DataCiphers}><Select mode="multiple" placeholder="留空使用 OpenVPN 默认" options={['AES-256-GCM','AES-128-GCM','CHACHA20-POLY1305'].map(value=>({value}))}/></Form.Item>
             {number('KeepaliveInterval',3600,'秒')}{number('KeepaliveTimeout',86400,'秒')}
             {number('SessionTimeout',604800,'秒')}{number('MaxClients',65535)}{number('MTU',9000,'字节')}
-          </div>},
+          </div></>},
         ]}/>
-        <Button type="primary" loading={busy && !preview} onClick={() => void previewChanges()}>预览变更</Button>
+        <div className="settings-footer"><span><Icon name="info"/>配置修改后，预览差异并发布生效</span><Space><Button disabled={busy} onClick={()=>{form.resetFields();form.setFieldsValue(initial(config));setError('');setPublished(false)}}>重置修改</Button><Button type="primary" loading={busy && !preview} onClick={() => void previewChanges()}>预览变更</Button></Space></div>
       </Form>
-    </Space>
+    </div>
     <Modal title="确认发布 VPN 配置" open={Boolean(preview)} width={680} onCancel={() => setPreview(undefined)}
       okText="发布配置" cancelText="返回编辑" confirmLoading={busy} okButtonProps={{disabled: changed.length===0 && !paused}} onOk={() => void publish()}>
       <Space orientation="vertical" size="middle" style={{width:'100%'}}>
