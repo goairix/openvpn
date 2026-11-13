@@ -41,12 +41,12 @@ async function main() {
     assert.equal(await host.inputValue(), original)
 
     await go('身份集成')
-    await page.getByLabel('LDAPS 地址', { exact: true }).fill('')
+    await page.getByLabel('服务器地址', { exact: true }).fill('')
     await page.getByRole('tab', { name: '字段映射', exact: true }).click()
     await page.getByLabel('用户 ID', { exact: true }).waitFor()
     await page.getByRole('button', { name: '保存配置', exact: true }).click()
     // Validation in a hidden tab must move the user to the visible error.
-    await page.getByText('请填写LDAPS 地址', { exact: true }).waitFor()
+    await page.getByText('请填写服务器地址', { exact: true }).waitFor()
     assert.equal(await page.getByRole('tab', { selected: true }).textContent(), '连接设置')
 
     await go('用户管理')

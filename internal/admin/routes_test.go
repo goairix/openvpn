@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -151,6 +152,21 @@ func TestAdminAccess(t *testing.T) {
 		if response.Code != 200 || strings.Contains(response.Body.String(), "test-bind-secret") || !strings.Contains(response.Body.String(), `"HasPassword":true`) {
 			t.Fatalf("%d %s", response.Code, response.Body)
 		}
+	}
+	// All transport settings round-trip without returning the stored bind password.
+	for _, upgrade := range []bool{true, false} {
+		body := fmt.Sprintf(`{"ID":"ldap","URL":"ldap://localhost:389","StartTLS":%t,"BindDN":"cn=reader,dc=test","BaseDN":"dc=test","Password":"test-bind-secret"}`, upgrade)
+		if response := send("PUT", "/api/directory", body, adminCookie, adminCSRF); response.Code != 200 {
+			t.Fatal(response.Code, response.Body)
+		}
+		response := send("GET", "/api/directory", "", adminCookie, "")
+		if !strings.Contains(response.Body.String(), fmt.Sprintf(`"StartTLS":%t`, upgrade)) || strings.Contains(response.Body.String(), "test-bind-secret") {
+			t.Fatal("transport settings or password redaction incorrect")
+		}
+	}
+	changed := `{"ID":"ldap","URL":"ldap://localhost:389","StartTLS":true,"BindDN":"cn=reader,dc=test","BaseDN":"dc=test"}`
+	if response := send("PUT", "/api/directory", changed, adminCookie, adminCSRF); response.Code != 400 {
+		t.Fatal("transport change reused saved password", response.Code)
 	}
 	if err := service.ResetPassword(ctx, "local:admin", user.ID, "updated-password"); err != nil {
 		t.Fatal(err)

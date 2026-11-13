@@ -13,10 +13,12 @@ import (
 	"github.com/go-ldap/ldap/v3"
 )
 
-// LDAP configures a read-only, TLS-verified directory source.
+// LDAP configures a read-only directory source; TLS modes always verify the server certificate.
 type LDAP struct {
-	ID               string
-	URL              string
+	ID  string
+	URL string
+	// StartTLS upgrades ldap:// before binding; it is invalid with ldaps://.
+	StartTLS         bool
 	BindDN           string
 	Password         string
 	PasswordFile     string
@@ -84,25 +86,48 @@ func (s LDAP) connect(ctx context.Context) (*ldap.Conn, func(), error) {
 		}
 		s.Password = strings.TrimRight(string(data), "\r\n")
 	}
-	endpoint, err := url.Parse(s.URL)
-	if err != nil || endpoint.Scheme != "ldaps" || endpoint.Hostname() == "" || endpoint.User != nil || s.BaseDN == "" || s.BindDN == "" || s.Password == "" {
-		return nil, nil, fmt.Errorf("LDAP requires ldaps URL, search base and read-only bind credentials")
+	if err := s.Validate(); err != nil {
+		return nil, nil, err
 	}
+	if s.Password == "" {
+		return nil, nil, fmt.Errorf("请输入 LDAP 绑定密码")
+	}
+	endpoint, _ := url.Parse(s.URL)
 	port := endpoint.Port()
 	if port == "" {
-		port = "636"
+		port = "389"
+		if endpoint.Scheme == "ldaps" {
+			port = "636"
+		}
 	}
-	dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{
-		ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12,
-	}}
-	raw, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(endpoint.Hostname(), port))
+	tlsConfig := &tls.Config{ServerName: endpoint.Hostname(), MinVersion: tls.VersionTLS12}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	address := net.JoinHostPort(endpoint.Hostname(), port)
+	var raw net.Conn
+	var err error
+	if endpoint.Scheme == "ldaps" {
+		raw, err = (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext(ctx, "tcp", address)
+	} else {
+		raw, err = dialer.DialContext(ctx, "tcp", address)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	conn := ldap.NewConn(raw, true)
+	conn := ldap.NewConn(raw, endpoint.Scheme == "ldaps")
 	conn.Start()
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	conn.SetTimeout(5 * time.Second)
+	if s.StartTLS {
+		// Bound the TLS handshake too, and never send a bind after an upgrade failure.
+		_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
+		err = conn.StartTLS(tlsConfig)
+		if err != nil {
+			stop()
+			conn.Close()
+			return nil, nil, fmt.Errorf("LDAP StartTLS: %w", err)
+		}
+		_ = raw.SetDeadline(time.Time{})
+	}
 	if err := conn.Bind(s.BindDN, s.Password); err != nil {
 		stop()
 		conn.Close()
@@ -140,8 +165,16 @@ func (s LDAP) Authenticate(ctx context.Context, username, externalID, password s
 // Validate checks the configurable LDAP endpoint and mappings.
 func (s LDAP) Validate() error {
 	u, err := url.Parse(s.URL)
-	if err != nil || u.Scheme != "ldaps" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || s.BindDN == "" || s.BaseDN == "" {
-		return fmt.Errorf("请输入有效的 LDAPS 地址、绑定 DN 和 Base DN")
+	if err != nil || (u.Scheme != "ldaps" && u.Scheme != "ldap") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || s.BindDN == "" || s.BaseDN == "" {
+		return fmt.Errorf("请输入有效的 LDAP/LDAPS 地址、绑定 DN 和 Base DN")
+	}
+	if s.StartTLS && u.Scheme != "ldap" {
+		return fmt.Errorf("StartTLS 仅适用于 ldap:// 地址")
+	}
+	for _, dn := range []string{s.BindDN, s.BaseDN} {
+		if _, err := ldap.ParseDN(dn); err != nil {
+			return fmt.Errorf("绑定 DN 或 Base DN 格式无效：每段需包含属性名，例如 cn=Members,ou=Users,dc=example,dc=com")
+		}
 	}
 	if !sourceName.MatchString(s.ID) {
 		return fmt.Errorf("无效的身份源 ID")

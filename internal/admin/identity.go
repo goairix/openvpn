@@ -90,8 +90,8 @@ func (a *app) ldapInput(w http.ResponseWriter, r *http.Request) (directory.LDAP,
 		return candidate, false
 	}
 	if candidate.Password == "" {
-		if previous.URL != "" && (candidate.URL != previous.URL || candidate.BindDN != previous.BindDN) {
-			fail(w, 400, errors.New("修改服务器或绑定账号时请重新填写绑定密码"))
+		if previous.URL != "" && (candidate.URL != previous.URL || candidate.StartTLS != previous.StartTLS || candidate.BindDN != previous.BindDN) {
+			fail(w, 400, errors.New("修改连接方式、服务器或绑定账号时请重新填写绑定密码"))
 			return candidate, false
 		}
 		candidate.Password, candidate.PasswordFile = previous.Password, previous.PasswordFile

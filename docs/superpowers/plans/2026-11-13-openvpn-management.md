@@ -68,7 +68,7 @@
 **契约**　`Source.Fetch(ctx context.Context) (Snapshot, error)`。`Snapshot` 包含来源 ID、外部用户 ID、显式停用状态、部门父子关系、用户部门关系与组成员关系。读取错误或分页未完成时返回错误。目录同步服务使用任务 3 的事务保存完整快照并发布受影响策略。
 
 - [ ] `TestDirectorySync` 覆盖分页读取中断、相同外部 ID 改名、部门调动、显式停用、用户暂时不可见和不同来源 ID 冲突。验证不完整快照不落库，人员消失进入待核查，显式停用或管理员确认离职走设备吊销流程。同步同名目录账号后，验证本地用户的 ID、状态、授权与设备均保持原值。
-- [ ] LDAP 基线使用经过 TLS 证书校验的只读连接。通过部署配置映射稳定 ID、部门层级、组与停用状态，在本地测试目录用固定样本验证。首次成功同步后可按目录组或部门授权。按目录来源串行应用快照。运行 `go test ./internal/directory` 和配置测试目录后的 `go test -count=1 -v ./test/integration -run TestDirectorySync`。
+- [ ] LDAP 连接支持普通 LDAP、StartTLS 与 LDAPS；TLS 模式校验证书，StartTLS 失败不降级，普通模式显示明文传输提示。通过部署配置映射稳定 ID、部门层级、组与停用状态，在本地测试目录用固定样本验证。首次成功同步后可按目录组或部门授权。按目录来源串行应用快照。运行 `go test ./internal/directory` 和配置测试目录后的 `go test -count=1 -v ./test/integration -run TestDirectorySync`。
 
 ## 任务 6　管理界面与端到端验收
 

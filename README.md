@@ -40,7 +40,7 @@ OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
 
 DNS 服务器地址需要包含在业务路由内，并作为资源授权给使用者。macOS OpenVPN Connect 3.4.1 已实测支持下发 DNS 和按域名分流。该版本忽略 `DOMAIN-SEARCH`，服务端同时下发 `DOMAIN` 以兼容分流解析，并以首个域名下发适配器后缀。当前客户端实测仍无法自动补全短名称，请使用完整域名。只设置 DNS 而未设置域名时，客户端会将其用于默认解析。详见 [macOS DNS 验收](docs/superpowers/specs/2026-11-13-macos-dns-acceptance.md)。
 
-LDAP 为可选配置。管理员可在「身份集成」保存 LDAP 连接和字段映射，测试后同步用户。LDAP 用户在登录页选择 LDAP 并使用目录密码。部署也可在 `/etc/openvpn-management/directory.env` 设置 `OPENVPN_LDAP_URL`（`ldaps://`）、`OPENVPN_LDAP_BIND_DN`、`OPENVPN_LDAP_BASE_DN` 和 `OPENVPN_LDAP_PASSWORD_FILE`。LDAP 证书由系统信任库验证。通过界面保存的服务绑定密码保存在管理数据库中，需限制数据库及备份的读取权限。默认读取 `inetOrgPerson`、`organizationalUnit` 和 `groupOfNames`，使用 `entryUUID` 关联稳定 ID。可用 `OPENVPN_LDAP_USER_FILTER`、`OPENVPN_LDAP_DEPARTMENT_FILTER` 和 `OPENVPN_LDAP_GROUP_FILTER` 覆盖筛选条件。
+LDAP 为可选配置。管理员可在「身份集成」保存 LDAP 连接和字段映射，测试后同步用户。LDAP 用户在登录页选择 LDAP 并使用目录密码。部署也可在 `/etc/openvpn-management/directory.env` 设置 `OPENVPN_LDAP_URL`（`ldap://` 默认 389 端口，`ldaps://` 默认 636 端口）、`OPENVPN_LDAP_BIND_DN`、`OPENVPN_LDAP_BASE_DN` 和 `OPENVPN_LDAP_PASSWORD_FILE`。LDAP 支持普通连接、StartTLS 和 LDAPS；`ldap://` 配合 `OPENVPN_LDAP_START_TLS=true` 启用 StartTLS（界面对应「启用 StartTLS」）。TLS 模式证书由系统信任库验证，升级失败不会降级。普通 LDAP 明文传输绑定及登录密码，仅用于可信网络。更改连接地址、StartTLS 或绑定账号需重新填写绑定密码。通过界面保存的服务绑定密码保存在管理数据库中，需限制数据库及备份的读取权限。默认读取 `inetOrgPerson`、`organizationalUnit` 和 `groupOfNames`，使用 `entryUUID` 关联稳定 ID。可用 `OPENVPN_LDAP_USER_FILTER`、`OPENVPN_LDAP_DEPARTMENT_FILTER` 和 `OPENVPN_LDAP_GROUP_FILTER` 覆盖筛选条件。
 
 管理台按运行监控、访问管理、网络配置、系统配置组织导航；「网络配置」下是「VPN配置」，「系统配置」下是「身份集成」，个人入口「我的连接」固定在侧栏底部。桌面使用紧凑表格、详情抽屉与分组设置页，窄屏下收起侧栏并在表格内横向滚动。详见[界面改版验收与浏览器检查方式](docs/superpowers/specs/2026-11-13-console-redesign-acceptance.md)。
 

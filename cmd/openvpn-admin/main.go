@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -86,8 +87,17 @@ func run() error {
 		if id == "" {
 			id = "ldap"
 		}
+		var startTLS bool
+		if value := os.Getenv("OPENVPN_LDAP_START_TLS"); value != "" {
+			var err error
+			startTLS, err = strconv.ParseBool(value)
+			if err != nil {
+				return fmt.Errorf("OPENVPN_LDAP_START_TLS must be a boolean")
+			}
+		}
 		source = directory.LDAP{
-			ID: id, URL: endpoint, BindDN: os.Getenv("OPENVPN_LDAP_BIND_DN"),
+			StartTLS: startTLS,
+			ID:       id, URL: endpoint, BindDN: os.Getenv("OPENVPN_LDAP_BIND_DN"),
 			PasswordFile: os.Getenv("OPENVPN_LDAP_PASSWORD_FILE"), BaseDN: os.Getenv("OPENVPN_LDAP_BASE_DN"),
 			UserFilter:       os.Getenv("OPENVPN_LDAP_USER_FILTER"),
 			GroupFilter:      os.Getenv("OPENVPN_LDAP_GROUP_FILTER"),

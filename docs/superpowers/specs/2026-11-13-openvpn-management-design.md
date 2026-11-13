@@ -28,7 +28,7 @@
 
 管理员可在账号列表打开用户详情、批量设置直接资源授权并查看组织继承资源。删除账号会使平台会话失效、撤销全部直接授权、吊销凭证并断开 VPN；保留删除标记和审计，LDAP 后续同步不恢复该账号。最后一个可用的本地管理员不能删除。本地同名账号仅在旧凭证全部吊销后允许重新创建。
 
-管理员可在「身份源」配置 LDAPS、绑定账号、搜索范围和字段映射，测试连接并同步目录。LDAP 用户以目录密码登录，平台通过同步后的稳定身份关联账号。
+管理员可在「身份源」配置 LDAP、StartTLS 或 LDAPS、绑定账号、搜索范围和字段映射，测试连接并同步目录。LDAP 用户以目录密码登录，平台通过同步后的稳定身份关联账号。
 
 ## 管理模块权限
 
@@ -80,3 +80,7 @@
 - [OpenVPN 证书吊销](https://openvpn.net/community-docs/revoking-certificates/)
 - [nftables 原子规则替换](https://wiki.nftables.org/wiki-nftables/index.php/Atomic_rule_replacement)
 - [Netfilter 流量路径](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks)
+
+### LDAP 连接兼容性
+
+支持 `ldap://`（默认 389）和 `ldaps://`（默认 636）；StartTLS 仅适用于 LDAP，必须在绑定账号前完成升级，失败直接终止。已有 LDAPS 配置保持证书校验，新增 StartTLS 字段默认 false。普通 LDAP 显示明文密码传输提示。连接测试、同步、登录共用连接逻辑；变更连接模式必须重新输入绑定密码。Base DN 与绑定 DN 校验语法。配置仍使用现有 JSON 存储，不改变 SQLite/PostgreSQL 表结构。验收覆盖普通连接、升级失败不发送绑定、TLS 不信任证书拒绝、页面保存与模式回显。
