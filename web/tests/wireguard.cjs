@@ -18,7 +18,7 @@ async function main(){
    else if(path==='/api/sessions')json={Available:true,Sessions:[],OnlineUsers:0}
    else if(path==='/api/sites'&&method==='POST'){saved=req.postDataJSON();sites=[{...saved,ID:'home',CredentialState:'待签发',Available:true,LastHandshake:'0001-01-01T00:00:00Z'}]}
    else if(path==='/api/sites')json={Available:true,Sites:sites}
-   else if(path==='/api/sites/home/profile'){if(new URL(req.url()).searchParams.get('format')==='windows'){assert.deepEqual(req.postDataJSON(),{LanAddress:'192.168.10.10'});await route.fulfill({contentType:'application/zip',body:'zip-fixture'});return}await route.fulfill({contentType:'text/plain',body:'fixture'});return}
+   else if(path==='/api/sites/home/profile'){if(new URL(req.url()).searchParams.get('format')==='windows'){assert.deepEqual(req.postDataJSON(),{LanAddress:'192.168.10.10'});await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef-windows.zip"'},contentType:'application/zip',body:'zip-fixture'});return}await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef.conf"'},contentType:'text/plain',body:'fixture'});return}
    else if(path==='/api/me/wireguard/profile'&&method==='POST'){assert.equal(req.headers()['x-session-realm'],personal?'personal':'admin');await route.fulfill({contentType:'text/plain',headers:{'content-disposition':'attachment; filename="home.conf"'},body:'fixture'});return}
    else if(path==='/api/me/wireguard/profile'&&method==='DELETE')revoked=true
    else throw Error(path+' '+method)
@@ -38,12 +38,12 @@ async function main(){
   await page.getByLabel('访问方式',{exact:true}).click();await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:/^内网资源访问$/}).click()
   await page.getByLabel('承载 IPv4 网段',{exact:true}).fill('192.168.10.0/24')
   await page.getByRole('button',{name:'保存并发布',exact:true}).click();await page.getByRole('cell',{name:'家庭网络',exact:true}).waitFor();assert.equal(saved.Protocol,'wireguard')
-  await page.getByRole('button',{name:'下载配置',exact:true}).click();let download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'home-site.conf')
+  await page.getByRole('button',{name:'下载配置',exact:true}).click();let download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'wg-012345abcdef.conf')
   await page.getByRole('button',{name:'Windows 部署包',exact:true}).click()
   await page.getByRole('button',{name:'下载部署包',exact:true}).click()
   await page.getByText('填写 Windows 的内网 IPv4 地址',{exact:true}).waitFor()
   await page.getByLabel('Windows 内网 IPv4',{exact:true}).fill('192.168.10.10')
-  download=page.waitForEvent('download');await page.getByRole('button',{name:'下载部署包',exact:true}).click();assert.equal((await download).suggestedFilename(),'home-site-windows.zip')
+  download=page.waitForEvent('download');await page.getByRole('button',{name:'下载部署包',exact:true}).click();assert.equal((await download).suggestedFilename(),'wg-012345abcdef-windows.zip')
   await page.getByRole('dialog').waitFor({state:'hidden'})
   await page.getByRole('menuitem',{name:'在线会话',exact:true}).click();await page.getByText('WireGuard 状态未知',{exact:true}).waitFor()
   personal=true;requests.length=0;await page.goto(new URL('/',process.env.OPENVPN_TEST_URL).href)

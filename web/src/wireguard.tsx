@@ -9,10 +9,10 @@ export function WireGuardSettings({send,refresh}:{send:Send;refresh:()=>Promise<
  const [form]=Form.useForm<Config>(),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  useEffect(()=>{let active=true;void send('wireguard','GET').then(r=>r.json()).then(c=>{if(active){form.setFieldsValue(c||defaults);setReady(true)}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[])
  return <Card title="WireGuard 网关"><Space orientation="vertical" size="large" style={{width:'100%'}}>
-  <Alert type="info" showIcon title="独立隧道，共用账号与资源授权" description="仅分流已授权的 IPv4 资源，不设置默认路由或 DNS。地址池须与 OpenVPN、站点及实际本地网络错开。"/>
+  <Alert type="info" showIcon title="独立隧道，共用账号与资源授权" description="仅分流已授权的 IPv4 资源，不设置默认路由或 DNS。地址池须与 OpenVPN、节点及实际本地网络错开。"/>
   {error&&<Alert type="error" showIcon title={error}/>}{notice&&<Alert type="success" showIcon title={notice}/>}
   <Form form={form} layout="vertical" disabled={!ready||busy} onFinish={async values=>{setBusy(true);setError('');setNotice('');try{await send('wireguard','PUT',values);setNotice('配置已保存，发布结果以网关状态为准。')}catch(e){setError(e instanceof Error?e.message:'保存失败')}finally{await refresh();setBusy(false)}}}>
-   <Form.Item name="Enabled" label="启用 WireGuard" valuePropName="checked" extra="关闭将阻断所有 WireGuard 用户和站点；重新启用沿用已有密钥。"><Switch/></Form.Item>
+   <Form.Item name="Enabled" label="启用 WireGuard" valuePropName="checked" extra="关闭将阻断所有 WireGuard 用户和节点；重新启用沿用已有密钥。"><Switch/></Form.Item>
    <Form.Item name="PublicHost" label="公网端点" rules={[{required:true,message:'填写公网域名或 IPv4 地址'}]} extra="仅填写域名或 IPv4，不含协议和端口；修改后需要重新下载客户端配置。"><Input placeholder="vpn.example.com"/></Form.Item>
    <Form.Item name="Port" label="UDP 监听端口" rules={[{required:true,message:'填写 UDP 端口'}]}><InputNumber min={1} max={65535}/></Form.Item>
    <Form.Item name="TunnelNetwork" label="隧道 IPv4 地址池" rules={[{required:true,message:'填写独立 IPv4 CIDR'}]} extra="部署前核对网络占用；已有未吊销凭证时不能更换地址池。"><Input placeholder="选择未占用的 IPv4 CIDR"/></Form.Item>
@@ -45,7 +45,7 @@ export function WireGuardPeers({send}:{send:Send}){
   {!data.Available&&<Alert type="warning" showIcon title="WireGuard 状态未知"/>}
   <Typography.Paragraph type="secondary">最近握手和累计流量仅代表观测记录，不等同于持续在线。WireGuard 凭证可在个人页吊销，账号停用会撤销全部协议访问。</Typography.Paragraph>
   <Table rowKey="DeviceID" dataSource={data.Peers} scroll={{x:800}} columns={[
-   {title:'用户 / 站点',dataIndex:'Name'},{title:'类型',render:(_,p:Peer)=>p.SiteID?'站点':'用户'},
+   {title:'用户 / 节点',dataIndex:'Name'},{title:'类型',render:(_,p:Peer)=>p.SiteID?'节点':'用户'},
    {title:'隧道 IPv4',dataIndex:'TunnelIP'},{title:'最近握手',dataIndex:'LastHandshake',render:handshake},
    {title:'网关接收（字节）',dataIndex:'ReceiveBytes'},{title:'网关发送（字节）',dataIndex:'TransmitBytes'},
   ]}/>

@@ -16,7 +16,8 @@ export function Sites({send,refresh}:{send:(path:string,method:string,body?:unkn
  useEffect(()=>{let active=true;const poll=async()=>{try{const next=await(await send('sites','GET')).json();if(active)setData(next)}catch{if(active)setData(d=>({...d,Available:false}))}};void poll();const timer=setInterval(poll,10000);return()=>{active=false;clearInterval(timer)}},[])
  const act=async(work:()=>Promise<void>)=>{setBusy(true);setError('');try{await work()}catch(e){setError(e instanceof Error?e.message:'操作失败')}finally{await load().catch(()=>{});await refresh();setBusy(false)}}
  const edit=(site:Partial<Site>)=>{setEditing(site);form.setFieldsValue({...site,Protocol:site.Protocol||'openvpn',AccessMode:site.AccessMode||'lan',Prefixes:site.Prefixes?.join('\n')})}
- const download=async(site:Site,lanAddress?:string)=>{const response=await send('sites/'+site.ID+'/profile'+(lanAddress?'?format=windows':''),'POST',lanAddress?{LanAddress:lanAddress}:undefined);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=lanAddress?'home-site-windows.zip':site.Protocol==='wireguard'?'home-site.conf':'site.ovpn';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ const download=async(site:Site,windows=false,lanAddress?:string)=>{const response=await send('sites/'+site.ID+'/profile'+(windows?'?format=windows':''),'POST',windows?{LanAddress:lanAddress||''}:undefined);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]||'node-config';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+
  return <Space orientation="vertical" size="large" style={{width:'100%'}}>
   <Alert type="info" showIcon title="专用接入节点" description="通过隧道地址访问节点本机，或通过节点访问指定内网资源。普通用户电脑仅作为访问端，不能作为被授权目标。"/>
   {error&&<Alert type="error" showIcon title={error}/>}
@@ -38,13 +39,13 @@ export function Sites({send,refresh}:{send:(path:string,method:string,body?:unkn
     </Space>}
    ]}/>
   </Card>
-  <Modal open={!!windowsSite} title="下载 Windows 节点部署包" okText="下载部署包" cancelText="取消" confirmLoading={busy} onCancel={()=>setWindowsSite(undefined)} onOk={async()=>{const values=await windowsForm.validateFields().catch(()=>null);if(values&&windowsSite)await act(async()=>{await download(windowsSite,values.LanAddress);setWindowsSite(undefined)})}}>
+  <Modal open={!!windowsSite} title="下载 Windows 节点部署包" okText="下载部署包" cancelText="取消" confirmLoading={busy} onCancel={()=>setWindowsSite(undefined)} onOk={async()=>{const values=await windowsForm.validateFields().catch(()=>null);if(values&&windowsSite)await act(async()=>{await download(windowsSite,true,values.LanAddress);setWindowsSite(undefined)})}}>
    <Alert type="info" showIcon title="仅用于家庭或分支的 Windows 网关" description="安装官方 WireGuard 后，解压部署包，以管理员身份运行 site.ps1。自动设置接口、开机服务和重连恢复，并提供检查与卸载。"/>
    {error&&<Alert type="error" showIcon title={error}/>}
    <Form form={windowsForm} layout="vertical" name="windows-site">
-    <Form.Item name="LanAddress" label="Windows 内网 IPv4" rules={[{required:true,message:'填写 Windows 的内网 IPv4 地址'}]} extra={'应位于本节点承载网段：'+(windowsSite?.Prefixes.join('、')||'')}><Input placeholder="例如 192.168.10.10"/></Form.Item>
+    {windowsSite?.AccessMode==='tunnel'?<Alert type="info" showIcon title="只安装节点隧道服务，不配置内网转发；也可直接下载配置导入官方客户端。"/>:<Form.Item name="LanAddress" label="Windows 内网 IPv4" rules={[{required:true,message:'填写 Windows 的内网 IPv4 地址'}]} extra={'应位于本节点承载网段：'+(windowsSite?.Prefixes?.join('、')||'')}><Input placeholder="填写此节点实际内网地址"/></Form.Item>}
    </Form>
-   <Typography.Paragraph type="secondary">部署包含节点私钥，请仅交给本节点管理员。访问其他内网设备仍需配置路由器回程；本包不会修改路由器或关闭防火墙。</Typography.Paragraph>
+   <Typography.Paragraph type="secondary">部署包含节点私钥，请仅交给本节点管理员。内网方式需配置回程路由；业务服务的本机防火墙规则由节点管理员设置，本包不会自动开放 RDP 或其他端口。</Typography.Paragraph>
   </Modal>
   <Modal open={!!editing} title={editing?.ID?'编辑节点':'添加节点'} okText="保存并发布" cancelText="取消" confirmLoading={busy} onCancel={()=>setEditing(undefined)} onOk={async()=>{const v=await form.validateFields().catch(()=>null);if(v)await act(async()=>{await send(editing?.ID?'sites/'+editing.ID:'sites',editing?.ID?'PUT':'POST',{Protocol:v.Protocol,Name:v.Name,Enabled:v.Enabled,AccessMode:v.Protocol==='wireguard'?v.AccessMode:'lan',Prefixes:v.Protocol==='wireguard'&&v.AccessMode==='tunnel'?[]:(v.Prefixes||'').split(/[\n,，]+/).map((x:string)=>x.trim()).filter(Boolean)});setEditing(undefined)})}}>
    {error&&<Alert type="error" title={error} showIcon/>}

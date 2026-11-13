@@ -164,9 +164,17 @@ func TestWireGuardProfileRealm(t *testing.T) {
 	}
 	assertWindowsBundle(t, w.Body.Bytes())
 	w = call("POST", "sites/"+site.ID+"/profile", "admin", "local:admin", "", 200)
-	if !strings.Contains(w.Header().Get("Content-Disposition"), "home-site.conf") {
+	if !strings.Contains(w.Header().Get("Content-Disposition"), site.DeploymentID+".conf") {
 		t.Fatal("raw profile regressed")
 	}
+
+	tunnel, err := svc.SaveSite(ctx, "local:admin", domain.Site{Name: "Compute", Protocol: domain.ProtocolWireGuard, AccessMode: domain.SiteAccessTunnel, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = call("POST", "sites/"+tunnel.ID+"/profile?format=windows", "admin", "local:admin", `{}`, 200)
+	assertWindowsBundle(t, w.Body.Bytes())
+	call("POST", "sites/"+tunnel.ID+"/profile?format=windows", "admin", "local:admin", `{"LanAddress":"192.0.2.24"}`, 400)
 	// A stale success receipt must not hide an unverified runtime.
 	desired, _ := svc.Latest(ctx)
 	gw.ApplyPolicy(ctx, desired)

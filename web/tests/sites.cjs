@@ -14,7 +14,7 @@ async function main(){
    else if(path==='/api/state')json={Data:{SiteOptions:sites,Sites:sites,SiteNames:Object.fromEntries(sites.map(s=>[s.ID,s.Name])),Resources:resources,ResourceNames:{nas:'家庭 NAS'},ResourceSites:resourceSites}}
    else if(path==='/api/sites'&&method==='POST'){saved=req.postDataJSON();sites=[{...saved,ID:'home',TunnelAddress:'10.68.0.2',CredentialState:'待签发',TunnelIP:'',Online:false}]}
    else if(path==='/api/sites')json={Sites:sites,Available:true}
-   else if(path==='/api/sites/home/profile'&&method==='POST'){await route.fulfill({contentType:'application/x-openvpn-profile',body:'test-fixture-profile'});return}
+   else if(path==='/api/sites/home/profile'&&method==='POST'){await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef.ovpn"'},contentType:'application/x-openvpn-profile',body:'test-fixture-profile'});return}
    else if(path==='/api/sites/home/profile'&&method==='DELETE'){sites[0].CredentialState='待签发'}
    else if(path==='/api/resources'&&method==='POST'){saved=req.postDataJSON();resources={nas:saved.Addresses};resourceSites={nas:saved.SiteID}}
    else throw Error(path+' '+method)
@@ -29,7 +29,7 @@ async function main(){
   await page.getByRole('cell',{name:'家庭网络',exact:true}).waitFor()
   assert.deepEqual(saved,{Protocol:'openvpn',AccessMode:'lan',Name:'家庭网络',Prefixes:['192.168.10.0/24'],Enabled:true})
   await page.getByRole('button',{name:'下载配置',exact:true}).click()
-  const download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'site.ovpn')
+  const download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'wg-012345abcdef.ovpn')
   await page.getByRole('menuitem',{name:'资源授权',exact:true}).click()
   await page.getByRole('button',{name:'添加资源',exact:true}).click()
   await page.getByLabel('资源名称',{exact:true}).fill('家庭 NAS')

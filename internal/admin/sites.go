@@ -171,14 +171,15 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if site.AccessMode == domain.SiteAccessTunnel {
+			contained = input.LanAddress == ""
+		}
 		if !contained || !site.Enabled || site.Deleted || site.Protocol != domain.ProtocolWireGuard || state.WireGuard == nil {
 			fail(w, 400, fmt.Errorf("请选择已启用的 WireGuard 节点，并填写其承载网段内的 Windows 内网 IPv4 地址"))
 			return
 		}
-		config = &windows.Config{SiteID: site.ID, LanAddress: ip.String(), RemotePrefixes: []string{state.WireGuard.TunnelNetwork.String()}}
-		if state.Instance != nil {
-			config.RemotePrefixes = append(config.RemotePrefixes, state.Instance.TunnelNetwork.String())
-		}
+		config = &windows.Config{SiteID: site.ID, DeploymentID: site.DeploymentID, AccessMode: string(site.AccessMode.Effective()), LanAddress: input.LanAddress}
+
 	}
 	delivery, err := a.options.Devices.DownloadForSite(r.Context(), principal(r).ID, r.PathValue("id"))
 	if err != nil {
@@ -214,15 +215,25 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", `attachment; filename="home-site-windows.zip"`)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-windows.zip"`, config.DeploymentID))
 		_, _ = w.Write(bundle)
 		return
 	}
+	state, e := a.options.DB.State(r.Context())
+	if e != nil {
+		fail(w, 500, e)
+		return
+	}
+	node := state.Sites[r.PathValue("id")]
+	if !domain.ValidDeploymentID(node.DeploymentID) {
+		fail(w, 409, fmt.Errorf("节点部署标识未初始化，请重新保存节点"))
+		return
+	}
 	w.Header().Set("Content-Type", "application/x-openvpn-profile")
-	w.Header().Set("Content-Disposition", `attachment; filename="site.ovpn"`)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.ovpn"`, node.DeploymentID))
 	if delivery.Protocol == domain.ProtocolWireGuard {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="home-site.conf"`)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.conf"`, node.DeploymentID))
 	}
 	_, _ = io.WriteString(w, delivery.Profile)
 }

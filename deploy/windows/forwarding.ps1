@@ -1,8 +1,8 @@
-# Run as SYSTEM on the dedicated home node. Reapply after WireGuard recreates its adapter.
+# Run as SYSTEM on the dedicated access node. Reapply after WireGuard recreates its adapter.
 param(
     [Parameter(Mandatory=$true)][string]$TunnelAddress,
-    [string]$LanAddress = '192.168.10.10',
-    [string]$TunnelAlias = 'home-site',
+    [Parameter(Mandatory=$true)][string]$LanAddress,
+    [Parameter(Mandatory=$true)][string]$TunnelAlias,
     [string]$ExpectedPublicKey = ''
 )
 $ErrorActionPreference = 'Stop'

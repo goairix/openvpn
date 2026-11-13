@@ -6,28 +6,48 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"fmt"
+	"net/netip"
+	"openvpn-management/internal/domain"
 )
 
-//go:embed site.ps1 wireguard-site-forwarding.ps1 README.txt
+//go:embed install.ps1 forwarding.ps1 README.txt
 var assets embed.FS
 
 // Config is public installation metadata, passed as JSON rather than executable script text.
 type Config struct {
-	SiteID         string
-	LanAddress     string
-	TunnelAddress  string
-	PublicKey      string   // Pins installation and repair to this site credential.
-	RemotePrefixes []string // User tunnel pools for the scoped local RDP rule; not a replacement for gateway authorization.
+	DeploymentID  string // Stable node-specific filename and service identity.
+	AccessMode    string // lan configures forwarding; tunnel manages only the official tunnel service.
+	SiteID        string
+	LanAddress    string
+	TunnelAddress string
+	PublicKey     string // Pins installation and repair to this site credential.
 }
 
 // Bundle returns a private archive for immediate authenticated download; callers must prohibit caching.
 func Bundle(profile string, config Config) ([]byte, error) {
+	if !domain.ValidDeploymentID(config.DeploymentID) || (config.AccessMode != "lan" && config.AccessMode != "tunnel") || !domain.ValidWireGuardKey(config.PublicKey) {
+		return nil, fmt.Errorf("invalid node metadata")
+	}
+	ip, err := netip.ParseAddr(config.TunnelAddress)
+	if err != nil || !ip.Is4() {
+		return nil, fmt.Errorf("invalid tunnel address")
+	}
+	if config.AccessMode == "lan" {
+		lan, e := netip.ParseAddr(config.LanAddress)
+		if e != nil || !lan.Is4() || lan == ip {
+			return nil, fmt.Errorf("invalid LAN address")
+		}
+	} else if config.LanAddress != "" {
+		return nil, fmt.Errorf("tunnel mode does not accept a LAN address")
+	}
+	profileName := config.DeploymentID + ".conf"
 	metadata, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{"home-site.conf": []byte(profile), "site.json": metadata}
-	for _, name := range []string{"site.ps1", "wireguard-site-forwarding.ps1", "README.txt"} {
+	files := map[string][]byte{profileName: []byte(profile), "node.json": metadata}
+	for _, name := range []string{"install.ps1", "forwarding.ps1", "README.txt"} {
 		files[name], err = assets.ReadFile(name)
 		if err != nil {
 			return nil, err
@@ -35,7 +55,7 @@ func Bundle(profile string, config Config) ([]byte, error) {
 	}
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	for _, name := range []string{"home-site.conf", "site.json", "site.ps1", "wireguard-site-forwarding.ps1", "README.txt"} {
+	for _, name := range []string{profileName, "node.json", "install.ps1", "forwarding.ps1", "README.txt"} {
 		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
 		header.SetMode(0600)
 		w, err := z.CreateHeader(header)
