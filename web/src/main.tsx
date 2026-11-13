@@ -18,7 +18,7 @@ type State = {
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
 type MyVPN = { User: User; Resources: Resource[]; VPNConfigured: boolean }
-type Session = { CommonName: string; UserID: string; Username: string; DisplayName: string; RemoteAddress: string; TunnelIP: string; ConnectedAt: string; BytesReceived: number; BytesSent: number }
+type Session = { ClientID: string; CommonName: string; UserID: string; Username: string; DisplayName: string; RemoteAddress: string; TunnelIP: string; ConnectedAt: string; BytesReceived: number; BytesSent: number }
 type Sessions = { Available: boolean; ObservedAt: string; Sessions?: Session[]; OnlineUsers?: number }
 const policyLabels: Record<string,string> = {pending:'发布中',applied:'已生效',isolated:'已隔离','revocation-failed':'撤权未生效',failed:'发布失败',unavailable:'网关不可用','config-paused':'转发已暂停'}
 const subjectLabels = {user:'用户',department:'部门',group:'目录组'}
@@ -122,6 +122,16 @@ function App() {
     finally { setBusy(false) }
   }
   const send = (path:string,method:string,body?:unknown,headers?:Record<string,string>) => request(path,method,body,csrf,headers)
+  function disconnectSession(session:Session) {
+    confirmation.confirm({title:'断开此连接？',content:`${session.DisplayName||session.Username||'未识别凭证'} · ${session.RemoteAddress}。仅断开这条会话，账号与授权保留，客户端可能自动重连。`,okText:'断开连接',cancelText:'取消',okButtonProps:{danger:true},onOk:()=>act(async()=>{
+      const {ClientID,CommonName,RemoteAddress,ConnectedAt}=session
+      try { await send('sessions/disconnect','POST',{ClientID,CommonName,RemoteAddress,ConnectedAt}) }
+      finally {
+        const latest=await request('sessions').then(r=>r.json()).catch(()=>({Available:false,ObservedAt:''}))
+        setSessions(latest)
+      }
+    },'已断开选中会话，客户端可能自动重连。')})
+  }
   async function mutate(path:string,method:string,body?:unknown) {
     try {
       const response = await send(path,method,body)
@@ -235,10 +245,11 @@ function App() {
             </div>
             {sessions && !sessions.Available && <Alert type="warning" showIcon title="无法查询网关，在线状态未知"/>}
             <Card className="table-card" title="当前连接" extra={<span className="muted">每 10 秒更新</span>}>{toolbar('搜索用户或地址')}
-              <GridTable headings={['用户','来源地址','隧道 IPv4','连接时间','接收','发送']} empty={sessions?.Available ? '暂无匹配会话' : '会话状态未知'}
+              <GridTable headings={['用户','来源地址','隧道 IPv4','连接时间','接收','发送','操作']} empty={sessions?.Available ? '暂无匹配会话' : '会话状态未知'}
                 rows={(sessions?.Sessions || []).filter(item=>matches(item.Username,item.DisplayName,item.RemoteAddress,item.TunnelIP)).map(item=>({
-                  id:item.CommonName+item.RemoteAddress, cells:[item.UserID ? <UserIdentity name={item.DisplayName} username={item.Username}/> : <Tag>未识别凭证</Tag>,
-                    item.RemoteAddress,item.TunnelIP || '—',date(item.ConnectedAt),bytes(item.BytesReceived),bytes(item.BytesSent)]
+                  id:item.ClientID+item.CommonName+item.RemoteAddress+item.ConnectedAt, cells:[item.UserID ? <UserIdentity name={item.DisplayName} username={item.Username}/> : <Tag>未识别凭证</Tag>,
+                    item.RemoteAddress,item.TunnelIP || '—',date(item.ConnectedAt),bytes(item.BytesReceived),bytes(item.BytesSent),
+                    <Button type="link" danger disabled={busy||!item.ClientID} title={!item.ClientID?'网关未提供可操作的会话标识':undefined} onClick={()=>disconnectSession(item)}>断开连接</Button>]
                 }))}/>
               {sessions?.Available && <Typography.Text type="secondary">更新时间 {date(sessions.ObservedAt)}</Typography.Text>}
             </Card>
