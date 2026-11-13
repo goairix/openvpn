@@ -1,5 +1,7 @@
 # WireGuard 与公司 OpenVPN 并行接入设计
 
+后续变更草案：[双访问模式与通用节点部署设计](2026-11-14-wireguard-access-modes-design.md)。草案明确普通用户电脑不能作为访问目标，并规划专用节点的隧道地址/内网资源两种模式；尚未实现，不改变本文已有版本的验收结论。
+
 状态：开发实现及隔离 Linux 验收已完成；2026-11-14 已验证经公网 WireGuard 访问 Windows 本机 TCP 3389，其余公网/家庭部署与 macOS 公司 VPN 共存仍待实机验收。见[验收记录](2026-11-13-wireguard-acceptance.md)、[部署文档](../../operations/wireguard.md)和[实施计划](../plans/2026-11-13-wireguard.md)。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
 
 ## 目标和不可破坏的行为
