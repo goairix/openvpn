@@ -1,0 +1,37 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"openvpn-management/internal/gateway"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) >= 4 && len(args) <= 5 && args[0] == "learn-address" {
+		var name string
+		if len(args) == 5 {
+			name = args[4]
+		}
+		return gateway.LearnAddress(args[1], args[2], args[3], name)
+	}
+	if len(args) == 2 && args[0] == "bootstrap" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		firewall, err := gateway.NewFirewall(args[1])
+		if err != nil {
+			return err
+		}
+		return firewall.Bootstrap(ctx)
+	}
+	return fmt.Errorf("usage: openvpn-gateway bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]")
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -21,6 +22,7 @@ func TestApplyPolicyLinux(t *testing.T) {
 	if _, exists, err := readPolicy(ctx); exists || err != nil {
 		t.Fatalf("expected clean network namespace: exists=%t, error=%v", exists, err)
 	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", managedTable).Run() })
 	first := Snapshot{Version: 1, Devices: []DevicePolicy{
 		{TunnelIP: netip.MustParseAddr("10.8.0.2"), Destinations: []netip.Prefix{netip.MustParsePrefix("10.30.0.0/24")}},
 	}}

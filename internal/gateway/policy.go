@@ -45,6 +45,22 @@ func NewFirewall(iface string) (*Firewall, error) {
 	return &Firewall{iface: iface}, nil
 }
 
+// Bootstrap installs the default-deny table before OpenVPN can forward traffic.
+func (f *Firewall) Bootstrap(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, exists, err := readPolicy(ctx)
+	if err != nil || exists {
+		return err
+	}
+	batch, _, err := PolicyBatch(f.iface, Snapshot{}, false)
+	if err != nil {
+		return err
+	}
+	_, err = runNFT(ctx, batch, "-f", "-")
+	return err
+}
+
 // ReadPolicy returns the version and digest from the active rules.
 func (f *Firewall) ReadPolicy(ctx context.Context) (PolicyStatus, error) {
 	f.mu.Lock()

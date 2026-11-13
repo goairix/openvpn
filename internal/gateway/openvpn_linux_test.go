@@ -1,0 +1,294 @@
+package gateway
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	tunnelA   = "10.81.0.2"
+	tunnelB   = "10.81.0.3"
+	resourceA = "10.82.0.2"
+	resourceB = "10.82.0.3"
+)
+
+func TestOpenVPNOnlineRevocation(t *testing.T) {
+	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
+		t.Skip("requires OpenVPN, nftables, TUN, and an isolated Linux namespace")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	run := func(name string, args ...string) {
+		t.Helper()
+		output, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, output)
+		}
+	}
+	dir := t.TempDir()
+	write := func(name, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(logName, name string, args ...string) {
+		t.Helper()
+		log, err := os.Create(filepath.Join(dir, logName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := exec.CommandContext(ctx, name, args...)
+		command.Stdout, command.Stderr = log, log
+		err = command.Start()
+		_ = log.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			if t.Failed() {
+				data, _ := os.ReadFile(filepath.Join(dir, logName))
+				t.Logf("%s:\n%s", logName, data)
+			}
+		})
+	}
+
+	for _, network := range []struct{ name, host, peer string }{
+		{"vpna", "10.91.0.1", "10.91.0.2"},
+		{"vpnb", "10.92.0.1", "10.92.0.2"},
+		{"vpnapp", "10.82.0.1", resourceA},
+	} {
+		run("ip", "netns", "add", network.name)
+		t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", network.name).Run() })
+		run("ip", "link", "add", network.name+"0", "type", "veth", "peer", "name", "uplink", "netns", network.name)
+		run("ip", "addr", "add", network.host+"/24", "dev", network.name+"0")
+		run("ip", "link", "set", network.name+"0", "up")
+		run("ip", "-n", network.name, "addr", "add", network.peer+"/24", "dev", "uplink")
+		run("ip", "-n", network.name, "link", "set", "uplink", "up")
+		run("ip", "-n", network.name, "link", "set", "lo", "up")
+	}
+	run("ip", "-n", "vpnapp", "addr", "add", resourceB+"/24", "dev", "uplink")
+	run("ip", "-n", "vpnapp", "route", "add", "10.81.0.0/24", "via", "10.82.0.1")
+	if forwarding, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); err != nil || strings.TrimSpace(string(forwarding)) != "1" {
+		t.Fatal("integration namespace must enable IPv4 forwarding")
+	}
+	run("nft", "add", "table", "inet", "legacy")
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", "legacy").Run() })
+	run("nft", "add", "chain", "inet", "legacy", "forward", "{ type filter hook forward priority -10; policy accept; }")
+	run("nft", "add", "rule", "inet", "legacy", "forward", "ct", "state", "established,related", "accept")
+
+	run("go", "build", "-o", filepath.Join(dir, "gateway"), "../../cmd/openvpn-gateway")
+	run("mkdir", filepath.Join(dir, "ccd"))
+	run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test-ca", "-days", "1", "-keyout", filepath.Join(dir, "ca.key"), "-out", filepath.Join(dir, "ca.crt"))
+	for i, name := range []string{"server", "device-a", "device-b"} {
+		key, req, cert := filepath.Join(dir, name+".key"), filepath.Join(dir, name+".csr"), filepath.Join(dir, name+".crt")
+		run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN="+name, "-keyout", key, "-out", req)
+		usage := "clientAuth"
+		if i == 0 {
+			usage = "serverAuth"
+		}
+		write("usage", "keyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage="+usage+"\n")
+		run("openssl", "x509", "-req", "-in", req, "-CA", filepath.Join(dir, "ca.crt"), "-CAkey", filepath.Join(dir, "ca.key"), "-set_serial", fmt.Sprint(i+2), "-days", "1", "-extfile", filepath.Join(dir, "usage"), "-out", cert)
+	}
+	write("ccd/device-a", "ifconfig-push "+tunnelA+" 255.255.255.0\n")
+	write("ccd/device-b", "ifconfig-push "+tunnelB+" 255.255.255.0\n")
+	write("server.conf", fmt.Sprintf(`port 11941
+proto udp4
+dev tun-gateway
+disable-dco
+topology subnet
+server 10.81.0.0 255.255.255.0 nopool
+push "route 10.82.0.0 255.255.255.0"
+ca ca.crt
+cert server.crt
+key server.key
+dh none
+remote-cert-tls client
+client-config-dir ccd
+ccd-exclusive
+script-security 2
+learn-address "%s learn-address %s"
+`, filepath.Join(dir, "gateway"), filepath.Join(dir, "ccd")))
+
+	firewall, err := NewFirewall("tun-gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists, err := readPolicy(ctx); err != nil || exists {
+		t.Fatalf("expected isolated gateway: exists=%t err=%v", exists, err)
+	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", managedTable).Run() })
+	if err := firewall.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	start("server.log", "openvpn", "--cd", dir, "--config", "server.conf")
+	for _, client := range []struct{ ns, remote, name string }{
+		{"vpna", "10.91.0.1", "device-a"},
+		{"vpnb", "10.92.0.1", "device-b"},
+	} {
+		write(client.name+".conf", fmt.Sprintf(`client
+dev tun-client
+proto udp4
+remote %s 11941
+disable-dco
+ca ca.crt
+cert %s.crt
+key %s.key
+remote-cert-tls server
+`, client.remote, client.name, client.name))
+		start(client.name+".log", "ip", "netns", "exec", client.ns, "openvpn", "--cd", dir, "--config", client.name+".conf")
+	}
+	for _, name := range []string{"device-a", "device-b"} {
+		for {
+			data, _ := os.ReadFile(filepath.Join(dir, name+".log"))
+			if strings.Contains(string(data), "Initialization Sequence Completed") {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("%s did not connect: %v", name, ctx.Err())
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+
+	write("echo.py", `import socketserver
+import threading
+
+class TCP(socketserver.BaseRequestHandler):
+    def handle(self):
+        while data := self.request.recv(1024):
+            self.request.sendall(data)
+
+class UDP(socketserver.BaseRequestHandler):
+    def handle(self):
+        data, server = self.request
+        print(data.decode().strip(), flush=True)
+        server.sendto(data, self.client_address)
+
+with socketserver.ThreadingTCPServer(('0.0.0.0', 19321), TCP) as tcp:
+    with socketserver.ThreadingUDPServer(('0.0.0.0', 19321), UDP) as udp:
+        threading.Thread(target=tcp.serve_forever, daemon=True).start()
+        print('ready', flush=True)
+        udp.serve_forever()
+`)
+	start("echo.log", "ip", "netns", "exec", "vpnapp", "python3", filepath.Join(dir, "echo.py"))
+	for {
+		data, _ := os.ReadFile(filepath.Join(dir, "echo.log"))
+		if strings.Contains(string(data), "ready") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("echo server did not start")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	write("probe.py", `import socket, sys
+kind, host, source = sys.argv[1:]
+s = socket.socket(type=socket.SOCK_STREAM if kind == 'tcp' else socket.SOCK_DGRAM)
+s.settimeout(0.4)
+if source:
+    s.bind((source, 0))
+try:
+    s.connect((host, 19321))
+    print('connected', flush=True)
+except OSError:
+    print('blocked', flush=True)
+    sys.exit(0)
+for line in sys.stdin:
+    try:
+        data = line.encode()
+        s.sendall(data)
+        print('allowed' if s.recv(1024) == data else 'unexpected', flush=True)
+    except OSError:
+        print('blocked', flush=True)
+`)
+	probe := func(ns, kind, address, source string) (string, func(string) string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "ip", "netns", "exec", ns, "python3", filepath.Join(dir, "probe.py"), kind, address, source)
+		input, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = input.Close()
+			_ = cmd.Wait()
+		})
+		scanner := bufio.NewScanner(output)
+		read := func() string {
+			if !scanner.Scan() {
+				t.Fatalf("probe %s %s %s quit: %v", ns, kind, address, scanner.Err())
+			}
+			return scanner.Text()
+		}
+		return read(), func(value string) string {
+			if _, err := fmt.Fprintln(input, value); err != nil {
+				t.Fatal(err)
+			}
+			return read()
+		}
+	}
+	if status, _ := probe("vpna", "tcp", resourceA, ""); status != "blocked" {
+		t.Fatalf("boot policy unexpectedly allowed traffic: %s", status)
+	}
+	prefixA, prefixB := netip.MustParsePrefix(resourceA+"/32"), netip.MustParsePrefix(resourceB+"/32")
+	deviceA := DevicePolicy{TunnelIP: netip.MustParseAddr(tunnelA), Destinations: []netip.Prefix{prefixA, prefixB}}
+	deviceB := DevicePolicy{TunnelIP: netip.MustParseAddr(tunnelB), Destinations: []netip.Prefix{prefixA}}
+	if _, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 1, Devices: []DevicePolicy{deviceA, deviceB}}); err != nil {
+		t.Fatal(err)
+	}
+	var revoked []func(string) string
+	for _, kind := range []string{"tcp", "udp"} {
+		if status, echo := probe("vpna", kind, resourceA, ""); status != "connected" || echo("before") != "allowed" {
+			t.Fatalf("%s did not pass before revocation", kind)
+		} else {
+			revoked = append(revoked, echo)
+		}
+	}
+	status, remaining := probe("vpna", "tcp", resourceB, "")
+	if status != "connected" || remaining("before") != "allowed" {
+		t.Fatal("second resource not reachable before revocation")
+	}
+	deviceA.Destinations = []netip.Prefix{prefixB}
+	statusAfter, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 2, Devices: []DevicePolicy{deviceA, deviceB}})
+	if err != nil || statusAfter.Version != 2 {
+		t.Fatalf("revocation not confirmed: %+v, %v", statusAfter, err)
+	}
+	for _, echo := range revoked {
+		if result := echo("after"); result != "blocked" {
+			t.Fatalf("old connection carried data after revocation: %s", result)
+		}
+	}
+	if remaining("after") != "allowed" {
+		t.Fatal("unrelated resource lost access")
+	}
+	if status, echo := probe("vpnb", "tcp", resourceA, ""); status != "connected" || echo("after") != "allowed" {
+		t.Fatal("other device lost access")
+	}
+	run("ip", "-n", "vpna", "addr", "add", tunnelB+"/32", "dev", "tun-client")
+	if status, send := probe("vpna", "udp", resourceA, tunnelB); status != "connected" || send("wrong-source") != "blocked" {
+		t.Fatal("unexpected response for traffic with another device's address")
+	}
+	log, err := os.ReadFile(filepath.Join(dir, "echo.log"))
+	if err != nil || strings.Contains(string(log), "wrong-source") {
+		t.Fatalf("traffic with another device's address reached the resource: %v", err)
+	}
+}
