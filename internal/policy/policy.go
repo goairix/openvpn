@@ -37,7 +37,7 @@ type State struct {
 	Devices []Device
 	// DepartmentParents maps each known department to its parent. Roots use an empty parent.
 	DepartmentParents map[string]string
-	Resources         map[string]netip.Prefix
+	Resources         map[string]domain.ResourceAddresses
 	Grants            []Grant
 }
 
@@ -66,9 +66,14 @@ func indexGrants(state State) (map[subject][]string, error) {
 	}
 	granted := make(map[subject][]string)
 	for _, grant := range state.Grants {
-		prefix, ok := state.Resources[grant.ResourceID]
-		if !ok || !prefix.IsValid() || !prefix.Addr().Is4() {
+		addresses, ok := state.Resources[grant.ResourceID]
+		if !ok || len(addresses) == 0 {
 			return nil, fmt.Errorf("invalid resource %q", grant.ResourceID)
+		}
+		for _, prefix := range addresses {
+			if !prefix.IsValid() || !prefix.Addr().Is4() {
+				return nil, fmt.Errorf("invalid resource %q", grant.ResourceID)
+			}
 		}
 		switch grant.Kind {
 		case UserSubject, DepartmentSubject, GroupSubject:
@@ -112,7 +117,7 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		}
 		destinations := make([]netip.Prefix, 0, len(ids))
 		for _, id := range ids {
-			destinations = append(destinations, state.Resources[id].Masked())
+			destinations = append(destinations, state.Resources[id]...)
 		}
 		userAccess[user.ID] = compactPrefixes(destinations)
 	}
@@ -158,15 +163,15 @@ func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {
 
 // Resource carries the identity and display name of an authorized network resource.
 type Resource struct {
-	ID      string
-	Name    string
-	Address netip.Prefix
+	ID        string
+	Name      string
+	Addresses domain.ResourceAddresses
 }
 
 // UserResources returns authorized resources without merging distinct resource IDs.
 func UserResources(state domain.State, user domain.User) ([]Resource, error) {
 	resources := make([]Resource, 0)
-	if !user.Enabled || user.SourceDisabled {
+	if !user.Enabled || user.SourceDisabled || user.Deleted {
 		return resources, nil
 	}
 	grants, err := indexGrants(State{DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants})
@@ -179,12 +184,12 @@ func UserResources(state domain.State, user domain.User) ([]Resource, error) {
 		return nil, err
 	}
 	for _, id := range ids {
-		address := state.Resources[id].Masked()
+		addresses := state.Resources[id]
 		name := state.ResourceNames[id]
 		if name == "" {
-			name = address.String()
+			name = id
 		}
-		resources = append(resources, Resource{ID: id, Name: name, Address: address})
+		resources = append(resources, Resource{ID: id, Name: name, Addresses: slices.Clone(addresses)})
 	}
 	return resources, nil
 }
@@ -197,7 +202,25 @@ func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, err
 	}
 	prefixes := make([]netip.Prefix, 0, len(resources))
 	for _, resource := range resources {
-		prefixes = append(prefixes, resource.Address)
+		prefixes = append(prefixes, resource.Addresses...)
 	}
 	return compactPrefixes(prefixes), nil
+}
+
+// NormalizeResources validates every entry before returning a deduplicated list.
+func NormalizeResources(values []string) (domain.ResourceAddresses, error) {
+	if len(values) == 0 {
+		return nil, fmt.Errorf("资源至少需要一个 IPv4 地址或 CIDR")
+	}
+	result := make(domain.ResourceAddresses, 0, len(values))
+	for _, value := range values {
+		prefix, err := NormalizeResource(value)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(result, prefix) {
+			result = append(result, prefix)
+		}
+	}
+	return result, nil
 }

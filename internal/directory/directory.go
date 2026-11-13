@@ -124,6 +124,9 @@ func Sync(ctx context.Context, db ManagementStore, source Source, actor string) 
 			id := key(entry.ID)
 			user := domain.User{ID: id, Source: snapshot.Source, ExternalID: entry.ID, Enabled: !entry.Disabled}
 			if index, ok := existing[id]; ok {
+				if state.Users[index].Deleted {
+					continue
+				}
 				user = state.Users[index]
 			}
 			user.Username, user.DisplayName, user.NeedsReview = entry.Username, entry.DisplayName, false

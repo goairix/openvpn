@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,6 +76,32 @@ func TestAdminAccess(t *testing.T) {
 	}
 	adminCookie, adminCSRF := login("admin", "test-password")
 	aliceCookie, aliceCSRF := login("alice", "alice-password")
+	if err := service.Update(ctx, "test", "detail.seed", func(s *domain.State) error {
+		s.Resources = map[string]domain.ResourceAddresses{"r": {netip.MustParsePrefix("10.1.0.1/32"), netip.MustParsePrefix("10.2.0.0/24")}}
+		s.ResourceNames = map[string]string{"r": "研发服务"}
+		s.DepartmentParents = map[string]string{"parent": "", "child": "parent"}
+		s.Memberships = map[string]domain.Membership{user.ID: {Departments: []string{"child"}}}
+		s.Grants = []domain.Grant{{Kind: domain.UserSubject, SubjectID: user.ID, ResourceID: "r"}, {Kind: domain.DepartmentSubject, SubjectID: "parent", ResourceID: "r"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	detailResponse := send("GET", "/api/users/"+user.ID, "", adminCookie, "")
+	var detail struct {
+		Resources []struct {
+			Name      string
+			Addresses []string
+		}
+		DirectResourceIDs  []string
+		InheritedResources []struct{ ID string }
+	}
+	if err := json.Unmarshal(detailResponse.Body.Bytes(), &detail); err != nil || detailResponse.Code != 200 || len(detail.Resources) != 1 || detail.Resources[0].Name != "研发服务" || len(detail.Resources[0].Addresses) != 2 || len(detail.DirectResourceIDs) != 1 || len(detail.InheritedResources) != 1 || detail.InheritedResources[0].ID != "r" {
+		t.Fatalf("unexpected user detail: %s, %v", detailResponse.Body, err)
+	}
+	if strings.Contains(detailResponse.Body.String(), "Password") {
+		t.Fatal("detail exposed password state")
+	}
+
 	for _, tc := range []struct {
 		method, path, body string
 		cookie             *http.Cookie
@@ -83,6 +110,11 @@ func TestAdminAccess(t *testing.T) {
 	}{
 		{"POST", "/api/users", "{}", adminCookie, "", 403},
 		{"GET", "/api/directory", "", aliceCookie, "", 403},
+		{"GET", "/api/users/local:admin", "", aliceCookie, "", 403},
+		{"PUT", "/api/users/local:admin/resources", `{"ResourceIDs":[]}`, aliceCookie, aliceCSRF, 403},
+		{"DELETE", "/api/users/local:admin", "", aliceCookie, aliceCSRF, 403},
+		{"PUT", "/api/resources/test", `{"Addresses":["10.1.0.1"]}`, aliceCookie, aliceCSRF, 403},
+		{"DELETE", "/api/users/local:admin", "", adminCookie, adminCSRF, 400},
 		{"GET", "/api/sessions", "", aliceCookie, "", 403},
 		{"POST", "/api/devices/admin-device/download", "", aliceCookie, aliceCSRF, 405},
 		{"GET", "/api/me", "", aliceCookie, "", 200},

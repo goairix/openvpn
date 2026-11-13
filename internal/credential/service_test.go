@@ -42,7 +42,7 @@ func TestDownloadRequiresEffectiveResourceGrant(t *testing.T) {
 	}
 	if err := app.Update(ctx, "tester", "grant", func(state *domain.State) error {
 		state.Instance = &domain.Config{TunnelNetwork: netip.MustParsePrefix("10.8.0.0/29")}
-		state.Resources = map[string]netip.Prefix{"office": netip.MustParsePrefix("10.30.0.0/24")}
+		state.Resources = map[string]domain.ResourceAddresses{"office": {netip.MustParsePrefix("10.30.0.0/24")}}
 		state.DepartmentParents = map[string]string{"root": "", "child": "root"}
 		state.Memberships = map[string]domain.Membership{user.ID: {Departments: []string{"child"}}}
 		state.Grants = []domain.Grant{{Kind: domain.DepartmentSubject, SubjectID: "root", ResourceID: "office"}}

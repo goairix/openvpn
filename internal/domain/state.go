@@ -20,6 +20,8 @@ type User struct {
 	// SourceDisabled holds the last explicit upstream account lock.
 	SourceDisabled bool
 	NeedsReview    bool
+	// Deleted retains the identity while credentials are revoked and prevents directory resurrection.
+	Deleted bool
 }
 
 // State is the consistent business view used to build the next policy snapshot.
@@ -30,7 +32,7 @@ type State struct {
 	DepartmentNames   map[string]string
 	Groups            map[string]string
 	Memberships       map[string]Membership
-	Resources         map[string]netip.Prefix
+	Resources         map[string]ResourceAddresses
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config

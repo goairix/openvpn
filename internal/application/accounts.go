@@ -95,9 +95,13 @@ func (s *Service) CreateAccount(ctx context.Context, actor, username, displayNam
 		return domain.User{}, err
 	}
 	err = s.Update(ctx, actor, "local-user.create "+user.ID, func(state *domain.State) error {
-		if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == user.ID }) {
+		if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == user.ID && !u.Deleted }) {
 			return fmt.Errorf("本地账号已存在")
 		}
+		if slices.ContainsFunc(state.Devices, func(d domain.Device) bool { return d.UserID == user.ID && !d.Revoked }) {
+			return fmt.Errorf("旧凭证正在吊销，请稍后重试")
+		}
+		state.Users = slices.DeleteFunc(state.Users, func(u domain.User) bool { return u.ID == user.ID && u.Deleted })
 		state.Users = append(state.Users, user)
 		setHash(state, user.ID, hash)
 		return nil
@@ -134,7 +138,7 @@ func (s *Service) ResetPassword(ctx context.Context, actor, id, password string)
 		return err
 	}
 	return s.Update(ctx, actor, "local-user.password "+id, func(state *domain.State) error {
-		if !slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == id && u.Source == "" }) {
+		if !slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == id && u.Source == "" && !u.Deleted }) {
 			return fmt.Errorf("本地账号不存在")
 		}
 		setHash(state, id, hash)

@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,6 +33,8 @@ import (
 
 // ManagementStore is the application contract used by the administrator API.
 type ManagementStore interface {
+	SetUserResources(context.Context, string, string, []string) error
+	DeleteUser(context.Context, string, string) error
 	State(context.Context) (domain.State, error)
 	Latest(context.Context) (gateway.Snapshot, error)
 	Audit(context.Context) ([]domain.Event, error)
@@ -103,7 +104,11 @@ func New(options Options) *app {
 	a.route("GET /api/sessions", a.sessionsStatus)
 	a.route("POST /api/users", a.createUser)
 	a.route("PATCH /api/users/{id}", a.updateUser)
+	a.route("GET /api/users/{id}", a.userDetail)
+	a.route("PUT /api/users/{id}/resources", a.userResources)
+	a.route("DELETE /api/users/{id}", a.deleteUser)
 	a.route("POST /api/resources", a.createResource)
+	a.route("PUT /api/resources/{id}", a.createResource)
 	a.route("DELETE /api/resources/{id}", a.removeResource)
 	a.route("POST /api/grants", a.grant)
 	a.route("DELETE /api/grants", a.revokeGrant)
@@ -317,6 +322,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		message = "VPN 转发已暂停。请前往 OpenVPN 配置预览并重新发布。"
 	}
 	configured, _ := a.ldapSettings(r.Context())
+	state.Users = slices.DeleteFunc(state.Users, func(user domain.User) bool { return user.Deleted })
 	state.PasswordHashes = nil
 	state.LDAPConfiguration = nil
 	write(w, 200, map[string]any{"Data": state, "Audit": events, "Policy": map[string]any{
@@ -350,7 +356,7 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 	if err := a.options.DB.Update(r.Context(), principal(r).ID, "user.update "+id, func(state *domain.State) error {
 		for i := range state.Users {
 			user := &state.Users[i]
-			if user.ID != id {
+			if user.ID != id || user.Deleted {
 				continue
 			}
 			enabled, admin := user.Enabled, user.Admin
@@ -399,30 +405,44 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Name, Address string }
+	var input struct {
+		Name, Address string
+		Addresses     []string
+	}
 	if !decode(w, r, &input) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
-	prefix, err := policy.NormalizeResource(input.Address)
+	if len(input.Addresses) == 0 && input.Address != "" {
+		input.Addresses = []string{input.Address}
+	}
+	addresses, err := policy.NormalizeResources(input.Addresses)
 	if err != nil || input.Name == "" || len(input.Name) > 120 {
 		fail(w, 400, errors.New("请输入资源名称和有效 IPv4 地址或网段"))
 		return
 	}
-	id, err := identifier()
+	id := r.PathValue("id")
+	if id == "" {
+		id, err = identifier()
+	}
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
-	a.change(w, r, "resource.create "+id, func(state *domain.State) error {
+	a.change(w, r, "resource.save "+id, func(state *domain.State) error {
+		if r.Method == http.MethodPut {
+			if _, ok := state.Resources[id]; !ok {
+				return errors.New("资源不存在")
+			}
+		}
 		if state.Resources == nil {
-			state.Resources = make(map[string]netip.Prefix)
+			state.Resources = make(map[string]domain.ResourceAddresses)
 			state.ResourceNames = make(map[string]string)
 		}
 		if state.ResourceNames == nil {
 			state.ResourceNames = make(map[string]string)
 		}
-		state.Resources[id], state.ResourceNames[id] = prefix, input.Name
+		state.Resources[id], state.ResourceNames[id] = addresses, input.Name
 		return nil
 	})
 }
@@ -449,7 +469,7 @@ func (a *app) grant(w http.ResponseWriter, r *http.Request) {
 		known := false
 		switch input.Kind {
 		case policy.UserSubject:
-			known = slices.ContainsFunc(state.Users, func(user domain.User) bool { return user.ID == input.SubjectID })
+			known = slices.ContainsFunc(state.Users, func(user domain.User) bool { return user.ID == input.SubjectID && !user.Deleted })
 		case policy.DepartmentSubject:
 			_, known = state.DepartmentParents[input.SubjectID]
 		case policy.GroupSubject:

@@ -33,11 +33,11 @@ func TestInheritedGrants(t *testing.T) {
 		Users:             []User{{ID: "user", Enabled: true, Departments: []string{"ldap:child", "ldap:other"}, Groups: []string{"ldap:group"}}},
 		Devices:           []Device{{UserID: "user", TunnelIP: netip.MustParseAddr("10.8.0.2"), Enabled: true}},
 		DepartmentParents: map[string]string{"ldap:child": "ldap:middle", "ldap:middle": "ldap:parent", "ldap:parent": "", "ldap:other": "", "other:parent": ""},
-		Resources: map[string]netip.Prefix{
-			"network": netip.MustParsePrefix("10.30.0.0/24"),
-			"host":    netip.MustParsePrefix("10.30.0.5/32"),
-			"group":   netip.MustParsePrefix("10.40.0.0/24"),
-			"foreign": netip.MustParsePrefix("10.50.0.0/24"),
+		Resources: map[string]domain.ResourceAddresses{
+			"network": {netip.MustParsePrefix("10.30.0.0/24")},
+			"host":    {netip.MustParsePrefix("10.30.0.5/32")},
+			"group":   {netip.MustParsePrefix("10.40.0.0/24")},
+			"foreign": {netip.MustParsePrefix("10.50.0.0/24")},
 		},
 		Grants: []Grant{
 			{Kind: DepartmentSubject, SubjectID: "ldap:parent", ResourceID: "network"},
@@ -78,7 +78,7 @@ func TestInvalidDepartmentTree(t *testing.T) {
 
 func TestUserResourcesKeepIdentity(t *testing.T) {
 	state := domain.State{
-		Resources:         map[string]netip.Prefix{"range": netip.MustParsePrefix("10.0.0.0/24"), "host": netip.MustParsePrefix("10.0.0.1/32")},
+		Resources:         map[string]domain.ResourceAddresses{"range": {netip.MustParsePrefix("10.0.0.0/24")}, "host": {netip.MustParsePrefix("10.0.0.1/32")}},
 		ResourceNames:     map[string]string{"range": "Office", "host": "Office"},
 		DepartmentParents: map[string]string{"parent": "", "child": "parent"},
 		Memberships:       map[string]domain.Membership{"u": {Departments: []string{"child"}}},
@@ -96,5 +96,28 @@ func TestUserResourcesKeepIdentity(t *testing.T) {
 	resources, err = UserResources(state, domain.User{ID: "u", Enabled: true})
 	if err != nil || len(resources) != 1 || resources[0].ID != "host" {
 		t.Fatalf("revocation lost direct access or retained inherited access: %+v %v", resources, err)
+	}
+}
+
+func TestMultiAddressResource(t *testing.T) {
+	addresses, err := NormalizeResources([]string{"10.1.0.8/24", "10.2.0.1", "10.2.0.1/32"})
+	if err != nil || len(addresses) != 2 {
+		t.Fatalf("%v %v", addresses, err)
+	}
+	state := domain.State{Users: []domain.User{{ID: "u", Enabled: true}}, Resources: map[string]domain.ResourceAddresses{"r": addresses},
+		Grants: []Grant{{Kind: UserSubject, SubjectID: "u", ResourceID: "r"}}}
+	destinations, err := UserDestinations(state, state.Users[0])
+	if err != nil || len(destinations) != 2 {
+		t.Fatalf("%v %v", destinations, err)
+	}
+	snapshot, err := BuildSnapshot(1, State{Users: []User{{ID: "u", Enabled: true}}, Resources: state.Resources, Grants: state.Grants,
+		Devices: []Device{{UserID: "u", Enabled: true, TunnelIP: netip.MustParseAddr("10.8.0.2")}}})
+	if err != nil || len(snapshot.Devices) != 1 || len(snapshot.Devices[0].Destinations) != 2 {
+		t.Fatalf("%+v %v", snapshot, err)
+	}
+	for _, invalid := range [][]string{nil, {"10.1.0.1", "bad"}, {"::1"}} {
+		if _, err := NormalizeResources(invalid); err == nil {
+			t.Fatalf("accepted %v", invalid)
+		}
 	}
 }

@@ -38,7 +38,7 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 		users := make([]policy.User, 0, len(state.Users))
 		for _, user := range state.Users {
 			membership := state.Memberships[user.ID]
-			users = append(users, policy.User{ID: user.ID, Enabled: user.Enabled, Departments: membership.Departments, Groups: membership.Groups})
+			users = append(users, policy.User{ID: user.ID, Enabled: user.Enabled && !user.Deleted && !user.SourceDisabled, Departments: membership.Departments, Groups: membership.Groups})
 		}
 		snapshot, err := policy.BuildSnapshot(version, policy.State{
 			Users: users, Devices: state.Devices, DepartmentParents: state.DepartmentParents,

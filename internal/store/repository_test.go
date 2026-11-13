@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -69,5 +71,44 @@ func checkRepository(t *testing.T, open func(context.Context) (*store.Store, err
 	audit, err := services[1].Audit(ctx)
 	if err != nil || len(audit) != 12 {
 		t.Fatalf("audit: %d, %v", len(audit), err)
+	}
+	addresses := domain.ResourceAddresses{netip.MustParsePrefix("10.1.0.1/32"), netip.MustParsePrefix("10.2.0.0/24")}
+	if err := services[0].Update(ctx, "test", "resource.seed", func(s *domain.State) error {
+		s.Resources = map[string]domain.ResourceAddresses{"a": addresses}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = services[1].State(ctx)
+	if err != nil || !slices.Equal(state.Resources["a"], addresses) {
+		t.Fatalf("resource persistence: %v, %v", state.Resources, err)
+	}
+
+}
+
+func TestMultiAddressRepository(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "resources.db")
+	db, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := application.New(db)
+	addresses := domain.ResourceAddresses{netip.MustParsePrefix("10.1.0.1/32"), netip.MustParsePrefix("10.2.0.0/24")}
+	if err := service.Update(ctx, "test", "resource.seed", func(s *domain.State) error {
+		s.Resources = map[string]domain.ResourceAddresses{"a": addresses}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	state, err := application.New(db).State(ctx)
+	if err != nil || !slices.Equal(state.Resources["a"], addresses) {
+		t.Fatalf("round trip: %v, %v", state.Resources, err)
 	}
 }
