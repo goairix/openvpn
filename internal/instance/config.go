@@ -99,7 +99,7 @@ func Normalize(config Config) (Config, error) {
 		}
 	}
 	for _, suffix := range config.DNSSearch {
-		if !validHost(suffix) || len(suffix)+len("push \"dhcp-option DOMAIN-SEARCH \"") >= optionLineLimit {
+		if !validHost(suffix) || len(suffix)+len("push \"dhcp-option ADAPTER_DOMAIN_SUFFIX \"") >= optionLineLimit {
 			return Config{}, fmt.Errorf("DNSSearch: 无效的 DNS 搜索域 %q", suffix)
 		}
 	}
@@ -177,7 +177,13 @@ func Render(dir string, config Config) (string, error) {
 		fmt.Fprintf(&text, "push \"dhcp-option DNS %s\"\n", dns)
 	}
 	for _, suffix := range config.DNSSearch {
+		// Connect 3.4.1 ignores DOMAIN-SEARCH and uses DOMAIN for split DNS.
+		fmt.Fprintf(&text, "push \"dhcp-option DOMAIN %s\"\n", suffix)
 		fmt.Fprintf(&text, "push \"dhcp-option DOMAIN-SEARCH %s\"\n", suffix)
+	}
+	if len(config.DNSSearch) > 0 {
+		// Clients supporting adapter search suffixes use the first domain for short names.
+		fmt.Fprintf(&text, "push \"dhcp-option ADAPTER_DOMAIN_SUFFIX %s\"\n", config.DNSSearch[0])
 	}
 	return text.String(), nil
 }

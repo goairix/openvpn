@@ -30,6 +30,8 @@ OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
 
 「在线会话」读取网关实时连接，每 10 秒更新。「我的 VPN」按资源名称显示当前有效授权，可展开查看 IPv4 地址或 CIDR。
 
+DNS 服务器地址需要包含在业务路由内，并作为资源授权给使用者。macOS OpenVPN Connect 3.4.1 已实测支持下发 DNS 和按域名分流。该版本忽略 `DOMAIN-SEARCH`，服务端同时下发 `DOMAIN` 以兼容分流解析，并以首个域名下发适配器后缀。当前客户端实测仍无法自动补全短名称，请使用完整域名。只设置 DNS 而未设置域名时，客户端会将其用于默认解析。详见 [macOS DNS 验收](docs/superpowers/specs/2026-11-13-macos-dns-acceptance.md)。
+
 LDAP 为可选配置。管理员可在「身份源」保存 LDAP 连接和字段映射，测试后同步用户。LDAP 用户在登录页选择 LDAP 并使用目录密码。部署也可在 `/etc/openvpn-management/directory.env` 设置 `OPENVPN_LDAP_URL`（`ldaps://`）、`OPENVPN_LDAP_BIND_DN`、`OPENVPN_LDAP_BASE_DN` 和 `OPENVPN_LDAP_PASSWORD_FILE`。LDAP 证书由系统信任库验证。通过界面保存的服务绑定密码保存在管理数据库中，需限制数据库及备份的读取权限。默认读取 `inetOrgPerson`、`organizationalUnit` 和 `groupOfNames`，使用 `entryUUID` 关联稳定 ID。可用 `OPENVPN_LDAP_USER_FILTER`、`OPENVPN_LDAP_DEPARTMENT_FILTER` 和 `OPENVPN_LDAP_GROUP_FILTER` 覆盖筛选条件。
 
 ## 数据库

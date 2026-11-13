@@ -105,3 +105,20 @@ func TestRenderExtendedSettings(t *testing.T) {
 		t.Fatal("accepted unsupported cipher")
 	}
 }
+
+func TestConnectDNSCompatibility(t *testing.T) {
+	config := Config{ListenIP: netip.IPv4Unspecified(), Port: 1194, TunnelNetwork: netip.MustParsePrefix("10.8.0.0/24"),
+		DNS: []netip.Addr{netip.MustParseAddr("10.30.0.53")}, DNSSearch: []string{"vpn-accept.example", "second.example"}}
+	body, err := Render(t.TempDir(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range config.DNSSearch {
+		if !strings.Contains(body, "push \"dhcp-option DOMAIN "+suffix+"\"\n") {
+			t.Fatalf("Connect 3.4.1 needs DOMAIN for split DNS: %s", suffix)
+		}
+	}
+	if !strings.Contains(body, "push \"dhcp-option ADAPTER_DOMAIN_SUFFIX vpn-accept.example\"\n") {
+		t.Fatal("short hostnames need the primary adapter suffix")
+	}
+}

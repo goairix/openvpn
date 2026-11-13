@@ -36,4 +36,4 @@
 - 隔离 Linux 网络命名空间使用 OpenVPN 和 nftables 验证路由与 NAT。已有 TCP 和 UDP 流量在撤权后被拦截，同一会话的其他授权仍可用。
 - Ubuntu 22.04 虚拟机使用真实 systemd 和 OpenVPN 2.6.22 验证 UDP/TCP 连接、在线状态、监听端口冲突回滚及重启恢复。重启前后核对配置文件摘要和生效防火墙策略版本与摘要。
 - Chrome 验证管理员与普通用户登录、角色升降、LDAP 映射入口、授权资源名称和凭证下载。另验证配置预览、发布成功与端口冲突反馈。
-- 本地演示更新至本次构建，管理台为 HTTPS 18443，VPN 入口为 UDP 1194。DNS 下发后的系统解析行为尚未做跨客户端验收。
+- 本地演示更新至本次构建，管理台为 HTTPS 18443，VPN 入口为 UDP 1194。macOS OpenVPN Connect 3.4.1 的 DNS 实测和短名称限制见 [DNS 验收记录](../specs/2026-11-13-macos-dns-acceptance.md)，其他客户端仍待验证。
