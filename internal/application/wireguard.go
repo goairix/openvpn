@@ -16,6 +16,11 @@ func (s *Service) SaveWireGuard(ctx context.Context, actor string, config domain
 			return domain.ErrForbidden
 		}
 		if st.WireGuard != nil && st.WireGuard.TunnelNetwork != config.TunnelNetwork {
+			for _, n := range st.Sites {
+				if n.TunnelAddress.IsValid() {
+					return fmt.Errorf("请先删除节点并释放预约地址再修改地址池")
+				}
+			}
 			for _, d := range st.Devices {
 				if d.Protocol == domain.ProtocolWireGuard && !d.Revoked {
 					return fmt.Errorf("请先吊销 WireGuard 凭证再修改地址池")

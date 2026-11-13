@@ -12,8 +12,8 @@ import (
 // SaveSite mutates routing ownership atomically with authorization and its audit event.
 func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) (domain.Site, error) {
 	site.Name = strings.TrimSpace(site.Name)
-	if site.Name == "" || len(site.Name) > 256 || len(site.Prefixes) == 0 || len(site.Prefixes) > 64 {
-		return domain.Site{}, fmt.Errorf("请填写站点名称及 1–64 个 IPv4 网段")
+	if site.Name == "" || len(site.Name) > 256 || (site.AccessMode.Effective() == domain.SiteAccessLAN && len(site.Prefixes) == 0) || len(site.Prefixes) > 64 {
+		return domain.Site{}, fmt.Errorf("请填写节点名称；内网方式需 1–64 个 IPv4 网段")
 	}
 	creating := site.ID == ""
 	if creating {
@@ -33,10 +33,22 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 		if !creating {
 			old, ok := state.Sites[site.ID]
 			if !ok || old.Deleted {
-				return fmt.Errorf("站点不存在")
+				return fmt.Errorf("节点不存在")
 			}
+			if site.DeploymentID != "" && site.DeploymentID != old.DeploymentID || site.TunnelAddress.IsValid() && site.TunnelAddress != old.TunnelAddress {
+				return fmt.Errorf("节点地址和部署标识由系统管理")
+			}
+			site.DeploymentID = old.DeploymentID
+			site.TunnelAddress = old.TunnelAddress
+		} else if site.DeploymentID != "" || site.TunnelAddress.IsValid() {
+			return fmt.Errorf("节点地址和部署标识由系统分配")
 		}
-		if !creating && state.Sites[site.ID].Protocol.Effective() != site.Protocol.Effective() {
+		if !creating && (state.Sites[site.ID].Protocol.Effective() != site.Protocol.Effective() || state.Sites[site.ID].AccessMode.Effective() != site.AccessMode.Effective()) {
+			for _, owner := range state.ResourceSites {
+				if owner == site.ID {
+					return fmt.Errorf("请先处理引用此节点的资源")
+				}
+			}
 			if state.Sites[site.ID].Enabled {
 				return fmt.Errorf("请先停用站点再切换协议")
 			}
@@ -54,6 +66,9 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 		}
 		if state.Sites == nil {
 			state.Sites = make(map[string]domain.Site)
+		}
+		if err := initializeSite(state, &site); err != nil {
+			return err
 		}
 		site.Deleted = false
 		if !site.Enabled {

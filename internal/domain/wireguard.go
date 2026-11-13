@@ -106,7 +106,21 @@ func (s State) ValidateVPNs() error {
 			return fmt.Errorf("OpenVPN 与 WireGuard 地址池重叠")
 		}
 	}
-	for _, site := range s.Sites {
+	reservations := map[netip.Addr]string{}
+	deployments := map[string]bool{}
+	for id, site := range s.Sites {
+		if site.DeploymentID != "" {
+			if !ValidDeploymentID(site.DeploymentID) || deployments[site.DeploymentID] {
+				return fmt.Errorf("节点部署标识无效或重复")
+			}
+			deployments[site.DeploymentID] = true
+		}
+		if ip := site.TunnelAddress; ip.IsValid() {
+			if s.WireGuard == nil || !ip.Is4() || !s.WireGuard.TunnelNetwork.Contains(ip) || ip == s.WireGuard.TunnelNetwork.Addr() || ip == s.WireGuard.TunnelNetwork.Addr().Next() || !s.WireGuard.TunnelNetwork.Contains(ip.Next()) || reservations[ip] != "" {
+				return fmt.Errorf("节点预约地址无效或重复")
+			}
+			reservations[ip] = id
+		}
 		if !site.Protocol.Valid() {
 			return fmt.Errorf("未知站点协议")
 		}
@@ -136,6 +150,12 @@ func (s State) ValidateVPNs() error {
 		}
 		if s.WireGuard == nil || !s.WireGuard.TunnelNetwork.Contains(d.TunnelIP) || d.TunnelIP == s.WireGuard.TunnelNetwork.Addr() || d.TunnelIP == s.WireGuard.TunnelNetwork.Addr().Next() || !s.WireGuard.TunnelNetwork.Contains(d.TunnelIP.Next()) || ips[d.TunnelIP] {
 			return fmt.Errorf("WireGuard 凭证地址无效或重复")
+		}
+		if owner := reservations[d.TunnelIP]; owner != "" && owner != d.SiteID {
+			return fmt.Errorf("凭证占用了其他节点预约地址")
+		}
+		if d.SiteID != "" && s.Sites[d.SiteID].TunnelAddress.IsValid() && s.Sites[d.SiteID].TunnelAddress != d.TunnelIP {
+			return fmt.Errorf("节点凭证与预约地址不一致")
 		}
 		ips[d.TunnelIP] = true
 		// A cancelled reservation may never have reached key generation. It still reserves its IP until revocation confirms cleanup.

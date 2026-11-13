@@ -69,6 +69,9 @@ func run() error {
 	}
 	defer db.Close()
 	management := application.New(db)
+	if err := management.MigrateSites(ctx); err != nil {
+		return err
+	}
 	if err := management.BootstrapAdmin(ctx, "admin", password); err != nil {
 		return err
 	}

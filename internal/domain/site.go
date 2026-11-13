@@ -3,20 +3,48 @@ package domain
 import (
 	"fmt"
 	"net/netip"
+	"regexp"
+	"slices"
 )
 
-// Site is a routed network behind a dedicated VPN credential, never a login account.
+// SiteAccessMode separates node-local services from routed LAN resources.
+type SiteAccessMode string
+
+const (
+	SiteAccessLAN    SiteAccessMode = "lan"    // Resource addresses belong to advertised LAN prefixes.
+	SiteAccessTunnel SiteAccessMode = "tunnel" // Only the dedicated node tunnel /32 is a target.
+)
+
+func (m SiteAccessMode) Effective() SiteAccessMode {
+	if m == "" {
+		return SiteAccessLAN
+	}
+	return m
+}
+func (m SiteAccessMode) Valid() bool { return m.Effective() == SiteAccessLAN || m == SiteAccessTunnel }
+
+var deploymentIDPattern = regexp.MustCompile(`^wg-[a-f0-9]{12}$`)
+
+func ValidDeploymentID(id string) bool { return deploymentIDPattern.MatchString(id) }
+
+// Site is a dedicated access node, never a login account.
 type Site struct {
-	Protocol VPNProtocol `json:",omitempty"`
-	ID       string
-	Name     string
-	Prefixes []netip.Prefix
-	Enabled  bool
-	Deleted  bool
+	AccessMode    SiteAccessMode `json:",omitempty"`
+	TunnelAddress netip.Addr     `json:",omitempty"` // Reserved independently of key rotation; only WG nodes use it.
+	DeploymentID  string         `json:",omitempty"` // Stable safe service/configuration name, not the display name.
+	Protocol      VPNProtocol    `json:",omitempty"`
+	ID            string
+	Name          string
+	Prefixes      []netip.Prefix
+	Enabled       bool
+	Deleted       bool
 }
 
 // ContainsPrefix requires the entire resource to belong to one advertised site prefix.
 func (s Site) ContainsPrefix(resource netip.Prefix) bool {
+	if s.AccessMode == SiteAccessTunnel {
+		return s.TunnelAddress.IsValid() && resource == netip.PrefixFrom(s.TunnelAddress, 32)
+	}
 	for _, p := range s.Prefixes {
 		if p.Bits() <= resource.Bits() && p.Contains(resource.Addr()) {
 			return true
@@ -31,7 +59,7 @@ func (s State) ValidateSites() error {
 		if site.Deleted {
 			continue
 		}
-		if id != site.ID || len(site.Prefixes) == 0 {
+		if id != site.ID || !site.AccessMode.Valid() || (site.AccessMode.Effective() == SiteAccessLAN && len(site.Prefixes) == 0) || (site.AccessMode == SiteAccessTunnel && (site.Protocol != ProtocolWireGuard || len(site.Prefixes) != 0 || !site.TunnelAddress.IsValid())) {
 			return fmt.Errorf("无效站点")
 		}
 		for i, p := range site.Prefixes {
@@ -74,6 +102,17 @@ func (s State) ValidateSites() error {
 		}
 	}
 	for resource, addresses := range s.Resources {
+		for _, p := range addresses {
+			if s.Instance != nil && p.Overlaps(s.Instance.TunnelNetwork) {
+				return fmt.Errorf("资源不得包含用户或网关隧道地址")
+			}
+			if s.WireGuard != nil && p.Overlaps(s.WireGuard.TunnelNetwork) {
+				node, ok := s.Sites[s.ResourceSites[resource]]
+				if !ok || node.Deleted || node.AccessMode != SiteAccessTunnel || !node.ContainsPrefix(p) {
+					return fmt.Errorf("隧道资源必须关联专用接入节点的固定 /32 地址")
+				}
+			}
+		}
 		for id, site := range s.Sites {
 			if site.Deleted || s.ResourceSites[resource] == id {
 				continue
@@ -123,9 +162,32 @@ func AllocateTunnelIP(network netip.Prefix, devices []Device) (netip.Addr, error
 
 // SitePolicy is the active, certificate-bound route carried in a versioned policy snapshot.
 type SitePolicy struct {
-	Protocol VPNProtocol `json:",omitempty"`
-	ID       string
-	DeviceID string
-	TunnelIP netip.Addr
-	Prefixes []netip.Prefix
+	AccessMode SiteAccessMode `json:",omitempty"`
+	Protocol   VPNProtocol    `json:",omitempty"`
+	ID         string
+	DeviceID   string
+	TunnelIP   netip.Addr
+	Prefixes   []netip.Prefix
+}
+
+// Destinations are resource targets, not peer source prefixes.
+func (s SitePolicy) Destinations() []netip.Prefix {
+	if s.AccessMode == SiteAccessTunnel {
+		return []netip.Prefix{netip.PrefixFrom(s.TunnelIP, 32)}
+	}
+	return s.Prefixes
+}
+
+// AllocateWireGuardIP protects reservations even when no current node key exists.
+func AllocateWireGuardIP(state State) (netip.Addr, error) {
+	if state.WireGuard == nil {
+		return netip.Addr{}, fmt.Errorf("请先配置 WireGuard")
+	}
+	devices := slices.Clone(state.Devices)
+	for _, node := range state.Sites {
+		if node.TunnelAddress.IsValid() {
+			devices = append(devices, Device{TunnelIP: node.TunnelAddress})
+		}
+	}
+	return AllocateTunnelIP(state.WireGuard.TunnelNetwork, devices)
 }
