@@ -62,6 +62,29 @@ func Sync(ctx context.Context, db *store.Store, source Source, actor string) err
 		if state.Memberships == nil {
 			state.Memberships = make(map[string]store.Membership)
 		}
+		// A missing previously known organization can indicate a narrowed read scope.
+		// Preserve the last complete snapshot until that condition can be resolved.
+		prefix := "directory:" + snapshot.Source + ":"
+		visible := func(internalID string) (string, bool) {
+			value, belongs := strings.CutPrefix(internalID, prefix)
+			if !belongs {
+				return "", false
+			}
+			external, err := base64.RawURLEncoding.DecodeString(value)
+			return string(external), err == nil
+		}
+		for id := range state.DepartmentParents {
+			if external, belongs := visible(id); belongs && !hasDepartment(snapshot, external) {
+				return fmt.Errorf("directory department %q is missing; verify the source visibility", id)
+			}
+		}
+		for id := range state.Groups {
+			if external, belongs := visible(id); belongs {
+				if _, ok := snapshot.Groups[external]; !ok {
+					return fmt.Errorf("directory group %q is missing; verify the source visibility", id)
+				}
+			}
+		}
 		for department, parent := range snapshot.Departments {
 			if department == "" || (parent != "" && !hasDepartment(snapshot, parent)) {
 				return fmt.Errorf("incomplete department hierarchy")
@@ -99,11 +122,12 @@ func Sync(ctx context.Context, db *store.Store, source Source, actor string) err
 				user = state.Users[index]
 			}
 			user.Username, user.DisplayName, user.NeedsReview = entry.Username, entry.DisplayName, false
+			user.SourceDisabled = entry.Disabled
 			if entry.Disabled {
 				user.Enabled, user.Eligible = false, false
 				for i := range state.Devices {
 					if state.Devices[i].UserID == id {
-						state.Devices[i].Enabled = false
+						state.Devices[i].Enabled, state.Devices[i].Pending = false, false
 					}
 				}
 			}

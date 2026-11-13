@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIssue(t *testing.T) {
@@ -22,6 +23,26 @@ func TestIssue(t *testing.T) {
 	profile2, err := pki.Issue("device-a", "vpn.example.test", 1194)
 	if err != nil || profile2 != profile {
 		t.Fatal("repeated issue replaced device identity")
+	}
+	state, err := pki.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := state.Devices["device-a"]
+	device.DeliverUntil = time.Now().Add(-time.Minute)
+	state.Devices["device-a"] = device
+	if err := pki.save(state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pki.Issue("device-a", "vpn.example.test", 1194); err == nil {
+		t.Fatal("expired device profile delivered")
+	}
+	if err := pki.PurgeExpiredDelivery(); err != nil {
+		t.Fatal(err)
+	}
+	state, err = pki.read()
+	if err != nil || len(state.Devices["device-a"].Key) != 0 || len(state.Devices["device-a"].Cert) == 0 {
+		t.Fatalf("expired device private key was not removed: %v", err)
 	}
 	if err := pki.Revoke("device-a"); err != nil {
 		t.Fatal(err)

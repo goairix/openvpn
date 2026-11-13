@@ -30,6 +30,8 @@ var (
 type material struct {
 	Cert []byte
 	Key  []byte
+	// DeliverUntil limits retention of a device key used to assemble its profile.
+	DeliverUntil time.Time
 }
 
 type records struct {
@@ -162,11 +164,15 @@ func (p *PKI) Issue(name, host string, port uint16) (string, error) {
 		return "", fmt.Errorf("device is revoked")
 	}
 	device, exists := state.Devices[name]
+	if exists && (len(device.Key) == 0 || !time.Now().Before(device.DeliverUntil)) {
+		return "", fmt.Errorf("device profile delivery has expired")
+	}
 	if !exists {
 		device, err = generate(name, state.CA, false, 365*24*time.Hour, x509.ExtKeyUsageClientAuth)
 		if err != nil {
 			return "", err
 		}
+		device.DeliverUntil = time.Now().UTC().Add(15 * time.Minute)
 		state.Devices[name] = device
 		if err := p.save(state); err != nil {
 			return "", err
@@ -192,6 +198,9 @@ func (p *PKI) Revoke(name string) error {
 	}
 	if _, revoked := state.Revoked[name]; !revoked {
 		state.Revoked[name] = time.Now().UTC()
+		device := state.Devices[name]
+		device.Key = nil
+		state.Devices[name] = device
 		if err := p.save(state); err != nil {
 			return err
 		}
@@ -225,4 +234,38 @@ func (p *PKI) writeCRL(state records) error {
 		return err
 	}
 	return instance.WriteFile(filepath.Join(p.dir, "crl.pem"), pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0600)
+}
+
+// RefreshCRL rewrites the public revocation list from the durable revocation records.
+func (p *PKI) RefreshCRL() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state, err := p.read()
+	if err != nil {
+		return err
+	}
+	return p.writeCRL(state)
+}
+
+// PurgeExpiredDelivery removes expired device private keys while retaining certificate metadata.
+func (p *PKI) PurgeExpiredDelivery() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state, err := p.read()
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	changed := false
+	for name, device := range state.Devices {
+		if len(device.Key) != 0 && !now.Before(device.DeliverUntil) {
+			device.Key = nil
+			state.Devices[name] = device
+			changed = true
+		}
+	}
+	if changed {
+		return p.save(state)
+	}
+	return nil
 }

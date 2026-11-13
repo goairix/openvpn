@@ -45,6 +45,8 @@ type Device struct {
 	Enabled  bool
 	ID       string
 	Name     string
+	// Pending marks reserved addresses whose credential binding has not completed.
+	Pending bool
 	// DeliveryUntil bounds the time an administrator can retrieve a newly issued profile.
 	DeliveryUntil time.Time
 	// Revoked records completion of both gateway and certificate revocation.

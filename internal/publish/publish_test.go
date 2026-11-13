@@ -77,3 +77,38 @@ func TestPublishRecovery(t *testing.T) {
 		})
 	}
 }
+
+type canceledApply struct {
+	fakeGateway
+	cancel context.CancelFunc
+}
+
+func (g *canceledApply) ApplyPolicy(ctx context.Context, _ gateway.Snapshot) (gateway.PolicyStatus, error) {
+	g.cancel()
+	return gateway.PolicyStatus{}, ctx.Err()
+}
+
+func (g *canceledApply) ReadPolicy(ctx context.Context) (gateway.PolicyStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return gateway.PolicyStatus{}, err
+	}
+	return g.status, nil
+}
+
+func TestCanceledPublishStillIsolates(t *testing.T) {
+	ip := netip.MustParseAddr("10.8.0.2")
+	old := gateway.Snapshot{Version: 1, Devices: []gateway.DevicePolicy{
+		{TunnelIP: ip, Destinations: []netip.Prefix{netip.MustParsePrefix("10.30.0.0/24")}},
+	}}
+	digest, err := gateway.SnapshotDigest(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	peer := &canceledApply{fakeGateway: fakeGateway{status: gateway.PolicyStatus{Version: 1, Digest: digest}}, cancel: cancel}
+	result := New(snapshots{1: old, 2: {Version: 2}}, peer).PublishLatest(ctx)
+	if result.State != "isolated" || len(result.Active.Isolated) != 1 || result.Active.Isolated[0] != ip {
+		t.Fatalf("canceled publish did not isolate the device: %+v", result)
+	}
+}

@@ -116,6 +116,9 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 				}
 			}
 		}
+		if object.Chain.Name == "startup_block" {
+			status.Blocked = true
+		}
 		match := versionMarker.FindStringSubmatch(object.Chain.Name)
 		if match != nil && object.Chain.Family == "inet" && object.Chain.Table == managedTable {
 			version, err := strconv.ParseUint(match[1], 10, 64)

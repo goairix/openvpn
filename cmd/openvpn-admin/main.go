@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -63,20 +62,20 @@ func run() error {
 	}}
 	var source directory.Source
 	if endpoint := os.Getenv("OPENVPN_LDAP_URL"); endpoint != "" {
-		ldapSecret, err := os.ReadFile(os.Getenv("OPENVPN_LDAP_PASSWORD_FILE"))
-		if err != nil {
-			return fmt.Errorf("read LDAP password file: %w", err)
+		id := os.Getenv("OPENVPN_LDAP_SOURCE_ID")
+		if id == "" {
+			id = "ldap"
 		}
 		source = directory.LDAP{
-			ID: "ldap", URL: endpoint, BindDN: os.Getenv("OPENVPN_LDAP_BIND_DN"),
-			Password: strings.TrimRight(string(ldapSecret), "\r\n"), BaseDN: os.Getenv("OPENVPN_LDAP_BASE_DN"),
+			ID: id, URL: endpoint, BindDN: os.Getenv("OPENVPN_LDAP_BIND_DN"),
+			PasswordFile: os.Getenv("OPENVPN_LDAP_PASSWORD_FILE"), BaseDN: os.Getenv("OPENVPN_LDAP_BASE_DN"),
 			UserFilter:       os.Getenv("OPENVPN_LDAP_USER_FILTER"),
 			GroupFilter:      os.Getenv("OPENVPN_LDAP_GROUP_FILTER"),
 			DepartmentFilter: os.Getenv("OPENVPN_LDAP_DEPARTMENT_FILTER"),
 		}
 	}
 	handler := admin.New(admin.Options{
-		DB: db, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig,
+		DB: db, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig,
 		Password: password, StaticDir: *static, SecureCookie: *cert != "",
 	})
 	reconcileDone := make(chan struct{})

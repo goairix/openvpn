@@ -33,11 +33,13 @@ type User struct {
 	Username    string
 	DisplayName string
 	// Source and ExternalID are empty for locally managed accounts.
-	Source      string
-	ExternalID  string
-	Enabled     bool
-	Eligible    bool
-	NeedsReview bool
+	Source     string
+	ExternalID string
+	Enabled    bool
+	Eligible   bool
+	// SourceDisabled holds the last explicit upstream account lock.
+	SourceDisabled bool
+	NeedsReview    bool
 }
 
 // State is the consistent business view used to build the next policy snapshot.

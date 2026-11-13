@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -92,6 +93,23 @@ func (r *Runtime) management(ctx context.Context, command string) (string, error
 
 // Register adds structured instance and device operations to the local gateway mux.
 func (r *Runtime) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /config", func(w http.ResponseWriter, request *http.Request) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		config, err := instance.ReadConfig(r.dir)
+		if errors.Is(err, os.ErrNotExist) {
+			_ = json.NewEncoder(w).Encode(response{})
+			return
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(response{Error: err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(response{Config: &config})
+	})
 	mux.HandleFunc("POST /config", func(w http.ResponseWriter, request *http.Request) {
 		var config instance.Config
 		r.handle(w, request, &config, func(ctx context.Context) (response, error) {
@@ -100,12 +118,8 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 					return response{}, fmt.Errorf("invalid route")
 				}
 			}
-			data, err := os.ReadFile(filepath.Join(r.dir, "config.json"))
+			previous, err := instance.ReadConfig(r.dir)
 			if err == nil {
-				var previous instance.Config
-				if err := json.Unmarshal(data, &previous); err != nil {
-					return response{}, err
-				}
 				if previous.TunnelNetwork.Masked() != config.TunnelNetwork.Masked() {
 					entries, err := os.ReadDir(filepath.Join(r.dir, "ccd"))
 					if err != nil {
@@ -118,14 +132,7 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return response{}, err
 			}
-			if err := r.instance.PublishConfig(ctx, config); err != nil {
-				return response{}, err
-			}
-			data, err = json.Marshal(config)
-			if err != nil {
-				return response{}, err
-			}
-			return response{}, instance.WriteFile(filepath.Join(r.dir, "config.json"), data, 0600)
+			return response{}, r.instance.PublishConfig(ctx, config)
 		})
 	})
 	mux.HandleFunc("POST /device/issue", func(w http.ResponseWriter, request *http.Request) {
@@ -134,12 +141,8 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			if !deviceID.MatchString(device.ID) || device.CommonName != device.ID || !device.TunnelIP.Is4() {
 				return response{}, fmt.Errorf("invalid device binding")
 			}
-			data, err := os.ReadFile(filepath.Join(r.dir, "config.json"))
+			config, err := instance.ReadConfig(r.dir)
 			if err != nil {
-				return response{}, err
-			}
-			var config instance.Config
-			if err := json.Unmarshal(data, &config); err != nil {
 				return response{}, err
 			}
 			tunnel := config.TunnelNetwork.Masked()
@@ -150,6 +153,9 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			bits := prefix.Bits()
 			mask := ^uint32(0) << (32 - bits)
 			addressMask := netip.AddrFrom4([4]byte{byte(mask >> 24), byte(mask >> 16), byte(mask >> 8), byte(mask)})
+			if err := validateBinding(filepath.Join(r.dir, "ccd"), device); err != nil {
+				return response{}, err
+			}
 			profile, err := r.pki.Issue(device.ID, r.host, config.Port)
 			if err != nil {
 				return response{}, err
@@ -172,7 +178,7 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 				return response{}, err
 			}
 			_, err := r.management(ctx, "kill "+device.ID)
-			if err != nil && !strings.Contains(err.Error(), "common name") {
+			if err != nil && (!strings.HasPrefix(err.Error(), "ERROR: common name ") || !strings.HasSuffix(err.Error(), "not found")) {
 				return response{}, err
 			}
 			return response{}, nil
@@ -181,6 +187,7 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 }
 
 type response struct {
+	Config  *instance.Config
 	Profile string
 	Error   string
 }
@@ -233,4 +240,58 @@ func (c Client) call(ctx context.Context, path string, value any) (string, error
 		return "", fmt.Errorf("%w: %s", err, result.Error)
 	}
 	return result.Profile, err
+}
+
+// RefreshCRL keeps the revocation list current during uninterrupted operation.
+func (r *Runtime) RefreshCRL(ctx context.Context) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	delivery := time.NewTicker(time.Minute)
+	defer delivery.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-delivery.C:
+			if err := r.pki.PurgeExpiredDelivery(); err != nil {
+				log.Printf("purge expired VPN delivery: %v", err)
+			}
+		case <-ticker.C:
+			if err := r.pki.RefreshCRL(); err != nil {
+				log.Printf("refresh OpenVPN CRL: %v", err)
+			}
+		}
+	}
+}
+
+// ReadConfig returns the settings currently stored with the managed instance.
+func (c Client) ReadConfig(ctx context.Context) (*instance.Config, error) {
+	var result response
+	err := c.Gateway.Do(ctx, http.MethodGet, "/config", nil, &result)
+	if err != nil && result.Error != "" {
+		err = fmt.Errorf("%w: %s", err, result.Error)
+	}
+	return result.Config, err
+}
+
+func validateBinding(dir string, device gateway.DeviceConfig) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		body, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return err
+		}
+		fields := strings.Fields(string(body))
+		if len(fields) != 3 || fields[0] != "ifconfig-push" {
+			return fmt.Errorf("invalid existing device binding %q", entry.Name())
+		}
+		sameDevice, sameAddress := entry.Name() == device.ID, fields[1] == device.TunnelIP.String()
+		if sameDevice != sameAddress {
+			return fmt.Errorf("device binding conflicts with %q", entry.Name())
+		}
+	}
+	return nil
 }

@@ -30,6 +30,8 @@ type PolicyStatus struct {
 	Version  uint64
 	Digest   string
 	Isolated []netip.Addr
+	// Blocked marks startup rules that retain a version without allowing VPN traffic.
+	Blocked bool
 }
 
 // Firewall serializes changes to the managed nftables table on one gateway.
@@ -62,6 +64,30 @@ func (f *Firewall) Bootstrap(ctx context.Context) error {
 	return err
 }
 
+// BlockOnStart restores default deny while preserving the last accepted version.
+func (f *Firewall) BlockOnStart(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	status, exists, err := readPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		batch, _, err := PolicyBatch(f.iface, Snapshot{}, false)
+		if err != nil {
+			return err
+		}
+		_, err = runNFT(ctx, batch, "-f", "-")
+		return err
+	}
+	if status.Blocked {
+		return nil
+	}
+	batch := fmt.Sprintf("add chain inet %s startup_block { type filter hook forward priority -20; policy accept; iifname %q drop; oifname %q drop; }\n", managedTable, f.iface, f.iface)
+	_, err = runNFT(ctx, batch, "-f", "-")
+	return err
+}
+
 // ReadPolicy returns the version and digest from the active rules.
 func (f *Firewall) ReadPolicy(ctx context.Context) (PolicyStatus, error) {
 	f.mu.Lock()
@@ -89,14 +115,14 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 		(current.Version == desired.Version && current.Digest != desired.Digest)) {
 		return current, fmt.Errorf("policy version %d conflicts with active version %d", desired.Version, current.Version)
 	}
-	if exists && current.Version == desired.Version {
+	if exists && current.Version == desired.Version && !current.Blocked {
 		return current, nil
 	}
 	if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
 		return current, err
 	}
 	actual, exists, err := readPolicy(ctx)
-	if err == nil && (!exists || actual.Version != desired.Version || actual.Digest != desired.Digest) {
+	if err == nil && (!exists || actual.Version != desired.Version || actual.Digest != desired.Digest || actual.Blocked) {
 		err = fmt.Errorf("unable to confirm policy version %d", desired.Version)
 	}
 	return actual, err

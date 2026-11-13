@@ -46,3 +46,29 @@ func TestConfigNetworkValidation(t *testing.T) {
 		t.Fatalf("render: %v, %s", err, rendered)
 	}
 }
+
+func TestConfigMetadataFollowsRollback(t *testing.T) {
+	dir := t.TempDir()
+	controller := Controller{Dir: dir, Restart: func(context.Context) error { return nil }}
+	first := Config{ListenIP: netip.MustParseAddr("0.0.0.0"), Port: 1194, TunnelNetwork: netip.MustParsePrefix("10.8.0.0/24")}
+	if err := controller.PublishConfig(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	next := first
+	next.Port++
+	calls := 0
+	controller.Restart = func(context.Context) error {
+		calls++
+		if calls == 1 {
+			return errors.New("new configuration did not start")
+		}
+		return nil
+	}
+	if err := controller.PublishConfig(context.Background(), next); err == nil {
+		t.Fatal("failed publication reported success")
+	}
+	active, err := ReadConfig(dir)
+	if err != nil || active.Port != first.Port {
+		t.Fatalf("active config: %+v, %v", active, err)
+	}
+}

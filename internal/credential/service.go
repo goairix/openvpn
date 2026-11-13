@@ -52,12 +52,12 @@ func (s *Service) Issue(ctx context.Context, userID, name, actor string) (Delive
 	var device policy.Device
 	if err := s.DB.Update(ctx, actor, "device.issue "+id, func(state *store.State) error {
 		for _, user := range state.Users {
-			if user.ID == userID && user.Enabled && user.Eligible {
+			if user.ID == userID && user.Enabled && user.Eligible && !user.SourceDisabled {
 				ip, err := allocate(s.Network, state.Devices)
 				if err != nil {
 					return err
 				}
-				device = policy.Device{ID: id, Name: name, UserID: userID, TunnelIP: ip, Enabled: true, DeliveryUntil: time.Now().UTC().Add(15 * time.Minute)}
+				device = policy.Device{ID: id, Name: name, UserID: userID, TunnelIP: ip, Enabled: false, Pending: true, DeliveryUntil: time.Now().UTC().Add(15 * time.Minute)}
 				state.Devices = append(state.Devices, device)
 				return nil
 			}
@@ -70,7 +70,7 @@ func (s *Service) Issue(ctx context.Context, userID, name, actor string) (Delive
 	if err != nil {
 		return Delivery{DeviceID: id}, err
 	}
-	if err := s.Publish(ctx); err != nil {
+	if err := s.activate(ctx, id, actor); err != nil {
 		return Delivery{DeviceID: id}, err
 	}
 	return Delivery{DeviceID: id, Profile: profile}, nil
@@ -84,6 +84,7 @@ func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 		for i := range state.Devices {
 			if state.Devices[i].ID == deviceID {
 				state.Devices[i].Enabled = false
+				state.Devices[i].Pending = false
 				return nil
 			}
 		}
@@ -137,22 +138,47 @@ func (s *Service) Download(ctx context.Context, deviceID string) (Delivery, erro
 		return Delivery{}, err
 	}
 	for _, device := range state.Devices {
-		if device.ID != deviceID || !device.Enabled || device.Revoked || !time.Now().Before(device.DeliveryUntil) {
+		if device.ID != deviceID || (!device.Enabled && !device.Pending) || device.Revoked || !time.Now().Before(device.DeliveryUntil) {
 			continue
 		}
 		for _, user := range state.Users {
-			if user.ID != device.UserID || !user.Enabled || !user.Eligible {
+			if user.ID != device.UserID || !user.Enabled || !user.Eligible || user.SourceDisabled {
 				continue
 			}
 			profile, err := s.VPN.IssueDevice(ctx, gateway.DeviceConfig{ID: device.ID, CommonName: device.ID, TunnelIP: device.TunnelIP})
 			if err != nil {
 				return Delivery{}, err
 			}
-			if err := s.Publish(ctx); err != nil {
+			if device.Pending {
+				if err := s.activate(ctx, device.ID, "admin"); err != nil {
+					return Delivery{}, err
+				}
+			} else if err := s.Publish(ctx); err != nil {
 				return Delivery{}, err
 			}
 			return Delivery{DeviceID: device.ID, Profile: profile}, nil
 		}
 	}
 	return Delivery{}, fmt.Errorf("device is not eligible for delivery")
+}
+
+func (s *Service) activate(ctx context.Context, deviceID, actor string) error {
+	if err := s.DB.Update(ctx, actor, "device.activate "+deviceID, func(state *store.State) error {
+		for i := range state.Devices {
+			device := &state.Devices[i]
+			if device.ID != deviceID || !device.Pending {
+				continue
+			}
+			for _, user := range state.Users {
+				if user.ID == device.UserID && user.Enabled && user.Eligible && !user.SourceDisabled {
+					device.Enabled, device.Pending = true, false
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("device activation no longer authorized")
+	}); err != nil {
+		return err
+	}
+	return s.Publish(ctx)
 }

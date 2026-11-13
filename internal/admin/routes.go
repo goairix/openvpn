@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type Options struct {
 	Devices       *credential.Service
 	Directory     directory.Source
 	PublishConfig func(context.Context, instance.Config) error
+	ReadConfig    func(context.Context) (*instance.Config, error)
 	Password      string
 	StaticDir     string
 	SecureCookie  bool
@@ -211,7 +213,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 	if activeErr == nil {
 		last.Active = active
 		digest, _ := gateway.SnapshotDigest(desired)
-		if desired.Version == active.Version && digest == active.Digest && len(active.Isolated) == 0 {
+		if desired.Version == active.Version && digest == active.Digest && !active.Blocked && len(active.Isolated) == 0 {
 			last.State = "applied"
 			last.Err = nil
 		} else if last.State == "" || last.DesiredVersion != desired.Version || last.State == "applied" {
@@ -259,12 +261,15 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 			if user.ID != id {
 				continue
 			}
+			if input.Enabled && user.SourceDisabled {
+				return errors.New("目录账号已停用")
+			}
 			user.Enabled, user.Eligible = input.Enabled, input.Enabled && input.Eligible
 			if !user.Enabled {
 				for j := range state.Devices {
 					device := &state.Devices[j]
 					if device.UserID == id && !device.Revoked {
-						device.Enabled = false
+						device.Enabled, device.Pending = false, false
 						disabled = append(disabled, device.ID)
 					}
 				}
@@ -425,7 +430,7 @@ func (a *app) sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, device := range state.Devices {
-		if !device.Enabled && !device.Revoked {
+		if !device.Enabled && !device.Revoked && !device.Pending {
 			if err := a.options.Devices.Revoke(r.Context(), device.ID, "admin"); err != nil {
 				fail(w, 502, err)
 				return
@@ -547,14 +552,29 @@ func (a *app) Reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, device := range state.Devices {
-		if !device.Enabled && !device.Revoked {
-			if err := a.options.Devices.Revoke(ctx, device.ID, "system"); err != nil {
-				return err
+	var failures []error
+	if a.options.ReadConfig != nil {
+		actual, err := a.options.ReadConfig(ctx)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("read applied OpenVPN config: %w", err))
+		} else if !reflect.DeepEqual(state.Instance, actual) {
+			err := a.options.DB.Update(ctx, "system", "openvpn.reconcile", func(state *store.State) error {
+				state.Instance = actual
+				return nil
+			})
+			if err != nil {
+				failures = append(failures, err)
 			}
 		}
 	}
-	return nil
+	for _, device := range state.Devices {
+		if !device.Enabled && !device.Revoked && (!device.Pending || !time.Now().Before(device.DeliveryUntil)) {
+			if err := a.options.Devices.Revoke(ctx, device.ID, "system"); err != nil {
+				failures = append(failures, fmt.Errorf("revoke %s: %w", device.ID, err))
+			}
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func (a *app) download(w http.ResponseWriter, r *http.Request) {

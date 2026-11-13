@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ type LDAP struct {
 	URL              string
 	BindDN           string
 	Password         string
+	PasswordFile     string
 	BaseDN           string
 	UserFilter       string
 	GroupFilter      string
@@ -26,6 +28,13 @@ type LDAP struct {
 
 // Fetch retrieves the configured users, organizational units and groups.
 func (s LDAP) Fetch(ctx context.Context) (Snapshot, error) {
+	if s.PasswordFile != "" {
+		data, err := os.ReadFile(s.PasswordFile)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("read LDAP password: %w", err)
+		}
+		s.Password = strings.TrimRight(string(data), "\r\n")
+	}
 	endpoint, err := url.Parse(s.URL)
 	if err != nil || endpoint.Scheme != "ldaps" || endpoint.Hostname() == "" || endpoint.User != nil || s.BaseDN == "" || s.BindDN == "" || s.Password == "" {
 		return Snapshot{}, fmt.Errorf("LDAP requires ldaps URL, search base and read-only bind credentials")
@@ -67,6 +76,9 @@ func (s LDAP) Fetch(ctx context.Context) (Snapshot, error) {
 		result, err := conn.SearchWithPaging(request, 250)
 		if err != nil {
 			return nil, fmt.Errorf("LDAP search: %w", err)
+		}
+		if len(result.Referrals) != 0 {
+			return nil, fmt.Errorf("LDAP search returned unresolved referrals")
 		}
 		return result.Entries, nil
 	}
@@ -145,10 +157,11 @@ func assembleLDAP(source string, departments, groups, users []*ldap.Entry) (Snap
 		if err != nil {
 			return Snapshot{}, err
 		}
+		// OpenLDAP uses this sentinel for administrative locks. Timed lockouts do not revoke certificates.
 		user := User{
 			ID: entry.GetEqualFoldAttributeValue("entryUUID"), Username: entry.GetEqualFoldAttributeValue("uid"),
 			DisplayName: entry.GetEqualFoldAttributeValue("cn"),
-			Disabled:    entry.GetEqualFoldAttributeValue("pwdAccountLockedTime") != "", Groups: groupsByMember[dn],
+			Disabled:    entry.GetEqualFoldAttributeValue("pwdAccountLockedTime") == "000001010000Z", Groups: groupsByMember[dn],
 		}
 		if department := deptByDN[parentDN]; department != "" {
 			user.Departments = []string{department}

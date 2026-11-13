@@ -46,7 +46,7 @@ func run(args []string) error {
 		}
 		bootCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if err := firewall.Bootstrap(bootCtx); err != nil {
+		if err := firewall.BlockOnStart(bootCtx); err != nil {
 			return err
 		}
 		runtime, err := runtimevpn.Open(args[3], args[4])
@@ -56,6 +56,7 @@ func run(args []string) error {
 		mux := http.NewServeMux()
 		firewall.Register(mux)
 		runtime.Register(mux)
+		go runtime.RefreshCRL(ctx)
 		return gateway.Serve(ctx, args[2], mux)
 	}
 	return fmt.Errorf("usage: openvpn-gateway serve IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]")

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './style.css'
 
 type User = { ID: string; Username: string; DisplayName: string; Source: string; Enabled: boolean; Eligible: boolean; NeedsReview: boolean }
-type Device = { ID: string; Name: string; UserID: string; TunnelIP: string; Enabled: boolean; Revoked: boolean; DeliveryUntil: string }
+type Device = { ID: string; Name: string; UserID: string; TunnelIP: string; Enabled: boolean; Revoked: boolean; Pending: boolean; DeliveryUntil: string }
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type Config = { ListenIP: string; Port: number; TunnelNetwork: string; Routes: string[]; DNS: string[] }
 type State = {
@@ -157,8 +157,8 @@ function App() {
         <Field name="name" label="设备名称" /><button disabled={busy || !users.some(user => user.Enabled && user.Eligible)}>签发并下载</button>
       </form><Table headings={['设备', '用户', '隧道地址', '状态', '操作']} rows={devices.map(device => [
         device.Name, users.find(user => user.ID === device.UserID)?.DisplayName || device.UserID, device.TunnelIP,
-        device.Revoked ? '已吊销' : device.Enabled ? '已启用' : '待吊销',
-        <div className="actions"><button disabled={busy || !device.Enabled || Date.parse(device.DeliveryUntil) <= Date.now() || !users.find(user => user.ID === device.UserID)?.Eligible} onClick={() => void act(() => mutate('devices/' + device.ID + '/download', 'POST'))}>下载</button>
+        device.Revoked ? '已吊销' : device.Enabled ? '已启用' : device.Pending ? '待签发' : '待吊销',
+        <div className="actions"><button disabled={busy || (!device.Enabled && !device.Pending) || Date.parse(device.DeliveryUntil) <= Date.now() || !users.find(user => user.ID === device.UserID)?.Eligible} onClick={() => void act(() => mutate('devices/' + device.ID + '/download', 'POST'))}>下载</button>
           <button disabled={busy || device.Revoked} onClick={() => { if (confirm('吊销此设备凭证并断开 VPN 会话？')) void act(() => mutate('devices/' + device.ID, 'DELETE')) }}>吊销</button></div>,
       ])} /></Panel>}
       {page === 'OpenVPN 配置' && <Panel title="实例配置"><form key={JSON.stringify(config)} onSubmit={event => submit(event, form => {

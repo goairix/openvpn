@@ -32,6 +32,20 @@ func TestApplyPolicyLinux(t *testing.T) {
 			t.Fatalf("apply version %d: status=%+v error=%v", snapshot.Version, status, err)
 		}
 	}
+	if err := firewall.BlockOnStart(ctx); err != nil {
+		t.Fatal(err)
+	}
+	blocked, err := firewall.ReadPolicy(ctx)
+	if err != nil || !blocked.Blocked || blocked.Version != first.Version {
+		t.Fatalf("startup block: %+v, %v", blocked, err)
+	}
+	if _, err := firewall.ApplyPolicy(ctx, Snapshot{}); err == nil {
+		t.Fatal("startup block allowed an older version")
+	}
+	resumed, err := firewall.ApplyPolicy(ctx, first)
+	if err != nil || resumed.Blocked || resumed.Version != first.Version {
+		t.Fatalf("startup restore: %+v, %v", resumed, err)
+	}
 	ip := first.Devices[0].TunnelIP
 	isolated, err := firewall.Isolate(ctx, 1, []netip.Addr{ip})
 	if err != nil || len(isolated.Isolated) != 1 || isolated.Isolated[0] != ip {

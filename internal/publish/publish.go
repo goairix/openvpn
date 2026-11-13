@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"sync"
+	"time"
 
 	"openvpn-management/internal/gateway"
 )
@@ -59,6 +60,10 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 	}
 	active, applyErr := p.gateway.ApplyPolicy(ctx, desired)
 	if applyErr != nil {
+		// Reconcile kernel state even if the caller timed out after sending the request.
+		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		ctx = recovery
 		active, err = p.gateway.ReadPolicy(ctx)
 		if err != nil {
 			result.State, result.Err = "revocation-failed", fmt.Errorf("apply policy: %v; read gateway: %w", applyErr, err)
@@ -66,7 +71,7 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 		}
 	}
 	result.Active = active
-	if active.Version == desired.Version && active.Digest == digest && len(active.Isolated) == 0 {
+	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && len(active.Isolated) == 0 {
 		result.State = "applied"
 		return result
 	}

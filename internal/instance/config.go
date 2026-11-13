@@ -3,6 +3,7 @@ package instance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -39,6 +40,11 @@ func Render(dir string, config Config) (string, error) {
 		return "", fmt.Errorf("invalid instance directory")
 	}
 	var text strings.Builder
+	metadata, err := json.Marshal(config)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&text, "# management-config %s\n", metadata)
 	fmt.Fprintf(&text, "local %s\nport %d\nproto udp4\ndev tun-vpn\ntopology subnet\nserver %s %s nopool\n",
 		config.ListenIP, config.Port, tunnel.Addr(), mask(tunnel.Bits()))
 	text.WriteString("disable-dco\ndh none\nremote-cert-tls client\nkeepalive 10 60\npersist-key\npersist-tun\n")
@@ -128,4 +134,25 @@ func WriteFile(path string, content []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(file.Name(), path)
+}
+
+// ReadConfig reads the structured settings committed in the managed server configuration.
+func ReadConfig(dir string) (Config, error) {
+	var config Config
+	data, err := os.ReadFile(filepath.Join(dir, "server.conf"))
+	if err != nil {
+		return config, err
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	metadata, ok := strings.CutPrefix(first, "# management-config ")
+	if !ok {
+		// Read preexisting deployments created before metadata lived in server.conf.
+		data, err = os.ReadFile(filepath.Join(dir, "config.json"))
+		if err != nil {
+			return config, err
+		}
+		metadata = string(data)
+	}
+	err = json.Unmarshal([]byte(metadata), &config)
+	return config, err
 }

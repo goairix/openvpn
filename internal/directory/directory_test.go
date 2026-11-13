@@ -60,15 +60,19 @@ func TestLDAPMembershipMapping(t *testing.T) {
 	root := "ou=Research," + base
 	child := "ou=Platform," + root
 	person := "uid=alice," + child
+	locked := "uid=bob," + child
 	snapshot, err := assembleLDAP("test",
 		[]*ldap.Entry{entry(root, "root", map[string][]string{}), entry(child, "child", map[string][]string{})},
 		[]*ldap.Entry{entry("cn=engineering,"+base, "group", map[string][]string{"cn": {"Engineering"}, "member": {person}})},
-		[]*ldap.Entry{entry(person, "alice", map[string][]string{"uid": {"alice"}, "cn": {"Alice"}})},
+		[]*ldap.Entry{
+			entry(person, "alice", map[string][]string{"uid": {"alice"}, "cn": {"Alice"}, "pwdAccountLockedTime": {"202611130000Z"}}),
+			entry(locked, "bob", map[string][]string{"uid": {"bob"}, "cn": {"Bob"}, "pwdAccountLockedTime": {"000001010000Z"}}),
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Departments["child"] != "root" || len(snapshot.Users) != 1 ||
+	if snapshot.Departments["child"] != "root" || len(snapshot.Users) != 2 || snapshot.Users[0].Disabled || !snapshot.Users[1].Disabled ||
 		!slices.Equal(snapshot.Users[0].Departments, []string{"child"}) ||
 		!slices.Equal(snapshot.Users[0].Groups, []string{"group"}) {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
