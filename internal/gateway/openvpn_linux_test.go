@@ -71,6 +71,7 @@ func TestOpenVPNOnlineRevocation(t *testing.T) {
 		run("ip", "netns", "add", network.name)
 		t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", network.name).Run() })
 		run("ip", "link", "add", network.name+"0", "type", "veth", "peer", "name", "uplink", "netns", network.name)
+		t.Cleanup(func() { _ = exec.Command("ip", "link", "del", network.name+"0").Run() })
 		run("ip", "addr", "add", network.host+"/24", "dev", network.name+"0")
 		run("ip", "link", "set", network.name+"0", "up")
 		run("ip", "-n", network.name, "addr", "add", network.peer+"/24", "dev", "uplink")
