@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/policy"
 )
 
@@ -18,9 +17,9 @@ type Service struct{ repo domain.Repository }
 // New wires the application to a persistence adapter.
 func New(repo domain.Repository) *Service { return &Service{repo: repo} }
 
-func (s *Service) State(ctx context.Context) (domain.State, error)      { return s.repo.State(ctx) }
-func (s *Service) Latest(ctx context.Context) (gateway.Snapshot, error) { return s.repo.Latest(ctx) }
-func (s *Service) Policy(ctx context.Context, version uint64) (gateway.Snapshot, error) {
+func (s *Service) State(ctx context.Context) (domain.State, error)     { return s.repo.State(ctx) }
+func (s *Service) Latest(ctx context.Context) (domain.Snapshot, error) { return s.repo.Latest(ctx) }
+func (s *Service) Policy(ctx context.Context, version uint64) (domain.Snapshot, error) {
 	return s.repo.Policy(ctx, version)
 }
 func (s *Service) Audit(ctx context.Context) ([]domain.Event, error) { return s.repo.Audit(ctx) }
@@ -32,9 +31,9 @@ var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,64}$`)
 
 // Update applies a business mutation and generates the corresponding desired policy.
 func (s *Service) Update(ctx context.Context, actor, action string, mutate func(*domain.State) error) error {
-	return s.repo.Commit(ctx, actor, action, func(state *domain.State, version uint64) (gateway.Snapshot, error) {
+	return s.repo.Commit(ctx, actor, action, func(state *domain.State, version uint64) (domain.Snapshot, error) {
 		if err := mutate(state); err != nil {
-			return gateway.Snapshot{}, err
+			return domain.Snapshot{}, err
 		}
 		users := make([]policy.User, 0, len(state.Users))
 		for _, user := range state.Users {

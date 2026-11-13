@@ -6,29 +6,20 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 
 	"openvpn-management/internal/gateway"
+
+	"openvpn-management/internal/domain"
 )
 
-// SubjectKind identifies the type of principal receiving a resource grant.
-type SubjectKind string
+type SubjectKind = domain.SubjectKind
+type Grant = domain.Grant
 
 const (
-	// UserSubject grants access directly to a VPN user.
-	UserSubject SubjectKind = "user"
-	// DepartmentSubject grants access to members of the department and its descendants.
-	DepartmentSubject SubjectKind = "department"
-	// GroupSubject grants access to members of a directory group.
-	GroupSubject SubjectKind = "group"
+	UserSubject       = domain.UserSubject
+	DepartmentSubject = domain.DepartmentSubject
+	GroupSubject      = domain.GroupSubject
 )
-
-// Grant relates a principal to a resource by stable IDs.
-type Grant struct {
-	Kind       SubjectKind
-	SubjectID  string
-	ResourceID string
-}
 
 // User is the policy-relevant state of a VPN account.
 type User struct {
@@ -38,20 +29,7 @@ type User struct {
 	Groups      []string
 }
 
-// Device is a user's credential binding and assigned tunnel address.
-type Device struct {
-	UserID   string
-	TunnelIP netip.Addr
-	Enabled  bool
-	ID       string
-	Name     string
-	// Pending marks reserved addresses whose credential binding has not completed.
-	Pending bool
-	// DeliveryUntil bounds the time an administrator can retrieve a newly issued profile.
-	DeliveryUntil time.Time
-	// Revoked records completion of both gateway and certificate revocation.
-	Revoked bool
-}
+type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {

@@ -11,19 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"openvpn-management/internal/domain"
 )
 
-// DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
-type DevicePolicy struct {
-	TunnelIP     netip.Addr
-	Destinations []netip.Prefix
-}
-
-// Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
-type Snapshot struct {
-	Version uint64
-	Devices []DevicePolicy
-}
+type DevicePolicy = domain.DevicePolicy
+type Snapshot = domain.Snapshot
 
 // PolicyStatus identifies the rules active in the kernel.
 type PolicyStatus struct {

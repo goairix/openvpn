@@ -15,7 +15,6 @@ import (
 	_ "modernc.org/sqlite"
 
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
 )
 
 //go:embed migrations/001_initial.sql
@@ -73,8 +72,8 @@ func readState(row *sql.Row) (domain.State, error) {
 }
 
 // Latest returns the newest desired policy or the empty bootstrap version.
-func (s *Store) Latest(ctx context.Context) (gateway.Snapshot, error) {
-	var snapshot gateway.Snapshot
+func (s *Store) Latest(ctx context.Context) (domain.Snapshot, error) {
+	var snapshot domain.Snapshot
 	var body []byte
 	err := s.db.QueryRowContext(ctx, "SELECT body FROM desired_policies ORDER BY version DESC LIMIT 1").Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -105,7 +104,7 @@ func (s *Store) Audit(ctx context.Context) ([]domain.Event, error) {
 }
 
 // Commit persists business state, the new desired policy and its audit event together.
-func (s *Store) Commit(ctx context.Context, actor, action string, change func(*domain.State, uint64) (gateway.Snapshot, error)) error {
+func (s *Store) Commit(ctx context.Context, actor, action string, change func(*domain.State, uint64) (domain.Snapshot, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -149,8 +148,8 @@ func (s *Store) Commit(ctx context.Context, actor, action string, change func(*d
 }
 
 // Policy reads a previously generated snapshot for recovery and revocation comparisons.
-func (s *Store) Policy(ctx context.Context, version uint64) (gateway.Snapshot, error) {
-	var snapshot gateway.Snapshot
+func (s *Store) Policy(ctx context.Context, version uint64) (domain.Snapshot, error) {
+	var snapshot domain.Snapshot
 	if version == 0 {
 		return snapshot, nil
 	}

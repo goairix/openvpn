@@ -3,8 +3,7 @@ package domain
 
 import (
 	"net/netip"
-	"openvpn-management/internal/instance"
-	"openvpn-management/internal/policy"
+	"time"
 )
 
 // User has a stable internal ID independent of usernames and directory identifiers.
@@ -25,15 +24,15 @@ type User struct {
 // State is the consistent business view used to build the next policy snapshot.
 type State struct {
 	Users             []User
-	Devices           []policy.Device
+	Devices           []Device
 	DepartmentParents map[string]string
 	DepartmentNames   map[string]string
 	Groups            map[string]string
 	Memberships       map[string]Membership
 	Resources         map[string]netip.Prefix
-	Grants            []policy.Grant
+	Grants            []Grant
 	ResourceNames     map[string]string
-	Instance          *instance.Config
+	Instance          *Config
 }
 
 // Membership holds internal IDs for one user's directory memberships.
@@ -47,4 +46,59 @@ type Event struct {
 	At     string
 	Actor  string
 	Action string
+}
+
+// Config holds the administrator-editable OpenVPN settings.
+type Config struct {
+	ListenIP      netip.Addr
+	Port          uint16
+	TunnelNetwork netip.Prefix
+	Routes        []netip.Prefix
+	DNS           []netip.Addr
+}
+
+// SubjectKind identifies the type of principal receiving a resource grant.
+type SubjectKind string
+
+const (
+	// UserSubject grants access directly to a VPN user.
+	UserSubject SubjectKind = "user"
+	// DepartmentSubject grants access to members of the department and its descendants.
+	DepartmentSubject SubjectKind = "department"
+	// GroupSubject grants access to members of a directory group.
+	GroupSubject SubjectKind = "group"
+)
+
+// Grant relates a principal to a resource by stable IDs.
+type Grant struct {
+	Kind       SubjectKind
+	SubjectID  string
+	ResourceID string
+}
+
+// Device is a user's credential binding and assigned tunnel address.
+type Device struct {
+	UserID   string
+	TunnelIP netip.Addr
+	Enabled  bool
+	ID       string
+	Name     string
+	// Pending marks reserved addresses whose credential binding has not completed.
+	Pending bool
+	// DeliveryUntil bounds the time an administrator can retrieve a newly issued profile.
+	DeliveryUntil time.Time
+	// Revoked records completion of both gateway and certificate revocation.
+	Revoked bool
+}
+
+// DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
+type DevicePolicy struct {
+	TunnelIP     netip.Addr
+	Destinations []netip.Prefix
+}
+
+// Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
+type Snapshot struct {
+	Version uint64
+	Devices []DevicePolicy
 }

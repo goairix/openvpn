@@ -39,10 +39,10 @@ func TestInheritedGrants(t *testing.T) {
 			"foreign": netip.MustParsePrefix("10.50.0.0/24"),
 		},
 		Grants: []Grant{
-			{DepartmentSubject, "ldap:parent", "network"},
-			{UserSubject, "user", "host"},
-			{GroupSubject, "ldap:group", "group"},
-			{DepartmentSubject, "other:parent", "foreign"},
+			{Kind: DepartmentSubject, SubjectID: "ldap:parent", ResourceID: "network"},
+			{Kind: UserSubject, SubjectID: "user", ResourceID: "host"},
+			{Kind: GroupSubject, SubjectID: "ldap:group", ResourceID: "group"},
+			{Kind: DepartmentSubject, SubjectID: "other:parent", ResourceID: "foreign"},
 		},
 	}
 	for _, want := range [][]string{{"10.30.0.0/24", "10.40.0.0/24"}, {"10.30.0.5/32", "10.40.0.0/24"}, {}} {

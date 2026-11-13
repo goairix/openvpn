@@ -12,16 +12,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"openvpn-management/internal/domain"
 )
 
-// Config holds the administrator-editable OpenVPN settings.
-type Config struct {
-	ListenIP      netip.Addr
-	Port          uint16
-	TunnelNetwork netip.Prefix
-	Routes        []netip.Prefix
-	DNS           []netip.Addr
-}
+// Config aliases the managed instance settings.
+type Config = domain.Config
 
 // Controller replaces only the server configuration. Device files and CRL are independent.
 type Controller struct {
