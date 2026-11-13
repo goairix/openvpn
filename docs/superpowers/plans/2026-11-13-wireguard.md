@@ -105,16 +105,16 @@
 - `PeerStatus{DeviceID string; LastHandshake time.Time; ReceiveBytes,TransmitBytes uint64}`；`Peers(ctx context.Context) ([]PeerStatus,error)`。只读公开观测，不返回私钥。
 - 本机路由固定为 `POST/DELETE /wireguard/keys/{id}`、`POST /wireguard/profile`、`GET /wireguard/peers`；新增 `runtimewg.Client{Socket *gateway.Client}`，提供与 Runtime 同签名的 EnsureKey/RemoveKey/Profile/Peers，通过已有 Client.Do 调用。Apply/Verify 只由发布协调器调用，不另开可绕过发布的 HTTP 接口。
 
-- [ ] **先写失败测试** `TestWireGuardKeyLifecycle`、`TestWireGuardProfileRoutes`、`TestWireGuardRuntimeValidation`：重复 EnsureKey 不换 key，0600 文件/0700 目录，拒绝路径穿越和软链接；部分写入重开不生成第二身份；拒绝错误 key、换行注入、IPv6、默认路由及端点落入 AllowedIPs。
+- [x] **先写失败测试** `TestWireGuardKeyLifecycle`、`TestWireGuardProfileRoutes`、`TestWireGuardRuntimeValidation`：重复 EnsureKey 不换 key，0600 文件/0700 目录，拒绝路径穿越和软链接；部分写入重开不生成第二身份；拒绝错误 key、换行注入、IPv6、默认路由及端点落入 AllowedIPs。
   ```go
   if public1 != public2 { t.Fatal("identity changed on retry") }
   if strings.Contains(profile, "DNS") || strings.Contains(profile, "PostUp") { t.Fatal("unexpected client side effect") }
   if strings.Contains(profile, "Address = 10.90.0.0/24") { t.Fatal("pool route exported") } // 测试地址，不作生产默认值。
   ```
-- [ ] **观察失败：** `go test ./internal/runtimewg -count=1`，预期运行时/导出功能缺失。
-- [ ] **实现受限运行时：** 使用标准库 crypto/ecdh 的 X25519、crypto/rand 和 Base64 生成密钥，服务端密钥单独持久化，重启及停用/启用不得重生。利用 `exec.CommandContext` 固定参数调用 ip/wg；配置经 0600 临时文件交付 syncconf，成功或失败均清理，不将密钥拼到 argv。按期望集清理遗留 peer，显式管理接口地址和站点路由；同名接口不是本项目创建时拒绝接管。验证只读公开字段，不打印含私钥 dump。网关实际接口地址参与地址池冲突检查；站点导出包含已配置的用户池，排除本站 LAN，keepalive 为 25 秒。
-- [ ] **验证：** `go test ./internal/runtimewg`；断言实际生成的用户配置 `Address = <分配地址>/32`、仅资源路由，站点配置可承载 OpenVPN/WireGuard 两种用户池。设置默认路由资源时明确失败；域名端点不能假定永不变化，部署检查单独保留。任务 8 以真实 wg 验证 key 和配置兼容性。
-- [ ] **提交：** `feat: manage WireGuard keys peers and profiles`。
+- [x] **观察失败：** `go test ./internal/runtimewg -count=1`，预期运行时/导出功能缺失。
+- [x] **实现受限运行时：** 使用标准库 crypto/ecdh 的 X25519、crypto/rand 和 Base64 生成密钥，服务端密钥单独持久化，重启及停用/启用不得重生。利用 `exec.CommandContext` 固定参数调用 ip/wg；配置经 0600 临时文件交付 syncconf，成功或失败均清理，不将密钥拼到 argv。按期望集清理遗留 peer，显式管理接口地址和站点路由；同名接口不是本项目创建时拒绝接管。验证只读公开字段，不打印含私钥 dump。网关实际接口地址参与地址池冲突检查；站点导出包含已配置的用户池，排除本站 LAN，keepalive 为 25 秒。
+- [x] **验证：** `go test ./internal/runtimewg`；断言实际生成的用户配置 `Address = <分配地址>/32`、仅资源路由，站点配置可承载 OpenVPN/WireGuard 两种用户池。设置默认路由资源时明确失败；域名端点不能假定永不变化，部署检查单独保留。任务 8 以真实 wg 验证 key 和配置兼容性。
+- [x] **提交：** `feat: manage WireGuard keys peers and profiles`。
 
 ### Task 4：统一发布、失败隔离与启动恢复
 
