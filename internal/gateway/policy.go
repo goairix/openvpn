@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -141,4 +142,52 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 	}
 	digest := sha256.Sum256(data)
 	return snapshot, hex.EncodeToString(digest[:]), nil
+}
+
+// Isolate temporarily denies both directions for affected devices on the observed version.
+func (f *Firewall) Isolate(ctx context.Context, version uint64, ips []netip.Addr) (PolicyStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	current, exists, err := readPolicy(ctx)
+	if err != nil {
+		return current, err
+	}
+	if !exists || current.Version != version {
+		return current, fmt.Errorf("cannot isolate against inactive policy version %d", version)
+	}
+	addresses := make(map[netip.Addr]bool)
+	for _, ip := range append(slices.Clone(current.Isolated), ips...) {
+		if !ip.Is4() {
+			return current, fmt.Errorf("invalid isolation address %s", ip)
+		}
+		addresses[ip] = true
+	}
+	var elements []string
+	for ip := range addresses {
+		elements = append(elements, ip.String())
+	}
+	slices.Sort(elements)
+	if len(elements) > 0 {
+		batch := fmt.Sprintf("flush set inet %s isolated\nadd element inet %s isolated { %s }\n",
+			managedTable, managedTable, strings.Join(elements, ", "))
+		if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
+			return current, err
+		}
+	}
+	actual, exists, err := readPolicy(ctx)
+	if err == nil && (!exists || actual.Version != version || len(actual.Isolated) != len(addresses)) {
+		err = fmt.Errorf("cannot confirm device isolation")
+	}
+	for _, ip := range actual.Isolated {
+		if !addresses[ip] {
+			err = fmt.Errorf("unexpected isolation address %s", ip)
+		}
+	}
+	return actual, err
+}
+
+// SnapshotDigest identifies the normalized contents of a desired policy.
+func SnapshotDigest(snapshot Snapshot) (string, error) {
+	_, digest, err := canonicalSnapshot(snapshot)
+	return digest, err
 }

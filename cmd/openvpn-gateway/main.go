@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"openvpn-management/internal/gateway"
@@ -33,5 +35,19 @@ func run(args []string) error {
 		}
 		return firewall.Bootstrap(ctx)
 	}
-	return fmt.Errorf("usage: openvpn-gateway bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]")
+	if len(args) == 3 && args[0] == "serve" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		firewall, err := gateway.NewFirewall(args[1])
+		if err != nil {
+			return err
+		}
+		bootCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := firewall.Bootstrap(bootCtx); err != nil {
+			return err
+		}
+		return firewall.Serve(ctx, args[2])
+	}
+	return fmt.Errorf("usage: openvpn-gateway serve IFACE SOCKET | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]")
 }

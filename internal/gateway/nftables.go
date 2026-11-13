@@ -31,6 +31,7 @@ func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyS
 		fmt.Fprintf(&rules, "delete table inet %s\n", managedTable)
 	}
 	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n", managedTable, snapshot.Version, digest)
+	rules.WriteString(" set isolated { type ipv4_addr; }\n")
 	for i, device := range snapshot.Devices {
 		if len(device.Destinations) == 0 {
 			continue
@@ -48,6 +49,7 @@ func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyS
 	fmt.Fprintf(&rules, " chain vpn_output { type filter hook output priority -5; policy accept; oifname %q drop; }\n", iface)
 	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
 	fmt.Fprintf(&rules, "  iifname %q oifname %q drop\n", iface, iface)
+	fmt.Fprintf(&rules, "  iifname %q ip saddr @isolated drop\n  oifname %q ip daddr @isolated drop\n", iface, iface)
 	for i, device := range snapshot.Devices {
 		if len(device.Destinations) == 0 {
 			continue
@@ -74,6 +76,10 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 		Objects []struct {
 			Table struct{ Family, Name string }
 			Chain struct{ Family, Table, Name string }
+			Set   struct {
+				Name string
+				Elem json.RawMessage
+			}
 		} `json:"nftables"`
 	}
 	data, err := runNFT(ctx, "", "-j", "list", "tables")
@@ -101,12 +107,26 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 	if err := json.Unmarshal(data, &listing); err != nil {
 		return PolicyStatus{}, true, fmt.Errorf("decode managed nftables table: %w", err)
 	}
+	var status PolicyStatus
 	for _, object := range listing.Objects {
+		if object.Set.Name == "isolated" {
+			if len(object.Set.Elem) > 0 {
+				if err := json.Unmarshal(object.Set.Elem, &status.Isolated); err != nil {
+					return status, true, fmt.Errorf("decode isolation addresses: %w", err)
+				}
+			}
+		}
 		match := versionMarker.FindStringSubmatch(object.Chain.Name)
 		if match != nil && object.Chain.Family == "inet" && object.Chain.Table == managedTable {
 			version, err := strconv.ParseUint(match[1], 10, 64)
-			return PolicyStatus{Version: version, Digest: match[2]}, true, err
+			if err != nil {
+				return PolicyStatus{}, true, err
+			}
+			status.Version, status.Digest = version, match[2]
 		}
 	}
-	return PolicyStatus{}, true, fmt.Errorf("managed firewall table has no version marker")
+	if status.Digest == "" {
+		return PolicyStatus{}, true, fmt.Errorf("managed firewall table has no version marker")
+	}
+	return status, true, nil
 }

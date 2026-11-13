@@ -26,18 +26,27 @@ func TestApplyPolicyLinux(t *testing.T) {
 	first := Snapshot{Version: 1, Devices: []DevicePolicy{
 		{TunnelIP: netip.MustParseAddr("10.8.0.2"), Destinations: []netip.Prefix{netip.MustParsePrefix("10.30.0.0/24")}},
 	}}
-	for _, snapshot := range []Snapshot{{}, first, first, {Version: 2}} {
+	for _, snapshot := range []Snapshot{{}, first, first} {
 		status, err := firewall.ApplyPolicy(ctx, snapshot)
 		if err != nil || status.Version != snapshot.Version {
 			t.Fatalf("apply version %d: status=%+v error=%v", snapshot.Version, status, err)
 		}
+	}
+	ip := first.Devices[0].TunnelIP
+	isolated, err := firewall.Isolate(ctx, 1, []netip.Addr{ip})
+	if err != nil || len(isolated.Isolated) != 1 || isolated.Isolated[0] != ip {
+		t.Fatalf("isolate: %+v, %v", isolated, err)
+	}
+	status, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 2})
+	if err != nil || status.Version != 2 || len(status.Isolated) != 0 {
+		t.Fatalf("apply replacement: %+v, %v", status, err)
 	}
 	for _, snapshot := range []Snapshot{first, {Version: 2, Devices: first.Devices}} {
 		if _, err := firewall.ApplyPolicy(ctx, snapshot); err == nil {
 			t.Fatalf("accepted stale or conflicting version %d", snapshot.Version)
 		}
 	}
-	status, err := firewall.ReadPolicy(ctx)
+	status, err = firewall.ReadPolicy(ctx)
 	if err != nil || status.Version != 2 {
 		t.Fatalf("active status=%+v error=%v", status, err)
 	}
