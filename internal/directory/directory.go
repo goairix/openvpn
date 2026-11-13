@@ -129,7 +129,7 @@ func Sync(ctx context.Context, db ManagementStore, source Source, actor string) 
 			user.Username, user.DisplayName, user.NeedsReview = entry.Username, entry.DisplayName, false
 			user.SourceDisabled = entry.Disabled
 			if entry.Disabled {
-				user.Enabled, user.Eligible = false, false
+				user.Enabled = false
 				for i := range state.Devices {
 					if state.Devices[i].UserID == id {
 						state.Devices[i].Enabled, state.Devices[i].Pending = false, false

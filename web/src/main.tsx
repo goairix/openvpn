@@ -3,19 +3,18 @@ import { createRoot } from 'react-dom/client'
 import './style.css'
 import { LDAPSettings } from './ldap'
 
-type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; Enabled: boolean; Eligible: boolean; NeedsReview: boolean }
-type Device = { ID: string; Name: string; UserID: string; TunnelIP: string; Enabled: boolean; Revoked: boolean; Pending: boolean; DeliveryUntil: string }
+type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; Enabled: boolean; NeedsReview: boolean }
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type Config = { ListenIP: string; Port: number; TunnelNetwork: string; Routes: string[]; DNS: string[] }
 type State = {
-  Data: { Users: User[] | null; Devices: Device[] | null; Resources: Record<string, string> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
+  Data: { Users: User[] | null; Resources: Record<string, string> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
   Audit: { At: string; Actor: string; Action: string }[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
   DirectoryConfigured: boolean
 }
 
-const pages = ['我的 VPN', '账号', '资源与授权', '设备凭证', 'OpenVPN 配置', '身份源', '审计'] as const
-type MyVPN = { User: User; Devices: Device[]; Destinations: string[] | null; VPNConfigured: boolean }
+const pages = ['我的 VPN', '账号', '资源与授权', 'OpenVPN 配置', '身份源', '审计'] as const
+type MyVPN = { User: User; Destinations: string[] | null; VPNConfigured: boolean }
 const policyLabels: Record<string, string> = { pending: '发布中', applied: '已生效', isolated: '已隔离', 'revocation-failed': '撤权未生效', failed: '发布失败', unavailable: '网关不可用' }
 const subjectLabels = { user: '用户', department: '部门', group: '目录组' }
 
@@ -119,7 +118,6 @@ function App() {
   </Panel></main>
 
   const users = data?.Data.Users || []
-  const devices = data?.Data.Devices || []
   const resources = Object.entries(data?.Data.Resources || {})
   const names = data?.Data.ResourceNames || {}
   const subjects: Record<Grant['Kind'], [string, string][]> = {
@@ -143,24 +141,14 @@ function App() {
       {!me && <p>正在读取账号状态…</p>}
       {page === '我的 VPN' && me && <>
         <Panel title={me.User.DisplayName}>
-          <p>{me.User.Admin ? '管理员' : '普通用户'} · {me.User.Source || '本地账号'} · {me.User.Eligible ? '已获得领证资格' : '待管理员授予领证资格'}</p>
+          <p>{me.User.Admin ? '管理员' : '普通用户'} · {me.User.Source || '本地账号'}</p>
+          <button disabled={busy || !me.VPNConfigured || !me.Destinations?.length}
+            onClick={() => void act(() => mutate('me/profile', 'POST'))}>下载 .ovpn</button>
           {!me.VPNConfigured && <p className="empty">OpenVPN 实例尚未配置</p>}
+          {!me.Destinations?.length && <p className="empty">尚未获得资源授权</p>}
         </Panel>
         <Panel title="可访问的资源">
           <Table headings={['IPv4 地址或网段']} rows={(me.Destinations || []).map(value => [value])} />
-        </Panel>
-        <Panel title="我的设备凭证">
-          <form onSubmit={event => submit(event, form => mutate('me/devices', 'POST', { Name: form.get('name') }))}>
-            <Field name="name" label="设备名称" />
-            <button disabled={busy || !me.User.Eligible || !me.VPNConfigured}>签发并下载 .ovpn</button>
-          </form>
-          <Table headings={['设备', '隧道地址', '状态', '操作']} rows={me.Devices.map(device => [
-            device.Name, device.TunnelIP, device.Revoked ? '已吊销' : device.Enabled ? '已启用' : device.Pending ? '待签发' : '待吊销',
-            <div className="actions">
-              <button disabled={busy || !me.User.Eligible || (!device.Enabled && !device.Pending) || Date.parse(device.DeliveryUntil) <= Date.now()} onClick={() => void act(() => mutate('me/devices/' + device.ID + '/download', 'POST'))}>下载</button>
-              <button disabled={busy || device.Revoked} onClick={() => { if (confirm('吊销此设备凭证？')) void act(() => mutate('me/devices/' + device.ID, 'DELETE')) }}>吊销</button>
-            </div>,
-          ])} />
         </Panel>
       </>}
       {page === '身份源' && me?.User.Admin && <LDAPSettings csrf={csrf} request={request} onSync={() => mutate('directory/sync', 'POST')} />}
@@ -168,15 +156,14 @@ function App() {
         <Field name="username" label="账号名" /><Field name="name" label="显示名" /><Field name="password" label="初始密码（至少 12 字节）" type="password" /><button disabled={busy}>创建账号</button>
       </form></Panel><Panel title="VPN 用户">
         {data?.DirectoryConfigured && <button className="quiet" disabled={busy} onClick={() => void act(() => mutate('directory/sync', 'POST'), '同步完成')}>同步企业目录</button>}
-        <Table headings={['用户', '来源', '角色', '状态', '领证资格', '操作']} rows={users.map(user => [
-          user.DisplayName || user.Username, user.Source || '本地', user.Admin ? '管理员' : '普通用户', user.NeedsReview ? '待核查' : user.Enabled ? '已启用' : '已停用', user.Eligible ? '已授权' : '未授权',
+        <Table headings={['用户', '来源', '角色', '状态', '操作']} rows={users.map(user => [
+          user.DisplayName || user.Username, user.Source || '本地', user.Admin ? '管理员' : '普通用户', user.NeedsReview ? '待核查' : user.Enabled ? '已启用' : '已停用',
           <div className="actions">
             <button disabled={busy || !user.Enabled} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Admin: !user.Admin }))}>{user.Admin ? '设为普通用户' : '提升为管理员'}</button>
             {!user.Source && <details><summary>重置密码</summary><form onSubmit={event => submit(event, form => mutate('users/' + encodeURIComponent(user.ID) + '/password', 'PUT', { Password: form.get('password') }))}>
               <Field name="password" label="新密码" type="password" /><button disabled={busy}>保存密码</button>
             </form></details>}
-            <button disabled={busy || !user.Enabled} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Enabled: true, Eligible: !user.Eligible }))}>{user.Eligible ? '取消领证资格' : '授予领证资格'}</button>
-            <button disabled={busy} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Enabled: !user.Enabled, Eligible: false }))}>{user.Enabled ? '停用' : '启用'}</button></div>,
+            <button disabled={busy} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Enabled: !user.Enabled }))}>{user.Enabled ? '停用' : '启用'}</button></div>,
         ])} /></Panel></>}
       {page === '资源与授权' && <><Panel title="IPv4 资源"><form onSubmit={event => submit(event, form => mutate('resources', 'POST', { Name: form.get('name'), Address: form.get('address') }))}>
         <Field name="name" label="资源名称" /><Field name="address" label="IPv4 地址或 CIDR" /><button disabled={busy}>添加资源</button></form>
@@ -190,15 +177,6 @@ function App() {
         subjectLabels[grant.Kind], subjects[grant.Kind].find(([id]) => id === grant.SubjectID)?.[1] || grant.SubjectID, names[grant.ResourceID] || grant.ResourceID,
         <button disabled={busy} onClick={() => void act(() => mutate('grants', 'DELETE', grant))}>撤销访问</button>,
       ])} /></Panel></>}
-      {page === '设备凭证' && <Panel title="签发设备凭证"><form onSubmit={event => submit(event, form => mutate('devices', 'POST', { UserID: form.get('user'), Name: form.get('name') }))}>
-        <label>用户<select name="user" required>{users.filter(user => user.Enabled && user.Eligible).map(user => <option key={user.ID} value={user.ID}>{user.DisplayName}</option>)}</select></label>
-        <Field name="name" label="设备名称" /><button disabled={busy || !users.some(user => user.Enabled && user.Eligible)}>签发并下载</button>
-      </form><Table headings={['设备', '用户', '隧道地址', '状态', '操作']} rows={devices.map(device => [
-        device.Name, users.find(user => user.ID === device.UserID)?.DisplayName || device.UserID, device.TunnelIP,
-        device.Revoked ? '已吊销' : device.Enabled ? '已启用' : device.Pending ? '待签发' : '待吊销',
-        <div className="actions"><button disabled={busy || (!device.Enabled && !device.Pending) || Date.parse(device.DeliveryUntil) <= Date.now() || !users.find(user => user.ID === device.UserID)?.Eligible} onClick={() => void act(() => mutate('devices/' + device.ID + '/download', 'POST'))}>下载</button>
-          <button disabled={busy || device.Revoked} onClick={() => { if (confirm('吊销此设备凭证并断开 VPN 会话？')) void act(() => mutate('devices/' + device.ID, 'DELETE')) }}>吊销</button></div>,
-      ])} /></Panel>}
       {page === 'OpenVPN 配置' && <Panel title="实例配置"><form key={JSON.stringify(config)} onSubmit={event => submit(event, form => {
         const list = (name: string) => String(form.get(name) || '').split(/[\s,]+/).filter(Boolean)
         return mutate('config', 'PUT', { ListenIP: form.get('ip'), Port: Number(form.get('port')), TunnelNetwork: form.get('network'), Routes: list('routes'), DNS: list('dns') })

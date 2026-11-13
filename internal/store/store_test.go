@@ -18,7 +18,7 @@ func TestCreateLocalUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	user, err := application.New(db).CreateLocalUser(ctx, "alice", "Alice")
-	if err != nil || user.ID == "" || !user.Enabled || user.Eligible {
+	if err != nil || user.ID == "" || !user.Enabled {
 		t.Fatalf("create returned %+v, %v", user, err)
 	}
 	for _, username := range []string{"", " alice ", "ALICE"} {

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"openvpn-management/internal/directory"
@@ -28,41 +26,12 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := principal(r)
-	devices := make([]domain.Device, 0)
-	for _, device := range state.Devices {
-		if device.UserID == user.ID {
-			devices = append(devices, device)
-		}
-	}
-	membership := state.Memberships[user.ID]
-	snapshot, err := policy.BuildSnapshot(1, policy.State{
-		Users:             []policy.User{{ID: user.ID, Enabled: true, Departments: membership.Departments, Groups: membership.Groups}},
-		Devices:           []domain.Device{{UserID: user.ID, Enabled: true}},
-		DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants,
-	})
+	destinations, err := policy.UserDestinations(state, user)
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
-	write(w, 200, map[string]any{"User": user, "Devices": devices, "Destinations": snapshot.Devices[0].Destinations, "VPNConfigured": state.Instance != nil})
-}
-
-func (a *app) ownsDevice(w http.ResponseWriter, r *http.Request) bool {
-	user := principal(r)
-	if user.Admin && !strings.HasPrefix(r.URL.Path, "/api/me/") {
-		return true
-	}
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return false
-	}
-	id := r.PathValue("id")
-	if !slices.ContainsFunc(state.Devices, func(device domain.Device) bool { return device.ID == id && device.UserID == user.ID }) {
-		fail(w, 404, errors.New("设备不存在"))
-		return false
-	}
-	return true
+	write(w, 200, map[string]any{"User": user, "Destinations": destinations, "VPNConfigured": state.Instance != nil})
 }
 
 func (a *app) ldapSettings(ctx context.Context) (directory.LDAP, error) {

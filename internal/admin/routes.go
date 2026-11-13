@@ -89,9 +89,7 @@ func New(options Options) *app {
 		write(w, 200, struct{}{})
 	})
 	a.route("GET /api/me", a.myVPN)
-	a.route("POST /api/me/devices", a.issue)
-	a.route("POST /api/me/devices/{id}/download", a.download)
-	a.route("DELETE /api/me/devices/{id}", a.revokeDevice)
+	a.route("POST /api/me/profile", a.downloadProfile)
 	a.route("GET /api/directory", a.readLDAP)
 	a.route("PUT /api/directory", a.saveLDAP)
 	a.route("POST /api/directory/test", a.testLDAP)
@@ -103,9 +101,6 @@ func New(options Options) *app {
 	a.route("DELETE /api/resources/{id}", a.removeResource)
 	a.route("POST /api/grants", a.grant)
 	a.route("DELETE /api/grants", a.revokeGrant)
-	a.route("POST /api/devices", a.issue)
-	a.route("POST /api/devices/{id}/download", a.download)
-	a.route("DELETE /api/devices/{id}", a.revokeDevice)
 	a.route("POST /api/directory/sync", a.sync)
 	a.route("PUT /api/config", a.config)
 	a.route("POST /api/publish", func(w http.ResponseWriter, r *http.Request) { a.publish(w, r) })
@@ -333,8 +328,8 @@ func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Enabled, Eligible *bool
-		Admin             *bool
+		Enabled *bool
+		Admin   *bool
 	}
 	if !decode(w, r, &input) {
 		return
@@ -347,12 +342,9 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 			if user.ID != id {
 				continue
 			}
-			enabled, eligible, admin := user.Enabled, user.Eligible, user.Admin
+			enabled, admin := user.Enabled, user.Admin
 			if input.Enabled != nil {
 				enabled = *input.Enabled
-			}
-			if input.Eligible != nil {
-				eligible = *input.Eligible
 			}
 			if input.Admin != nil {
 				admin = *input.Admin
@@ -366,7 +358,7 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 				}) {
 				return errors.New("至少保留一个已启用的本地管理员")
 			}
-			user.Admin, user.Enabled, user.Eligible = admin, enabled, enabled && eligible
+			user.Admin, user.Enabled = admin, enabled
 			if !user.Enabled {
 				for j := range state.Devices {
 					device := &state.Devices[j]
@@ -473,51 +465,20 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *app) issue(w http.ResponseWriter, r *http.Request) {
-	var input struct{ UserID, Name string }
-	if !decode(w, r, &input) {
-		return
-	}
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	if state.Instance == nil {
-		fail(w, 409, errors.New("请先发布 OpenVPN 配置"))
-		return
-	}
-	a.options.Devices.Network = state.Instance.TunnelNetwork
-	if strings.HasPrefix(r.URL.Path, "/api/me/") {
-		input.UserID = principal(r).ID
-	}
-	delivery, err := a.options.Devices.Issue(r.Context(), input.UserID, input.Name, principal(r).ID)
+func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
+	user := principal(r)
+	delivery, err := a.options.Devices.DownloadForUser(r.Context(), user.ID)
 	if err != nil {
 		fail(w, 409, err)
 		return
 	}
-	a.sendProfile(w, r, delivery)
-}
-
-func (a *app) sendProfile(w http.ResponseWriter, r *http.Request, delivery credential.Delivery) {
-	if err := a.options.DB.Record(r.Context(), principal(r).ID, "device.download "+delivery.DeviceID); err != nil {
+	if err := a.options.DB.Record(r.Context(), user.ID, "profile.download "+delivery.DeviceID); err != nil {
 		fail(w, 500, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-openvpn-profile")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", delivery.DeviceID+".ovpn"))
+	w.Header().Set("Content-Disposition", `attachment; filename="client.ovpn"`)
 	_, _ = io.WriteString(w, delivery.Profile)
-}
-
-func (a *app) revokeDevice(w http.ResponseWriter, r *http.Request) {
-	if !a.ownsDevice(w, r) {
-		return
-	}
-	if err := a.options.Devices.Revoke(r.Context(), r.PathValue("id"), principal(r).ID); err != nil {
-		fail(w, 502, err)
-		return
-	}
-	write(w, 200, struct{}{})
 }
 
 func (a *app) sync(w http.ResponseWriter, r *http.Request) {
@@ -681,25 +642,13 @@ func (a *app) Reconcile(ctx context.Context) error {
 		}
 	}
 	for _, device := range state.Devices {
-		if !device.Enabled && !device.Revoked && (!device.Pending || !time.Now().Before(device.DeliveryUntil)) {
+		if !device.Enabled && !device.Revoked && (!device.Pending || (!device.AccountProfile && !time.Now().Before(device.DeliveryUntil))) {
 			if err := a.options.Devices.Revoke(ctx, device.ID, "system"); err != nil {
 				failures = append(failures, fmt.Errorf("revoke %s: %w", device.ID, err))
 			}
 		}
 	}
 	return errors.Join(failures...)
-}
-
-func (a *app) download(w http.ResponseWriter, r *http.Request) {
-	if !a.ownsDevice(w, r) {
-		return
-	}
-	delivery, err := a.options.Devices.Download(r.Context(), r.PathValue("id"))
-	if err != nil {
-		fail(w, http.StatusConflict, err)
-		return
-	}
-	a.sendProfile(w, r, delivery)
 }
 
 func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) {

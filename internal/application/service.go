@@ -48,7 +48,7 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 	})
 }
 
-// CreateLocalUser saves an enabled local account with no initial eligibility.
+// CreateLocalUser saves an enabled local identity.
 func (s *Service) CreateLocalUser(ctx context.Context, username, displayName string) (domain.User, error) {
 	username, displayName = strings.TrimSpace(username), strings.TrimSpace(displayName)
 	if !usernamePattern.MatchString(username) || displayName == "" || len(displayName) > 256 {

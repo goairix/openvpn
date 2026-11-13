@@ -181,7 +181,11 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			if err := validateBinding(filepath.Join(r.dir, "ccd"), device); err != nil {
 				return response{}, err
 			}
-			profile, err := r.pki.Issue(device.ID, r.host, config.Port)
+			issue := r.pki.Issue
+			if device.AccountProfile {
+				issue = r.pki.IssueAccount
+			}
+			profile, err := issue(device.ID, r.host, config.Port)
 			if err != nil {
 				return response{}, err
 			}

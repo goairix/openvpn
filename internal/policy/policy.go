@@ -136,3 +136,20 @@ func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {
 	}
 	return compacted
 }
+
+// UserDestinations returns the effective IPv4 grants for an enabled VPN account.
+func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
+	if !user.Enabled || user.SourceDisabled {
+		return nil, nil
+	}
+	membership := state.Memberships[user.ID]
+	snapshot, err := BuildSnapshot(1, State{
+		Users:             []User{{ID: user.ID, Enabled: true, Departments: membership.Departments, Groups: membership.Groups}},
+		Devices:           []Device{{UserID: user.ID, Enabled: true}},
+		DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return snapshot.Devices[0].Destinations, nil
+}

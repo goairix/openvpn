@@ -63,3 +63,32 @@ func TestIssue(t *testing.T) {
 		t.Fatal("reissued revoked identity")
 	}
 }
+
+func TestAccountProfileRemainsDownloadable(t *testing.T) {
+	dir := t.TempDir()
+	pki, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pki.IssueAccount("dev-account", "vpn.example.test", 1194)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.PurgeExpiredDelivery(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := reopened.IssueAccount("dev-account", "vpn.example.test", 1194)
+	if err != nil || first != next {
+		t.Fatalf("account profile did not persist: %v", err)
+	}
+	if err := reopened.Revoke("dev-account"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.IssueAccount("dev-account", "vpn.example.test", 1194); err == nil {
+		t.Fatal("revoked account profile downloaded")
+	}
+}

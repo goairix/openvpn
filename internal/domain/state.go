@@ -17,7 +17,6 @@ type User struct {
 	Source     string
 	ExternalID string
 	Enabled    bool
-	Eligible   bool
 	// SourceDisabled holds the last explicit upstream account lock.
 	SourceDisabled bool
 	NeedsReview    bool
@@ -89,6 +88,8 @@ type Device struct {
 	Enabled  bool
 	ID       string
 	Name     string
+	// AccountProfile identifies the reusable credential issued directly to a user.
+	AccountProfile bool
 	// Pending marks reserved addresses whose credential binding has not completed.
 	Pending bool
 	// DeliveryUntil bounds the time an administrator can retrieve a newly issued profile.

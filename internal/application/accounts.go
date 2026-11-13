@@ -51,7 +51,7 @@ func (s *Service) BootstrapAdmin(ctx context.Context, username, password string)
 	if err != nil {
 		return err
 	}
-	user.Admin, user.Eligible = true, true
+	user.Admin = true
 	return s.Update(ctx, "system", "local-user.bootstrap "+user.ID, func(state *domain.State) error {
 		if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.Admin }) {
 			return nil
@@ -63,7 +63,6 @@ func (s *Service) BootstrapAdmin(ctx context.Context, username, password string)
 			}
 			state.Users[index].Admin = true
 			state.Users[index].Enabled = true
-			state.Users[index].Eligible = true
 		} else {
 			state.Users = append(state.Users, user)
 		}

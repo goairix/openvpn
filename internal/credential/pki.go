@@ -32,6 +32,8 @@ type material struct {
 	Key  []byte
 	// DeliverUntil limits retention of a device key used to assemble its profile.
 	DeliverUntil time.Time
+	// AccountProfile marks material retained for authenticated account downloads.
+	AccountProfile bool
 }
 
 type records struct {
@@ -151,6 +153,15 @@ func generate(name string, issuer material, ca bool, validity time.Duration, usa
 
 // Issue returns the same device identity on retries and refuses revoked identities.
 func (p *PKI) Issue(name, host string, port uint16) (string, error) {
+	return p.issue(name, host, port, false)
+}
+
+// IssueAccount issues a reusable credential for the account's stable VPN identity.
+func (p *PKI) IssueAccount(name, host string, port uint16) (string, error) {
+	return p.issue(name, host, port, true)
+}
+
+func (p *PKI) issue(name, host string, port uint16, account bool) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !deviceName.MatchString(name) || name == "DEFAULT" || !remoteHost.MatchString(host) || port == 0 {
@@ -164,7 +175,17 @@ func (p *PKI) Issue(name, host string, port uint16) (string, error) {
 		return "", fmt.Errorf("device is revoked")
 	}
 	device, exists := state.Devices[name]
-	if exists && (len(device.Key) == 0 || !time.Now().Before(device.DeliverUntil)) {
+	if exists && device.AccountProfile != account {
+		return "", fmt.Errorf("VPN credential type conflicts with existing record")
+	}
+	if exists && account {
+		cert, err := x509.ParseCertificate(device.Cert)
+		if err != nil {
+			return "", err
+		}
+		exists = time.Now().Before(cert.NotAfter)
+	}
+	if exists && (len(device.Key) == 0 || (!account && !time.Now().Before(device.DeliverUntil))) {
 		return "", fmt.Errorf("device profile delivery has expired")
 	}
 	if !exists {
@@ -172,7 +193,10 @@ func (p *PKI) Issue(name, host string, port uint16) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		device.DeliverUntil = time.Now().UTC().Add(15 * time.Minute)
+		device.AccountProfile = account
+		if !account {
+			device.DeliverUntil = time.Now().UTC().Add(15 * time.Minute)
+		}
 		state.Devices[name] = device
 		if err := p.save(state); err != nil {
 			return "", err
@@ -258,7 +282,7 @@ func (p *PKI) PurgeExpiredDelivery() error {
 	now := time.Now()
 	changed := false
 	for name, device := range state.Devices {
-		if len(device.Key) != 0 && !now.Before(device.DeliverUntil) {
+		if !device.AccountProfile && len(device.Key) != 0 && !now.Before(device.DeliverUntil) {
 			device.Key = nil
 			state.Devices[name] = device
 			changed = true

@@ -75,7 +75,7 @@ func TestAdminAccess(t *testing.T) {
 	}{
 		{"POST", "/api/users", "{}", adminCookie, "", 403},
 		{"GET", "/api/directory", "", aliceCookie, "", 403},
-		{"POST", "/api/me/devices/admin-device/download", "", aliceCookie, aliceCSRF, 404},
+		{"POST", "/api/devices/admin-device/download", "", aliceCookie, aliceCSRF, 405},
 		{"GET", "/api/me", "", aliceCookie, "", 200},
 		{"PATCH", "/api/users/local:admin", `{"Admin":false}`, adminCookie, adminCSRF, 400},
 	} {

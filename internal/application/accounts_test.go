@@ -20,7 +20,7 @@ func TestLocalLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin, err := app.AuthenticateLocal(ctx, "ADMIN", "demo-admin-password")
-	if err != nil || !admin.Admin || !admin.Eligible {
+	if err != nil || !admin.Admin {
 		t.Fatalf("%+v %v", admin, err)
 	}
 	user, err := app.CreateAccount(ctx, admin.ID, "alice", "Alice", "demo-alice-password")

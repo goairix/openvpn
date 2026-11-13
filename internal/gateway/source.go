@@ -7,6 +7,8 @@ type DeviceConfig struct {
 	ID         string
 	CommonName string
 	TunnelIP   netip.Addr
+	// AccountProfile permits the account owner to download the same profile again.
+	AccountProfile bool
 }
 
 // AllowsSource checks the certificate identity and learned address against the device binding.
