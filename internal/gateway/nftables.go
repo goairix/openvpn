@@ -1,0 +1,112 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+const managedTable = "openvpn_management"
+
+var (
+	interfaceName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,15}$`)
+	versionMarker = regexp.MustCompile(`^version_([0-9]+)_([a-f0-9]{64})$`)
+)
+
+// PolicyBatch renders a single transaction that replaces only the managed table.
+func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyStatus, error) {
+	if !interfaceName.MatchString(iface) {
+		return "", PolicyStatus{}, fmt.Errorf("invalid tunnel interface %q", iface)
+	}
+	snapshot, digest, err := canonicalSnapshot(snapshot)
+	if err != nil {
+		return "", PolicyStatus{}, err
+	}
+	var rules strings.Builder
+	if replace {
+		fmt.Fprintf(&rules, "delete table inet %s\n", managedTable)
+	}
+	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n", managedTable, snapshot.Version, digest)
+	for i, device := range snapshot.Devices {
+		if len(device.Destinations) == 0 {
+			continue
+		}
+		fmt.Fprintf(&rules, " set device_%d { type ipv4_addr; flags interval; auto-merge; elements = { ", i)
+		for j, destination := range device.Destinations {
+			if j > 0 {
+				rules.WriteString(", ")
+			}
+			rules.WriteString(destination.String())
+		}
+		rules.WriteString(" }; }\n")
+	}
+	fmt.Fprintf(&rules, " chain vpn_input { type filter hook input priority -5; policy accept; iifname %q drop; }\n", iface)
+	fmt.Fprintf(&rules, " chain vpn_output { type filter hook output priority -5; policy accept; oifname %q drop; }\n", iface)
+	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
+	fmt.Fprintf(&rules, "  iifname %q oifname %q drop\n", iface, iface)
+	for i, device := range snapshot.Devices {
+		if len(device.Destinations) == 0 {
+			continue
+		}
+		fmt.Fprintf(&rules, "  iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, device.TunnelIP, i)
+		fmt.Fprintf(&rules, "  oifname %q ct state established ip daddr %s ip saddr @device_%d accept\n", iface, device.TunnelIP, i)
+	}
+	fmt.Fprintf(&rules, "  iifname %q drop\n  oifname %q drop\n }\n}\n", iface, iface)
+	return rules.String(), PolicyStatus{Version: snapshot.Version, Digest: digest}, nil
+}
+
+func runNFT(ctx context.Context, input string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "nft", args...)
+	cmd.Stdin = strings.NewReader(input)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("nft %v: %w: %s", args, err, strings.TrimSpace(string(output)))
+	}
+	return output, nil
+}
+
+func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
+	var listing struct {
+		Objects []struct {
+			Table struct{ Family, Name string }
+			Chain struct{ Family, Table, Name string }
+		} `json:"nftables"`
+	}
+	data, err := runNFT(ctx, "", "-j", "list", "tables")
+	if err != nil {
+		return PolicyStatus{}, false, err
+	}
+	if err := json.Unmarshal(data, &listing); err != nil {
+		return PolicyStatus{}, false, fmt.Errorf("decode nftables table listing: %w", err)
+	}
+	exists := false
+	for _, object := range listing.Objects {
+		if object.Table.Family == "inet" && object.Table.Name == managedTable {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		return PolicyStatus{}, false, nil
+	}
+	data, err = runNFT(ctx, "", "-j", "list", "table", "inet", managedTable)
+	if err != nil {
+		return PolicyStatus{}, true, err
+	}
+	listing.Objects = nil
+	if err := json.Unmarshal(data, &listing); err != nil {
+		return PolicyStatus{}, true, fmt.Errorf("decode managed nftables table: %w", err)
+	}
+	for _, object := range listing.Objects {
+		match := versionMarker.FindStringSubmatch(object.Chain.Name)
+		if match != nil && object.Chain.Family == "inet" && object.Chain.Table == managedTable {
+			version, err := strconv.ParseUint(match[1], 10, 64)
+			return PolicyStatus{Version: version, Digest: match[2]}, true, err
+		}
+	}
+	return PolicyStatus{}, true, fmt.Errorf("managed firewall table has no version marker")
+}
