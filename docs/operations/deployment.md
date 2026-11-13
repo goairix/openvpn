@@ -6,6 +6,8 @@
 
 WireGuard 家庭接入、Windows 服务、VyOS 回程和双 VPN 共存步骤见 [WireGuard 部署补充](wireguard.md)。两协议共用账号、资源授权和发布屏障。
 
+已有专属域名和正式 SSL/TLS 证书时，参阅[正式域名与 HTTPS 配置](domain-tls.md)：包含 DNS、完整证书链与私钥核验、8443/443 配置、个人与管理入口、VPN 域名及证书续期步骤。
+
 ## 1. 部署结构与前置规划
 
 ```text
@@ -87,7 +89,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_D
 CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-gateway" ./cmd/openvpn-gateway
 cp -R web/dist/. "$RELEASE_DIR/web/"
 cp deploy/linux/*.service "$RELEASE_DIR/systemd/"
-cp docs/operations/deployment.md "$RELEASE_DIR/docs/"
+cp docs/operations/*.md "$RELEASE_DIR/docs/"
 git rev-parse HEAD > "$RELEASE_DIR/REVISION"
 (cd "$RELEASE_DIR" && shasum -a 256 bin/* web/index.html > SHA256SUMS)
 tar -C release -czf "${RELEASE_DIR}.tar.gz" "$(basename "$RELEASE_DIR")"
@@ -151,6 +153,8 @@ install -m 0644 "$RELEASE_PATH/systemd/"*.service /etc/systemd/system/
 保留发布目录和完整压缩包，以便追溯版本及回滚。首次部署时执行上述安装；已有实例升级请使用第 10 节，先备份、停服务再覆盖文件。
 
 ### 3.3 管理端 HTTPS 与初始密码
+
+已有正式证书时，先按[域名与证书核验](domain-tls.md#2-准备与核验正式证书)确认域名、证书链和私钥匹配。默认 HTTPS 端口为 8443；需要不带端口的域名访问，按[标准 443 配置](domain-tls.md#4-可选改为标准-https-443)设置普通账号的监听权限，并将本文后续 HTTPS 地址中的 8443 替换为 443。
 
 将签发好的 HTTPS 证书链和私钥放到以下路径，证书链文件应包含叶证书及必要中间证书：
 
@@ -354,7 +358,7 @@ df -h /var/lib/openvpn-admin /var/lib/openvpn-management
 journalctl --disk-usage
 ```
 
-网关周期刷新 CRL，但这不等于自动续期 VPN 服务端证书或 CA。不要直接删除 `pki.json` 触发重建，否则现有客户端可能失效。HTTPS 证书更换后重启 `openvpn-admin`，会清空网页登录会话，但通常不需要重启 VPN。
+网关周期刷新 CRL，但这不等于自动续期 VPN 服务端证书或 CA。不要直接删除 `pki.json` 触发重建，否则现有客户端可能失效。HTTPS 证书更换后重启 `openvpn-admin`，会清空网页登录会话，不需要为此重启 VPN。完整核验、备份和失败恢复步骤见[HTTPS 证书续期](domain-tls.md#6-证书续期与失败恢复)。
 
 审计与日志不是同一回事：页面审计用于业务操作追溯，journal 用于进程故障排查。当前没有审计自动归档/清理功能，不能自行删除数据库行；应监控容量并在有验证方案后维护。
 

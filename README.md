@@ -4,6 +4,8 @@
 
 正式安装、升级和维护请参阅[部署与运维手册](docs/operations/deployment.md)，涵盖编译打包、systemd、SQLite/PostgreSQL、LDAP、备份恢复、巡检及故障排查。
 
+已有专属域名和正式证书：按[域名与 HTTPS 配置指南](docs/operations/domain-tls.md)安装证书，选择 8443 或标准 443 入口，并配置 VPN 连接域名。
+
 ## 构建与检查
 
 需要 Go 1.26.0 或更新版本；本机默认 Go 1.25 需保留时，可使用独立的 Go 1.26.10，见[多版本工具链用法](docs/operations/deployment.md#21-构建工具)。
