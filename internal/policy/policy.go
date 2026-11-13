@@ -104,6 +104,15 @@ func resourceIDs(granted map[subject][]string, parents map[string]string, user U
 
 // BuildSnapshot evaluates direct and inherited grants for every enabled credential.
 func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
+	activeSites := make(map[string]domain.SitePolicy)
+	for _, d := range state.Devices {
+		if d.SiteID != "" && d.Enabled && !d.Revoked {
+			site := state.Sites[d.SiteID]
+			if site.Enabled && !site.Deleted {
+				activeSites[d.SiteID] = domain.SitePolicy{ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
+			}
+		}
+	}
 	granted, err := indexGrants(state)
 	if err != nil {
 		return gateway.Snapshot{}, err
@@ -121,7 +130,7 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		for _, id := range ids {
 			if owner := state.ResourceSites[id]; owner != "" {
 				site := state.Sites[owner]
-				if !site.Enabled || site.Deleted {
+				if _, ready := activeSites[owner]; !site.Enabled || site.Deleted || !ready {
 					continue
 				}
 			}
@@ -130,6 +139,10 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		userAccess[user.ID] = compactPrefixes(destinations)
 	}
 	snapshot := gateway.Snapshot{Version: version}
+	for _, site := range activeSites {
+		snapshot.Sites = append(snapshot.Sites, site)
+	}
+	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
 	for _, device := range state.Devices {
 		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" && device.Enabled && enabled {
 			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{TunnelIP: device.TunnelIP, Destinations: destinations})

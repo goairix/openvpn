@@ -31,8 +31,11 @@ type PolicyStatus struct {
 
 // Firewall serializes changes to the managed nftables table on one gateway.
 type Firewall struct {
-	mu    sync.Mutex
-	iface string
+	// PrepareSites/CompleteSites coordinate route files while the versioned policy lock is held.
+	PrepareSites  func(context.Context, Snapshot) (bool, error)
+	CompleteSites func(context.Context) error
+	mu            sync.Mutex
+	iface         string
 }
 
 // NewFirewall binds a policy executor to the OpenVPN TUN interface.
@@ -98,6 +101,10 @@ func (f *Firewall) ReadPolicy(ctx context.Context) (PolicyStatus, error) {
 func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicyStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	snapshot, _, err := canonicalSnapshot(snapshot)
+	if err != nil {
+		return PolicyStatus{}, err
+	}
 	current, exists, err := readPolicy(ctx)
 	if err != nil {
 		return PolicyStatus{}, err
@@ -110,7 +117,14 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 		(current.Version == desired.Version && current.Digest != desired.Digest)) {
 		return current, fmt.Errorf("policy version %d conflicts with active version %d", desired.Version, current.Version)
 	}
-	if exists && current.Version == desired.Version && !current.Blocked {
+	prepared := false
+	if f.PrepareSites != nil {
+		prepared, err = f.PrepareSites(ctx, snapshot)
+		if err != nil {
+			return current, err
+		}
+	}
+	if exists && current.Version == desired.Version && !current.Blocked && !prepared {
 		return current, nil
 	}
 	if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
@@ -120,13 +134,19 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	if err == nil && (!exists || actual.Version != desired.Version || actual.Digest != desired.Digest || actual.Blocked) {
 		err = fmt.Errorf("unable to confirm policy version %d", desired.Version)
 	}
+	if err == nil && prepared && f.CompleteSites != nil {
+		err = f.CompleteSites(ctx)
+		if err == nil {
+			actual, _, err = readPolicy(ctx)
+		}
+	}
 	return actual, err
 }
 
 func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 	devices := make([]DevicePolicy, len(snapshot.Devices))
 	seen := make(map[netip.Addr]bool, len(devices))
-	if snapshot.Version == 0 && len(devices) > 0 {
+	if snapshot.Version == 0 && (len(devices) > 0 || len(snapshot.Sites) > 0) {
 		return Snapshot{}, "", fmt.Errorf("bootstrap policy must be empty")
 	}
 	for index, device := range snapshot.Devices {
@@ -156,6 +176,40 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		devices[index] = device
 	}
 	slices.SortFunc(devices, func(a, b DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })
+	snapshot.Sites = slices.Clone(snapshot.Sites)
+	siteIDs := make(map[string]bool)
+	credentialIDs := make(map[string]bool)
+	var owned []netip.Prefix
+	for i, site := range snapshot.Sites {
+		if !certificateName.MatchString(site.ID) || !certificateName.MatchString(site.DeviceID) || siteIDs[site.ID] || credentialIDs[site.DeviceID] || seen[site.TunnelIP] || !site.TunnelIP.Is4() || site.TunnelIP.IsUnspecified() || site.TunnelIP.IsMulticast() || len(site.Prefixes) == 0 {
+			return Snapshot{}, "", fmt.Errorf("invalid site binding")
+		}
+		siteIDs[site.ID] = true
+		credentialIDs[site.DeviceID] = true
+		seen[site.TunnelIP] = true
+		site.Prefixes = slices.Clone(site.Prefixes)
+		for _, p := range site.Prefixes {
+			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() {
+				return Snapshot{}, "", fmt.Errorf("invalid site prefix")
+			}
+			for _, q := range owned {
+				if p.Overlaps(q) {
+					return Snapshot{}, "", fmt.Errorf("overlapping site routes")
+				}
+			}
+			owned = append(owned, p)
+		}
+		slices.SortFunc(site.Prefixes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+		snapshot.Sites[i] = site
+	}
+	for ip := range seen {
+		for _, p := range owned {
+			if p.Contains(ip) {
+				return Snapshot{}, "", fmt.Errorf("site prefix overlaps credential address")
+			}
+		}
+	}
+	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
 	snapshot.Devices = devices
 	data, err := json.Marshal(snapshot)
 	if err != nil {
@@ -211,4 +265,9 @@ func (f *Firewall) Isolate(ctx context.Context, version uint64, ips []netip.Addr
 func SnapshotDigest(snapshot Snapshot) (string, error) {
 	_, digest, err := canonicalSnapshot(snapshot)
 	return digest, err
+}
+
+// ConfigBarrier is for publication callbacks only; ApplyPolicy already holds the firewall lock.
+func (f *Firewall) ConfigBarrier(ctx context.Context, enabled bool) error {
+	return f.configBarrierLocked(ctx, enabled)
 }

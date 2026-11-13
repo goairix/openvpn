@@ -71,7 +71,7 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 		}
 	}
 	result.Active = active
-	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && len(active.Isolated) == 0 {
+	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && (!active.ConfigPaused || applyErr == nil) && len(active.Isolated) == 0 {
 		result.State = "applied"
 		return result
 	}

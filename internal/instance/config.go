@@ -25,7 +25,9 @@ type Config = domain.Config
 type Controller struct {
 	Dir     string
 	Restart func(context.Context) error
-	mu      sync.Mutex
+	// SiteRoutes supplies managed remote routes independently of administrator-editable VPN settings.
+	SiteRoutes func() ([]netip.Prefix, error)
+	mu         sync.Mutex
 }
 
 var hostname = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -200,6 +202,20 @@ func (c *Controller) PublishConfig(ctx context.Context, config Config) error {
 	body, err := Render(c.Dir, config)
 	if err != nil {
 		return err
+	}
+	if c.SiteRoutes != nil {
+		routes, err := c.SiteRoutes()
+		if err != nil {
+			return err
+		}
+		for _, p := range routes {
+			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p.Overlaps(config.TunnelNetwork) {
+				return fmt.Errorf("invalid site route")
+			}
+			body += fmt.Sprintf(`route %s %s
+push "route %s %s"
+`, p.Addr(), mask(p.Bits()), p.Addr(), mask(p.Bits()))
+		}
 	}
 	path := filepath.Join(c.Dir, "server.conf")
 	previous, err := os.ReadFile(path)

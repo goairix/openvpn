@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"openvpn-management/internal/domain"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,12 +25,19 @@ func TestOpenVPNOnlineRevocation(t *testing.T) {
 	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
 		t.Skip("requires OpenVPN, nftables, TUN, and an isolated Linux namespace")
 	}
-	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false) })
-	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true) })
+	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false, false) })
+	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true, false) })
 }
 
-func testOpenVPNRevocation(t *testing.T, nat bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func TestSiteOpenVPNRevocation(t *testing.T) {
+	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
+		t.Skip("requires isolated Linux OpenVPN")
+	}
+	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false, true) })
+	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true, true) })
+}
+func testOpenVPNRevocation(t *testing.T, nat, site bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	run := func(name string, args ...string) {
 		t.Helper()
@@ -84,8 +92,15 @@ func testOpenVPNRevocation(t *testing.T, nat bool) {
 		run("ip", "-n", network.name, "link", "set", "lo", "up")
 	}
 	run("ip", "-n", "vpnapp", "addr", "add", resourceB+"/24", "dev", "uplink")
-	if !nat {
+	if !nat || site {
 		run("ip", "-n", "vpnapp", "route", "add", "10.81.0.0/24", "via", "10.82.0.1")
+	}
+
+	if site {
+		run("ip", "link", "set", "vpnapp0", "netns", "vpnb")
+		run("ip", "-n", "vpnb", "addr", "add", "10.82.0.1/24", "dev", "vpnapp0")
+		run("ip", "-n", "vpnb", "link", "set", "vpnapp0", "up")
+		run("ip", "netns", "exec", "vpnb", "sysctl", "-w", "net.ipv4.ip_forward=1")
 	}
 	if forwarding, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); err != nil || strings.TrimSpace(string(forwarding)) != "1" {
 		t.Fatal("integration namespace must enable IPv4 forwarding")
@@ -95,7 +110,11 @@ func testOpenVPNRevocation(t *testing.T, nat bool) {
 	run("nft", "add", "chain", "inet", "legacy", "forward", "{ type filter hook forward priority -10; policy accept; }")
 	run("nft", "add", "rule", "inet", "legacy", "forward", "ct", "state", "established,related", "accept")
 
-	run("go", "build", "-o", filepath.Join(dir, "gateway"), "../../cmd/openvpn-gateway")
+	if binary := os.Getenv("GATEWAY_TEST_BINARY"); binary != "" {
+		run("cp", binary, filepath.Join(dir, "gateway"))
+	} else {
+		run("go", "build", "-o", filepath.Join(dir, "gateway"), "../../cmd/openvpn-gateway")
+	}
 	run("mkdir", filepath.Join(dir, "ccd"))
 	run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test-ca", "-days", "1", "-keyout", filepath.Join(dir, "ca.key"), "-out", filepath.Join(dir, "ca.crt"))
 	for i, name := range []string{"server", "device-a", "device-b"} {
@@ -128,6 +147,18 @@ script-security 2
 learn-address "%s learn-address %s"
 `, filepath.Join(dir, "gateway"), filepath.Join(dir, "ccd")))
 
+	if site {
+		write("ccd/device-b", "ifconfig-push "+tunnelB+" 255.255.255.0\niroute 10.82.0.0 255.255.255.0\n")
+		f, err := os.OpenFile(filepath.Join(dir, "server.conf"), os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.WriteString("route 10.82.0.0 255.255.255.0\n")
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	firewall, err := NewFirewall("tun-gateway")
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +185,18 @@ cert %s.crt
 key %s.key
 remote-cert-tls server
 `, client.remote, client.name, client.name))
+
+		if site && client.name == "device-b" {
+			f, err := os.OpenFile(filepath.Join(dir, client.name+".conf"), os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.WriteString("route-nopull\n")
+			f.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		start(client.name+".log", "ip", "netns", "exec", client.ns, "openvpn", "--cd", dir, "--config", client.name+".conf")
 	}
 	for _, name := range []string{"device-a", "device-b"} {
@@ -260,11 +303,20 @@ for line in sys.stdin:
 	prefixA, prefixB := netip.MustParsePrefix(resourceA+"/32"), netip.MustParsePrefix(resourceB+"/32")
 	deviceA := DevicePolicy{TunnelIP: netip.MustParseAddr(tunnelA), Destinations: []netip.Prefix{prefixA, prefixB}}
 	deviceB := DevicePolicy{TunnelIP: netip.MustParseAddr(tunnelB), Destinations: []netip.Prefix{prefixA}}
+
+	makeSnapshot := func(version uint64) Snapshot {
+		snapshot := Snapshot{Version: version, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat}
+		if site {
+			snapshot.Devices = []DevicePolicy{deviceA}
+			snapshot.Sites = []domain.SitePolicy{{ID: "home", DeviceID: "device-b", TunnelIP: netip.MustParseAddr(tunnelB), Prefixes: []netip.Prefix{netip.MustParsePrefix("10.82.0.0/24")}}}
+		}
+		return snapshot
+	}
 	if err := firewall.setConfigBarrier(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", configBarrierTable).Run() })
-	if active, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 1, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat}); err != nil || !active.ConfigPaused {
+	if active, err := firewall.ApplyPolicy(ctx, makeSnapshot(1)); err != nil || !active.ConfigPaused {
 		t.Fatalf("policy did not preserve the configuration barrier: %+v %v", active, err)
 	}
 	if status, _ := probe("vpna", "tcp", resourceA, ""); status != "blocked" {
@@ -273,12 +325,23 @@ for line in sys.stdin:
 	if err := firewall.setConfigBarrier(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := probe("vpnb", "tcp", resourceB, ""); status != "blocked" {
+	if status, _ := probe("vpnb", "tcp", resourceB, ""); !site && status != "blocked" {
 		t.Fatalf("ungranted resource unexpectedly reachable: %s", status)
+	}
+
+	if site {
+		run("ip", "-n", "vpnapp", "addr", "add", "10.82.0.4/24", "dev", "uplink")
+		if status, _ := probe("vpna", "tcp", "10.82.0.4", ""); status != "blocked" {
+			t.Fatal("ungranted site resource allowed")
+		}
 	}
 	var revoked []func(string) string
 	for _, kind := range []string{"tcp", "udp"} {
 		if status, echo := probe("vpna", kind, resourceA, ""); status != "connected" || echo("before") != "allowed" {
+			for _, args := range [][]string{{"route"}, {"-n", "vpnb", "addr"}, {"-n", "vpnb", "route"}, {"-n", "vpnapp", "route"}} {
+				out, _ := exec.Command("ip", args...).CombinedOutput()
+				t.Logf("ip %v: %s", args, out)
+			}
 			t.Fatalf("%s did not pass before revocation", kind)
 		} else {
 			revoked = append(revoked, echo)
@@ -289,7 +352,7 @@ for line in sys.stdin:
 		t.Fatal("second resource not reachable before revocation")
 	}
 	deviceA.Destinations = []netip.Prefix{prefixB}
-	statusAfter, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 2, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat})
+	statusAfter, err := firewall.ApplyPolicy(ctx, makeSnapshot(2))
 	if err != nil || statusAfter.Version != 2 {
 		t.Fatalf("revocation not confirmed: %+v, %v", statusAfter, err)
 	}

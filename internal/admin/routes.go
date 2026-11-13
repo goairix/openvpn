@@ -33,6 +33,8 @@ import (
 
 // ManagementStore is the application contract used by the administrator API.
 type ManagementStore interface {
+	SaveSite(context.Context, string, domain.Site) (domain.Site, error)
+	DeleteSite(context.Context, string, string) error
 	UpdateAccount(context.Context, string, string, *bool, *bool) error
 	SetAdminModules(context.Context, string, string, []domain.Module) error
 	SetUserResources(context.Context, string, string, []string) error
@@ -105,6 +107,12 @@ func New(options Options) *app {
 	a.route("POST /api/directory/test", a.testLDAP)
 	a.route("PUT /api/users/{id}/password", a.resetPassword)
 	a.route("GET /api/state", a.state)
+	a.route("GET /api/sites", a.sitesStatus)
+	a.route("POST /api/sites", a.saveSite)
+	a.route("PUT /api/sites/{id}", a.saveSite)
+	a.route("DELETE /api/sites/{id}", a.deleteSite)
+	a.route("POST /api/sites/{id}/profile", a.siteProfile)
+	a.route("DELETE /api/sites/{id}/profile", a.revokeSiteProfile)
 	a.route("GET /api/sessions", a.sessionsStatus)
 	a.route("POST /api/sessions/disconnect", a.disconnectSession)
 	a.route("POST /api/users", a.createUser)
@@ -416,8 +424,8 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Name, Address string
-		Addresses     []string
+		Name, Address, SiteID string
+		Addresses             []string
 	}
 	if !decode(w, r, &input) {
 		return
@@ -453,6 +461,14 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 			state.ResourceNames = make(map[string]string)
 		}
 		state.Resources[id], state.ResourceNames[id] = addresses, input.Name
+		if state.ResourceSites == nil {
+			state.ResourceSites = make(map[string]string)
+		}
+		if input.SiteID == "" {
+			delete(state.ResourceSites, id)
+		} else {
+			state.ResourceSites[id] = input.SiteID
+		}
 		return nil
 	})
 }
@@ -462,6 +478,7 @@ func (a *app) removeResource(w http.ResponseWriter, r *http.Request) {
 	a.change(w, r, "resource.remove "+id, func(state *domain.State) error {
 		delete(state.Resources, id)
 		delete(state.ResourceNames, id)
+		delete(state.ResourceSites, id)
 		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant.ResourceID == id })
 		return nil
 	})
@@ -677,7 +694,7 @@ func (a *app) Reconcile(ctx context.Context) error {
 		return result.Err
 	}
 	for _, device := range state.Devices {
-		if !device.Enabled && !device.Revoked && (!device.Pending || (!device.AccountProfile && !time.Now().Before(device.DeliveryUntil))) {
+		if !device.Enabled && !device.Revoked && (!device.Pending || (!device.AccountProfile && device.SiteID == "" && !time.Now().Before(device.DeliveryUntil))) {
 			if err := a.options.Devices.Revoke(ctx, device.ID, "system"); err != nil {
 				failures = append(failures, fmt.Errorf("revoke %s: %w", device.ID, err))
 			}

@@ -1,0 +1,91 @@
+package credential
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"openvpn-management/internal/domain"
+	"openvpn-management/internal/gateway"
+	"reflect"
+)
+
+// DownloadForSite issues a dedicated routing credential; user grants never confer this capability.
+func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delivery, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.DB.State(ctx)
+	if err != nil {
+		return Delivery{}, err
+	}
+	site := state.Sites[id]
+	if !state.User(actor).Can(domain.ModuleSites) {
+		return Delivery{}, domain.ErrForbidden
+	}
+	if !site.Enabled || site.Deleted || state.Instance == nil {
+		return Delivery{}, fmt.Errorf("站点未启用或 VPN 未配置")
+	}
+	var binding domain.Device
+	for _, d := range state.Devices {
+		if d.SiteID == id && !d.Revoked {
+			binding = d
+			break
+		}
+	}
+	if binding.ID != "" && !binding.Enabled && !binding.Pending {
+		return Delivery{}, fmt.Errorf("旧凭证正在吊销，请稍后重试")
+	}
+	if binding.ID == "" {
+		var random [16]byte
+		if _, err = rand.Read(random[:]); err != nil {
+			return Delivery{}, err
+		}
+		err = s.DB.Update(ctx, actor, "site.profile.issue "+id, func(st *domain.State) error {
+			if !st.User(actor).Can(domain.ModuleSites) || !reflect.DeepEqual(st.Sites[id], site) {
+				return fmt.Errorf("站点状态已变更")
+			}
+			for _, d := range st.Devices {
+				if d.SiteID == id && !d.Revoked {
+					return fmt.Errorf("站点凭证已存在，请重试")
+				}
+			}
+			ip, err := domain.AllocateTunnelIP(st.Instance.TunnelNetwork, st.Devices)
+			if err != nil {
+				return err
+			}
+			binding = domain.Device{ID: "dev-" + hex.EncodeToString(random[:]), SiteID: id, TunnelIP: ip, Pending: true}
+			st.Devices = append(st.Devices, binding)
+			return nil
+		})
+		if err != nil {
+			return Delivery{}, err
+		}
+	}
+	profile, err := s.VPN.IssueDevice(ctx, gateway.DeviceConfig{ID: binding.ID, CommonName: binding.ID, TunnelIP: binding.TunnelIP, SitePrefixes: site.Prefixes})
+	if err != nil {
+		return Delivery{}, err
+	}
+	if binding.Pending {
+		err = s.DB.Update(ctx, actor, "site.profile.activate "+id, func(st *domain.State) error {
+			if !st.User(actor).Can(domain.ModuleSites) || !reflect.DeepEqual(st.Sites[id], site) {
+				return fmt.Errorf("站点状态已变更")
+			}
+			for i := range st.Devices {
+				d := &st.Devices[i]
+				if d.ID == binding.ID && d.Pending && !d.Revoked {
+					d.Pending = false
+					d.Enabled = true
+					return nil
+				}
+			}
+			return fmt.Errorf("站点凭证状态已变更")
+		})
+		if err != nil {
+			return Delivery{}, err
+		}
+	}
+	if err = s.Publish(ctx); err != nil {
+		return Delivery{}, err
+	}
+	return Delivery{DeviceID: binding.ID, Profile: profile}, nil
+}

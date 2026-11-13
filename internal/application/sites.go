@@ -43,6 +43,14 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 			state.Sites = make(map[string]domain.Site)
 		}
 		site.Deleted = false
+		if !site.Enabled {
+			for i := range state.Devices {
+				if state.Devices[i].SiteID == site.ID {
+					state.Devices[i].Enabled = false
+					state.Devices[i].Pending = false
+				}
+			}
+		}
 		state.Sites[site.ID] = site
 		return state.ValidateSites()
 	})
@@ -62,6 +70,12 @@ func (s *Service) DeleteSite(ctx context.Context, actor, id string) error {
 		for _, owner := range state.ResourceSites {
 			if owner == id {
 				return fmt.Errorf("请先处理引用此站点的资源")
+			}
+		}
+		for i := range state.Devices {
+			if state.Devices[i].SiteID == id {
+				state.Devices[i].Enabled = false
+				state.Devices[i].Pending = false
 			}
 		}
 		site.Deleted = true

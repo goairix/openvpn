@@ -51,7 +51,33 @@ func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyS
 	}
 	fmt.Fprintf(&rules, " chain vpn_input { type filter hook input priority -5; policy accept; iifname %q drop; }\n", iface)
 	fmt.Fprintf(&rules, " chain vpn_output { type filter hook output priority -5; policy accept; oifname %q drop; }\n", iface)
+	if len(snapshot.Sites) > 0 {
+		rules.WriteString(" set site_networks { type ipv4_addr; flags interval; auto-merge; elements = { ")
+		for i, site := range snapshot.Sites {
+			for j, p := range site.Prefixes {
+				if i > 0 || j > 0 {
+					rules.WriteString(", ")
+				}
+				rules.WriteString(p.String())
+			}
+		}
+		rules.WriteString(" }; }\n chain site_forward {\n")
+		fmt.Fprintf(&rules, " ip saddr @isolated drop\n ip daddr @isolated drop\n")
+		for i, d := range snapshot.Devices {
+			if len(d.Destinations) == 0 {
+				continue
+			}
+			fmt.Fprintf(&rules, " ct direction original ip saddr %s ip daddr @site_networks ip daddr @device_%d accept\n", d.TunnelIP, i)
+			fmt.Fprintf(&rules, " ct direction reply ct state established ip daddr %s ip saddr @site_networks ip saddr @device_%d accept\n", d.TunnelIP, i)
+		}
+		rules.WriteString(" drop\n }\n")
+	}
 	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
+	if len(snapshot.Sites) > 0 {
+		fmt.Fprintf(&rules, "  iifname %q oifname %q jump site_forward\n", iface, iface)
+		// Site traffic must never escape via a default route when its tunnel disappears.
+		fmt.Fprintf(&rules, "  iifname %q ip daddr @site_networks drop\n  oifname %q ip saddr @site_networks drop\n", iface, iface)
+	}
 	fmt.Fprintf(&rules, "  iifname %q oifname %q drop\n", iface, iface)
 	fmt.Fprintf(&rules, "  iifname %q ip saddr @isolated drop\n  oifname %q ip daddr @isolated drop\n", iface, iface)
 	for i, device := range snapshot.Devices {
@@ -66,7 +92,7 @@ func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyS
 		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
 		for i, device := range snapshot.Devices {
 			if len(device.Destinations) > 0 {
-				fmt.Fprintf(&rules, "  iifname %q ip saddr %s ip daddr @device_%d masquerade\n", iface, device.TunnelIP, i)
+				fmt.Fprintf(&rules, "  iifname %q oifname != %q ip saddr %s ip daddr @device_%d masquerade\n", iface, iface, device.TunnelIP, i)
 			}
 		}
 		rules.WriteString(" }\n")
@@ -156,6 +182,10 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 func (f *Firewall) setConfigBarrier(ctx context.Context, enabled bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.configBarrierLocked(ctx, enabled)
+}
+
+func (f *Firewall) configBarrierLocked(ctx context.Context, enabled bool) error {
 	const table = configBarrierTable
 	output, err := runNFT(ctx, "", "list", "tables")
 	if err != nil {

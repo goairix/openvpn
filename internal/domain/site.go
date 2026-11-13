@@ -72,6 +72,31 @@ func (s State) ValidateSites() error {
 			}
 		}
 	}
+	for resource, addresses := range s.Resources {
+		for id, site := range s.Sites {
+			if site.Deleted || s.ResourceSites[resource] == id {
+				continue
+			}
+			for _, p := range addresses {
+				for _, q := range site.Prefixes {
+					if p.Overlaps(q) {
+						return fmt.Errorf("资源与站点 %s 网段重叠，请先关联站点或调整资源范围", site.Name)
+					}
+				}
+			}
+		}
+	}
+	bindings := make(map[string]bool)
+	for _, d := range s.Devices {
+		if d.SiteID == "" || d.Revoked {
+			continue
+		}
+		if _, ok := s.Sites[d.SiteID]; !ok || d.UserID != "" || bindings[d.SiteID] {
+			return fmt.Errorf("站点凭证身份无效或重复")
+		}
+		bindings[d.SiteID] = true
+	}
+
 	return nil
 }
 
@@ -93,4 +118,12 @@ func AllocateTunnelIP(network netip.Prefix, devices []Device) (netip.Addr, error
 		}
 	}
 	return netip.Addr{}, fmt.Errorf("tunnel network has no available device addresses")
+}
+
+// SitePolicy is the active, certificate-bound route carried in a versioned policy snapshot.
+type SitePolicy struct {
+	ID       string
+	DeviceID string
+	TunnelIP netip.Addr
+	Prefixes []netip.Prefix
 }

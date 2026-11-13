@@ -122,3 +122,16 @@ func TestConnectDNSCompatibility(t *testing.T) {
 		t.Fatal("short hostnames need the primary adapter suffix")
 	}
 }
+
+func TestSiteRoutesSurviveVPNConfigPublish(t *testing.T) {
+	dir := t.TempDir()
+	c := Controller{Dir: dir, Restart: func(context.Context) error { return nil }, SiteRoutes: func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("192.168.10.0/24")}, nil }}
+	cfg := Config{ListenIP: netip.MustParseAddr("0.0.0.0"), Port: 1194, TunnelNetwork: netip.MustParsePrefix("10.8.0.0/24")}
+	if err := c.PublishConfig(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "server.conf"))
+	if err != nil || !strings.Contains(string(body), "route 192.168.10.0 255.255.255.0") || !strings.Contains(string(body), `push "route 192.168.10.0 255.255.255.0"`) {
+		t.Fatal(string(body), err)
+	}
+}

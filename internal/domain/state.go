@@ -134,6 +134,7 @@ type DevicePolicy struct {
 
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
 type Snapshot struct {
+	Sites   []SitePolicy `json:",omitempty"`
 	Version uint64
 	Devices []DevicePolicy
 	// NAT applies IPv4 masquerading to authorized tunneled traffic.

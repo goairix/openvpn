@@ -85,6 +85,7 @@ func (a *app) sessionsStatus(w http.ResponseWriter, r *http.Request) {
 		UserID      string
 		Username    string
 		DisplayName string
+		SiteID      string
 	}
 	rows := make([]row, 0, len(live))
 	online := make(map[string]bool)
@@ -93,7 +94,14 @@ func (a *app) sessionsStatus(w http.ResponseWriter, r *http.Request) {
 		if known {
 			online[user.ID] = true
 		}
-		rows = append(rows, row{Session: session, UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName})
+		item := row{Session: session, UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName}
+		for _, d := range state.Devices {
+			if d.ID == session.CommonName && d.SiteID != "" {
+				item.SiteID = d.SiteID
+				item.DisplayName = "站点：" + state.Sites[d.SiteID].Name
+			}
+		}
+		rows = append(rows, item)
 	}
 	write(w, 200, map[string]any{"Available": true, "ObservedAt": now, "Sessions": rows, "OnlineUsers": len(online)})
 }

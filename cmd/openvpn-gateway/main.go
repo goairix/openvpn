@@ -53,6 +53,10 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		firewall.PrepareSites = func(ctx context.Context, snapshot gateway.Snapshot) (bool, error) {
+			return runtime.PrepareSites(ctx, snapshot, firewall.ConfigBarrier)
+		}
+		firewall.CompleteSites = func(ctx context.Context) error { return runtime.CompleteSites(ctx, firewall.ConfigBarrier) }
 		mux := http.NewServeMux()
 		firewall.Register(mux)
 		runtime.Register(mux)

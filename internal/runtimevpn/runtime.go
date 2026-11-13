@@ -43,7 +43,7 @@ func Open(dir, host string) (*Runtime, error) {
 		return nil, err
 	}
 	r := &Runtime{dir: dir, host: host, pki: pki}
-	r.instance = &instance.Controller{Dir: dir, Restart: r.restart}
+	r.instance = &instance.Controller{Dir: dir, Restart: r.restart, SiteRoutes: r.siteRoutes}
 	return r, nil
 }
 
@@ -217,6 +217,19 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			bits := prefix.Bits()
 			mask := ^uint32(0) << (32 - bits)
 			addressMask := netip.AddrFrom4([4]byte{byte(mask >> 24), byte(mask >> 16), byte(mask >> 8), byte(mask)})
+			if len(device.SitePrefixes) > 64 {
+				return response{}, fmt.Errorf("too many site prefixes")
+			}
+			for i, p := range device.SitePrefixes {
+				for j, q := range device.SitePrefixes {
+					if i != j && p.Overlaps(q) {
+						return response{}, fmt.Errorf("overlapping site prefixes")
+					}
+				}
+				if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() || p.Overlaps(tunnel) {
+					return response{}, fmt.Errorf("invalid site prefix")
+				}
+			}
 			if err := validateBinding(filepath.Join(r.dir, "ccd"), device); err != nil {
 				return response{}, err
 			}
@@ -224,12 +237,15 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			if host == "" {
 				host = r.host
 			}
-			profile, err := r.pki.IssueProfile(device.ID, host, config.Port, device.AccountProfile, config.Protocol, config.MTU)
+			profile, err := r.pki.IssueProfile(device.ID, host, config.Port, device.AccountProfile || len(device.SitePrefixes) > 0, config.Protocol, config.MTU)
 			if err != nil {
 				return response{}, err
 			}
+			if len(device.SitePrefixes) > 0 {
+				profile = "route-nopull\n" + profile
+			}
 			path := filepath.Join(r.dir, "ccd", device.ID)
-			line := fmt.Sprintf("ifconfig-push %s %s\n", device.TunnelIP, addressMask)
+			line := device.Binding(addressMask.String())
 			return response{Profile: profile}, instance.WriteFile(path, []byte(line), 0600)
 		})
 	})
@@ -353,11 +369,20 @@ func validateBinding(dir string, device gateway.DeviceConfig) error {
 		if err != nil {
 			return err
 		}
-		fields := strings.Fields(string(body))
-		if len(fields) != 3 || fields[0] != "ifconfig-push" {
+		assigned, prefixes, parseErr := gateway.ParseBinding(string(body))
+		if parseErr != nil {
 			return fmt.Errorf("invalid existing device binding %q", entry.Name())
 		}
-		sameDevice, sameAddress := entry.Name() == device.ID, fields[1] == device.TunnelIP.String()
+		sameDevice, sameAddress := entry.Name() == device.ID, assigned == device.TunnelIP
+		if !sameDevice {
+			for _, p := range prefixes {
+				for _, q := range device.SitePrefixes {
+					if p.Overlaps(q) {
+						return fmt.Errorf("site prefix conflicts with %q", entry.Name())
+					}
+				}
+			}
+		}
 		if sameDevice != sameAddress {
 			return fmt.Errorf("device binding conflicts with %q", entry.Name())
 		}
