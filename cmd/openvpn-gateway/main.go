@@ -31,7 +31,7 @@ func run(args []string) error {
 	if len(args) == 2 && args[0] == "bootstrap" {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		firewall, err := gateway.NewFirewall(args[1])
+		firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: args[1], WireGuard: "wg-vpn"})
 		if err != nil {
 			return err
 		}
@@ -40,7 +40,7 @@ func run(args []string) error {
 	if len(args) == 5 && args[0] == "serve" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		firewall, err := gateway.NewFirewall(args[1])
+		firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: args[1], WireGuard: "wg-vpn"})
 		if err != nil {
 			return err
 		}

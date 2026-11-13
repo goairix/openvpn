@@ -35,15 +35,15 @@ type Firewall struct {
 	PrepareSites  func(context.Context, Snapshot) (bool, error)
 	CompleteSites func(context.Context) error
 	mu            sync.Mutex
-	iface         string
+	interfaces    Interfaces
 }
 
-// NewFirewall binds a policy executor to the OpenVPN TUN interface.
-func NewFirewall(iface string) (*Firewall, error) {
-	if !interfaceName.MatchString(iface) {
-		return nil, fmt.Errorf("invalid tunnel interface %q", iface)
+// NewFirewall binds one policy executor to both managed protocol interfaces.
+func NewFirewall(interfaces Interfaces) (*Firewall, error) {
+	if err := interfaces.Validate(); err != nil {
+		return nil, err
 	}
-	return &Firewall{iface: iface}, nil
+	return &Firewall{interfaces: interfaces}, nil
 }
 
 // Bootstrap installs the default-deny table before OpenVPN can forward traffic.
@@ -54,7 +54,7 @@ func (f *Firewall) Bootstrap(ctx context.Context) error {
 	if err != nil || exists {
 		return err
 	}
-	batch, _, err := PolicyBatch(f.iface, Snapshot{}, false)
+	batch, _, err := PolicyBatch(f.interfaces, Snapshot{}, false)
 	if err != nil {
 		return err
 	}
@@ -71,17 +71,18 @@ func (f *Firewall) BlockOnStart(ctx context.Context) error {
 		return err
 	}
 	if !exists {
-		batch, _, err := PolicyBatch(f.iface, Snapshot{}, false)
+		batch, _, err := PolicyBatch(f.interfaces, Snapshot{}, false)
 		if err != nil {
 			return err
 		}
 		_, err = runNFT(ctx, batch, "-f", "-")
 		return err
 	}
+
+	batch := fmt.Sprintf("add chain inet %s startup_block { type filter hook forward priority -20; policy accept; %s }\n", managedTable, f.interfaces.drops())
 	if status.Blocked {
-		return nil
+		batch = "delete chain inet " + managedTable + " startup_block\n" + batch
 	}
-	batch := fmt.Sprintf("add chain inet %s startup_block { type filter hook forward priority -20; policy accept; iifname %q drop; oifname %q drop; }\n", managedTable, f.iface, f.iface)
 	_, err = runNFT(ctx, batch, "-f", "-")
 	return err
 }
@@ -109,7 +110,7 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	if err != nil {
 		return PolicyStatus{}, err
 	}
-	batch, desired, err := PolicyBatch(f.iface, snapshot, exists)
+	batch, desired, err := PolicyBatch(f.interfaces, snapshot, exists)
 	if err != nil {
 		return current, err
 	}
@@ -150,6 +151,12 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		return Snapshot{}, "", fmt.Errorf("bootstrap policy must be empty")
 	}
 	for index, device := range snapshot.Devices {
+		if !device.Protocol.Valid() {
+			return Snapshot{}, "", fmt.Errorf("unknown VPN protocol")
+		}
+		if device.Protocol.Effective() == domain.ProtocolOpenVPN {
+			device.Protocol = ""
+		}
 		if !device.TunnelIP.Is4() || device.TunnelIP.IsUnspecified() || device.TunnelIP.IsMulticast() || seen[device.TunnelIP] {
 			return Snapshot{}, "", fmt.Errorf("invalid or duplicate tunnel address %s", device.TunnelIP)
 		}
@@ -181,6 +188,12 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 	credentialIDs := make(map[string]bool)
 	var owned []netip.Prefix
 	for i, site := range snapshot.Sites {
+		if !site.Protocol.Valid() {
+			return Snapshot{}, "", fmt.Errorf("unknown site protocol")
+		}
+		if site.Protocol.Effective() == domain.ProtocolOpenVPN {
+			site.Protocol = ""
+		}
 		if !certificateName.MatchString(site.ID) || !certificateName.MatchString(site.DeviceID) || siteIDs[site.ID] || credentialIDs[site.DeviceID] || seen[site.TunnelIP] || !site.TunnelIP.Is4() || site.TunnelIP.IsUnspecified() || site.TunnelIP.IsMulticast() || len(site.Prefixes) == 0 {
 			return Snapshot{}, "", fmt.Errorf("invalid site binding")
 		}
@@ -211,6 +224,9 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 	}
 	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
 	snapshot.Devices = devices
+	if err := normalizeWireGuard(&snapshot); err != nil {
+		return Snapshot{}, "", err
+	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {
 		return Snapshot{}, "", fmt.Errorf("encode policy: %w", err)

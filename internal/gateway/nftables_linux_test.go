@@ -15,7 +15,7 @@ func TestApplyPolicyLinux(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	firewall, err := NewFirewall("tun-test")
+	firewall, err := NewFirewall(Interfaces{OpenVPN: "tun-test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestSitePublicationBarrierCallbacks(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	firewall, err := NewFirewall("tun-test")
+	firewall, err := NewFirewall(Interfaces{OpenVPN: "tun-test"})
 	if err != nil {
 		t.Fatal(err)
 	}

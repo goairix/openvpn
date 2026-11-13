@@ -11,7 +11,7 @@ func TestPolicyBatch(t *testing.T) {
 		TunnelIP:     netip.MustParseAddr("10.8.0.2"),
 		Destinations: []netip.Prefix{netip.MustParsePrefix("10.30.0.0/24")},
 	}
-	batch, status, err := PolicyBatch("tun-vpn", Snapshot{Version: 7, Devices: []DevicePolicy{device}}, true)
+	batch, status, err := PolicyBatch(Interfaces{OpenVPN: "tun-vpn"}, Snapshot{Version: 7, Devices: []DevicePolicy{device}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestPolicyBatch(t *testing.T) {
 		"hook forward",
 		"hook input",
 		"iifname \"tun-vpn\" ip saddr 10.8.0.2 ip daddr @device_0 accept",
-		"oifname \"tun-vpn\" ct state established ip daddr 10.8.0.2 ip saddr @device_0 accept",
+		"oifname \"tun-vpn\" ct direction reply ct state established ip daddr 10.8.0.2 ip saddr @device_0 accept",
 		"iifname \"tun-vpn\" drop",
 		"oifname \"tun-vpn\" drop",
 		status.Digest,
@@ -37,14 +37,14 @@ func TestPolicyBatch(t *testing.T) {
 		{{TunnelIP: netip.MustParseAddr("2001:db8::1")}},
 		{{TunnelIP: device.TunnelIP, Destinations: []netip.Prefix{netip.MustParsePrefix("2001:db8::/64")}}},
 	} {
-		if _, _, err := PolicyBatch("tun-vpn", Snapshot{Version: 1, Devices: devices}, false); err == nil {
+		if _, _, err := PolicyBatch(Interfaces{OpenVPN: "tun-vpn"}, Snapshot{Version: 1, Devices: devices}, false); err == nil {
 			t.Errorf("accepted invalid devices: %v", devices)
 		}
 	}
 }
 
 func TestBootPolicy(t *testing.T) {
-	batch, _, err := PolicyBatch("tun-vpn", Snapshot{}, false)
+	batch, _, err := PolicyBatch(Interfaces{OpenVPN: "tun-vpn"}, Snapshot{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

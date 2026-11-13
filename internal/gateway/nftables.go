@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
+	"openvpn-management/internal/domain"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -22,83 +24,120 @@ var (
 )
 
 // PolicyBatch renders a single transaction that replaces only the managed table.
-func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyStatus, error) {
-	if !interfaceName.MatchString(iface) {
-		return "", PolicyStatus{}, fmt.Errorf("invalid tunnel interface %q", iface)
+func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string, PolicyStatus, error) {
+	if err := interfaces.Validate(); err != nil {
+		return "", PolicyStatus{}, err
 	}
 	snapshot, digest, err := canonicalSnapshot(snapshot)
 	if err != nil {
 		return "", PolicyStatus{}, err
 	}
+	for _, d := range snapshot.Devices {
+		if interfaces.name(d.Protocol) == "" {
+			return "", PolicyStatus{}, fmt.Errorf("missing source interface")
+		}
+	}
+	for _, s := range snapshot.Sites {
+		if interfaces.name(s.Protocol) == "" {
+			return "", PolicyStatus{}, fmt.Errorf("missing site interface")
+		}
+	}
 	var rules strings.Builder
 	if replace {
 		fmt.Fprintf(&rules, "delete table inet %s\n", managedTable)
 	}
-	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n", managedTable, snapshot.Version, digest)
-	rules.WriteString(" set isolated { type ipv4_addr; }\n")
-	for i, device := range snapshot.Devices {
-		if len(device.Destinations) == 0 {
-			continue
+	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n set isolated { type ipv4_addr; }\n", managedTable, snapshot.Version, digest)
+	for n, d := range snapshot.Devices {
+		if len(d.Destinations) > 0 {
+			writePrefixSet(&rules, fmt.Sprintf("device_%d", n), d.Destinations)
 		}
-		fmt.Fprintf(&rules, " set device_%d { type ipv4_addr; flags interval; auto-merge; elements = { ", i)
-		for j, destination := range device.Destinations {
-			if j > 0 {
-				rules.WriteString(", ")
-			}
-			rules.WriteString(destination.String())
-		}
-		rules.WriteString(" }; }\n")
 	}
-	fmt.Fprintf(&rules, " chain vpn_input { type filter hook input priority -5; policy accept; iifname %q drop; }\n", iface)
-	fmt.Fprintf(&rules, " chain vpn_output { type filter hook output priority -5; policy accept; oifname %q drop; }\n", iface)
-	if len(snapshot.Sites) > 0 {
-		rules.WriteString(" set site_networks { type ipv4_addr; flags interval; auto-merge; elements = { ")
-		for i, site := range snapshot.Sites {
-			for j, p := range site.Prefixes {
-				if i > 0 || j > 0 {
-					rules.WriteString(", ")
-				}
-				rules.WriteString(p.String())
+	for _, hook := range []string{"input", "output"} {
+		fmt.Fprintf(&rules, " chain vpn_%s { type filter hook %s priority -5; policy accept;\n", hook, hook)
+		for _, iface := range interfaces.names() {
+			direction := "iifname"
+			if hook == "output" {
+				direction = "oifname"
 			}
+			fmt.Fprintf(&rules, " %s %q drop\n", direction, iface)
 		}
-		rules.WriteString(" }; }\n chain site_forward {\n")
-		fmt.Fprintf(&rules, " ip saddr @isolated drop\n ip daddr @isolated drop\n")
-		for i, d := range snapshot.Devices {
+		rules.WriteString(" }\n")
+	}
+	if len(snapshot.Sites) > 0 {
+		var all []netip.Prefix
+		for n, site := range snapshot.Sites {
+			all = append(all, site.Prefixes...)
+			writePrefixSet(&rules, fmt.Sprintf("site_%d", n), site.Prefixes)
+		}
+		writePrefixSet(&rules, "site_networks", all)
+		rules.WriteString(" chain site_forward {\n ip saddr @isolated drop\n ip daddr @isolated drop\n")
+		for n, d := range snapshot.Devices {
 			if len(d.Destinations) == 0 {
 				continue
 			}
-			fmt.Fprintf(&rules, " ct direction original ip saddr %s ip daddr @site_networks ip daddr @device_%d accept\n", d.TunnelIP, i)
-			fmt.Fprintf(&rules, " ct direction reply ct state established ip daddr %s ip saddr @site_networks ip saddr @device_%d accept\n", d.TunnelIP, i)
+			for j, site := range snapshot.Sites {
+				source, target := interfaces.name(d.Protocol), interfaces.name(site.Protocol)
+				fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d accept\n", source, target, d.TunnelIP, j, n)
+				fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
+			}
 		}
 		rules.WriteString(" drop\n }\n")
 	}
 	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
-	if len(snapshot.Sites) > 0 {
-		fmt.Fprintf(&rules, "  iifname %q oifname %q jump site_forward\n", iface, iface)
-		// Site traffic must never escape via a default route when its tunnel disappears.
-		fmt.Fprintf(&rules, "  iifname %q ip daddr @site_networks drop\n  oifname %q ip saddr @site_networks drop\n", iface, iface)
+	for _, from := range interfaces.names() {
+		for _, to := range interfaces.names() {
+			action := "drop"
+			if len(snapshot.Sites) > 0 {
+				action = "jump site_forward"
+			}
+			fmt.Fprintf(&rules, " iifname %q oifname %q %s\n", from, to, action)
+		}
 	}
-	fmt.Fprintf(&rules, "  iifname %q oifname %q drop\n", iface, iface)
-	fmt.Fprintf(&rules, "  iifname %q ip saddr @isolated drop\n  oifname %q ip daddr @isolated drop\n", iface, iface)
-	for i, device := range snapshot.Devices {
-		if len(device.Destinations) == 0 {
+	for _, iface := range interfaces.names() {
+		if len(snapshot.Sites) > 0 {
+			fmt.Fprintf(&rules, " iifname %q ip daddr @site_networks drop\n oifname %q ip saddr @site_networks drop\n", iface, iface)
+		}
+		fmt.Fprintf(&rules, " iifname %q ip saddr @isolated drop\n oifname %q ip daddr @isolated drop\n", iface, iface)
+	}
+	for n, d := range snapshot.Devices {
+		if len(d.Destinations) == 0 {
 			continue
 		}
-		fmt.Fprintf(&rules, "  iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, device.TunnelIP, i)
-		fmt.Fprintf(&rules, "  oifname %q ct state established ip daddr %s ip saddr @device_%d accept\n", iface, device.TunnelIP, i)
+		iface := interfaces.name(d.Protocol)
+		fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, d.TunnelIP, n)
+		fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
 	}
-	fmt.Fprintf(&rules, "  iifname %q drop\n  oifname %q drop\n }\n", iface, iface)
+	for _, iface := range interfaces.names() {
+		fmt.Fprintf(&rules, " iifname %q drop\n oifname %q drop\n", iface, iface)
+	}
+	rules.WriteString(" }\n")
 	if snapshot.NAT {
 		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
-		for i, device := range snapshot.Devices {
-			if len(device.Destinations) > 0 {
-				fmt.Fprintf(&rules, "  iifname %q oifname != %q ip saddr %s ip daddr @device_%d masquerade\n", iface, iface, device.TunnelIP, i)
+		for n, d := range snapshot.Devices {
+			if len(d.Destinations) == 0 || d.Protocol == domain.ProtocolWireGuard {
+				continue
 			}
+			fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+			for _, iface := range interfaces.names() {
+				fmt.Fprintf(&rules, " oifname != %q", iface)
+			}
+			fmt.Fprintf(&rules, " ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
 		}
 		rules.WriteString(" }\n")
 	}
 	rules.WriteString("}\n")
 	return rules.String(), PolicyStatus{Version: snapshot.Version, Digest: digest}, nil
+}
+
+func writePrefixSet(b *strings.Builder, name string, prefixes []netip.Prefix) {
+	fmt.Fprintf(b, " set %s { type ipv4_addr; flags interval; auto-merge; elements = { ", name)
+	for n, p := range prefixes {
+		if n > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(p.String())
+	}
+	b.WriteString(" }; }\n")
 }
 
 func runNFT(ctx context.Context, input string, args ...string) ([]byte, error) {
@@ -192,12 +231,15 @@ func (f *Firewall) configBarrierLocked(ctx context.Context, enabled bool) error 
 		return err
 	}
 	exists := slices.Contains(strings.Split(string(output), "\n"), "table inet "+table)
-	if enabled == exists {
+	if !enabled && !exists {
 		return nil
 	}
 	batch := "delete table inet " + table + "\n"
 	if enabled {
-		batch = fmt.Sprintf("table inet %s {\n chain forward { type filter hook forward priority -30; policy accept; iifname %q drop; oifname %q drop; }\n}\n", table, f.iface, f.iface)
+		batch = fmt.Sprintf("table inet %s {\n chain forward { type filter hook forward priority -30; policy accept; %s }\n}\n", table, f.interfaces.drops())
+		if exists {
+			batch = "delete table inet " + table + "\n" + batch
+		}
 	}
 	_, err = runNFT(ctx, batch, "-f", "-")
 	return err

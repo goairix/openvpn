@@ -20,7 +20,7 @@ func (g *fakeGateway) ReadPolicy(context.Context) (gateway.PolicyStatus, error) 
 
 func (g *fakeGateway) ApplyPolicy(_ context.Context, snapshot gateway.Snapshot) (gateway.PolicyStatus, error) {
 	if g.mode == "lost-ack" {
-		_, status, err := gateway.PolicyBatch("tun-vpn", snapshot, false)
+		_, status, err := gateway.PolicyBatch(gateway.Interfaces{OpenVPN: "tun-vpn"}, snapshot, false)
 		if err != nil {
 			return status, err
 		}
@@ -55,7 +55,7 @@ func TestPublishRecovery(t *testing.T) {
 	old := gateway.Snapshot{Version: 1, Devices: []gateway.DevicePolicy{
 		{TunnelIP: ip, Destinations: []netip.Prefix{netip.MustParsePrefix("10.30.0.0/24")}},
 	}}
-	_, status, err := gateway.PolicyBatch("tun-vpn", old, false)
+	_, status, err := gateway.PolicyBatch(gateway.Interfaces{OpenVPN: "tun-vpn"}, old, false)
 	if err != nil {
 		t.Fatal(err)
 	}

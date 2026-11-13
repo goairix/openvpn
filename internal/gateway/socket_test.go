@@ -14,7 +14,7 @@ import (
 )
 
 func TestSocketRejectsInvalidPolicy(t *testing.T) {
-	firewall, err := NewFirewall("tun-test")
+	firewall, err := NewFirewall(Interfaces{OpenVPN: "tun-test"})
 	if err != nil {
 		t.Fatal(err)
 	}

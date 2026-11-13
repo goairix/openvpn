@@ -81,16 +81,16 @@
 - `gateway.Interfaces{OpenVPN,WireGuard string}`；`NewFirewall(interfaces Interfaces) (*Firewall,error)`、`PolicyBatch(interfaces Interfaces,snapshot Snapshot,replace bool) (string,PolicyStatus,error)`。WireGuard 非空只能是 `wg-vpn`，不从 API 获取接口名。
 - 保留 `SnapshotDigest(Snapshot) (string,error)`；规范化显式 OpenVPN 为省略值，旧快照字节顺序和旧摘要保持一致。`Snapshot.NAT` 继续只代表原 OpenVPN 出口；新增 WireGuard 采用路由方式，不新增无需求的 NAT 配置。
 
-- [ ] **先写失败测试** `TestWireGuardSharedGrants`、`TestLegacySnapshotDigest`、`TestDualProtocolPolicy`：同用户两身份继承相同用户/子部门/目录组并集；停用实例或账号不生成有效 peer；未知协议拒绝。用旧版已知快照/摘要作为固定 fixture，而非在测试里自算预期值。
+- [x] **先写失败测试** `TestWireGuardSharedGrants`、`TestLegacySnapshotDigest`、`TestDualProtocolPolicy`：同用户两身份继承相同用户/子部门/目录组并集；停用实例或账号不生成有效 peer；未知协议拒绝。用旧版已知快照/摘要作为固定 fixture，而非在测试里自算预期值。
   ```go
   if !reflect.DeepEqual(ovpn.Destinations, wg.Destinations) { t.Fatal("grant divergence") }
   if digest != legacyDigest { t.Fatal("legacy digest changed") }
   if strings.Contains(wgRules, "masquerade") { t.Fatal("unexpected WireGuard NAT") }
   ```
-- [ ] **观察失败：** `go test ./internal/policy ./internal/gateway -run 'Test(WireGuardSharedGrants|LegacySnapshotDigest|DualProtocolPolicy)' -count=1`，预期缺少新模型映射或接口规则。
-- [ ] **实现快照及规则：** peer 用户 AllowedIPs 只允许分配 `/32`，站点为 `/32` 加承载前缀；快照校验 peer、公钥、地址、站点归属与 DevicePolicy 一致。防火墙匹配入接口、用户源 IP、当前目标集合与正确站点出接口，覆盖 tun→tun、wg→wg、tun→wg、wg→tun。回复同时检查方向、连接状态、原用户绑定和当前资源权限；其余用户互访/站点主动访问/本机访问拒绝。站点目的地址不能落入普通出口规则，接口/路由缺失仍拒绝。两接口的 input/output/forward、启动屏障、配置屏障、隔离均更新。
-- [ ] **验证：** `go test ./internal/policy ./internal/application ./internal/gateway`；本任务规则渲染通过不代表真实内核授权通过，真实流量在任务 8 验收。
-- [ ] **提交：** `feat: enforce shared grants across VPN interfaces`。
+- [x] **观察失败：** `go test ./internal/policy ./internal/gateway -run 'Test(WireGuardSharedGrants|LegacySnapshotDigest|DualProtocolPolicy)' -count=1`，预期缺少新模型映射或接口规则。
+- [x] **实现快照及规则：** peer 用户 AllowedIPs 只允许分配 `/32`，站点为 `/32` 加承载前缀；快照校验 peer、公钥、地址、站点归属与 DevicePolicy 一致。防火墙匹配入接口、用户源 IP、当前目标集合与正确站点出接口，覆盖 tun→tun、wg→wg、tun→wg、wg→tun。回复同时检查方向、连接状态、原用户绑定和当前资源权限；其余用户互访/站点主动访问/本机访问拒绝。站点目的地址不能落入普通出口规则，接口/路由缺失仍拒绝。两接口的 input/output/forward、启动屏障、配置屏障、隔离均更新。
+- [x] **验证：** `go test ./internal/policy ./internal/application ./internal/gateway`；本任务规则渲染通过不代表真实内核授权通过，真实流量在任务 8 验收。
+- [x] **提交：** `feat: enforce shared grants across VPN interfaces`。
 
 ### Task 3：WireGuard 密钥、运行时与安全配置导出
 

@@ -33,6 +33,7 @@ type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {
+	WireGuard     *domain.WireGuardConfig
 	Sites         map[string]domain.Site
 	ResourceSites map[string]string
 	Users         []User
@@ -105,11 +106,19 @@ func resourceIDs(granted map[subject][]string, parents map[string]string, user U
 // BuildSnapshot evaluates direct and inherited grants for every enabled credential.
 func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 	activeSites := make(map[string]domain.SitePolicy)
+	protocolEnabled := func(d Device) bool {
+		return d.Protocol.Effective() == domain.ProtocolOpenVPN || (d.Protocol == domain.ProtocolWireGuard && state.WireGuard != nil && state.WireGuard.Enabled)
+	}
 	for _, d := range state.Devices {
-		if d.SiteID != "" && d.Enabled && !d.Revoked {
+		if !d.Protocol.Valid() {
+			return gateway.Snapshot{}, fmt.Errorf("unknown VPN protocol")
+		}
+	}
+	for _, d := range state.Devices {
+		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
 			site := state.Sites[d.SiteID]
 			if site.Enabled && !site.Deleted {
-				activeSites[d.SiteID] = domain.SitePolicy{ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
+				activeSites[d.SiteID] = domain.SitePolicy{Protocol: d.Protocol, ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
 			}
 		}
 	}
@@ -139,13 +148,36 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		userAccess[user.ID] = compactPrefixes(destinations)
 	}
 	snapshot := gateway.Snapshot{Version: version}
+	if state.WireGuard != nil {
+		snapshot.WireGuard = &domain.WireGuardPolicy{Config: *state.WireGuard}
+	}
 	for _, site := range activeSites {
 		snapshot.Sites = append(snapshot.Sites, site)
 	}
 	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
 	for _, device := range state.Devices {
-		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" && device.Enabled && enabled {
-			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{TunnelIP: device.TunnelIP, Destinations: destinations})
+		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" && device.Enabled && !device.Pending && !device.Revoked && protocolEnabled(device) && enabled {
+			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{Protocol: device.Protocol, TunnelIP: device.TunnelIP, Destinations: destinations})
+		}
+	}
+	if snapshot.WireGuard != nil && snapshot.WireGuard.Config.Enabled {
+		for _, d := range state.Devices {
+			if d.Protocol != domain.ProtocolWireGuard || !d.Enabled || d.Pending || d.Revoked {
+				continue
+			}
+			peer := domain.WireGuardPeer{DeviceID: d.ID, PublicKey: d.PublicKey, TunnelIP: d.TunnelIP}
+			if d.SiteID != "" {
+				site, ok := activeSites[d.SiteID]
+				if !ok {
+					continue
+				}
+				peer.SitePrefixes = site.Prefixes
+			} else {
+				if _, enabled := userAccess[d.UserID]; !enabled {
+					continue
+				}
+			}
+			snapshot.WireGuard.Peers = append(snapshot.WireGuard.Peers, peer)
 		}
 	}
 	slices.SortFunc(snapshot.Devices, func(a, b gateway.DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })

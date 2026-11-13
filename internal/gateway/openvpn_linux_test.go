@@ -171,7 +171,7 @@ learn-address "%s learn-address %s"
 			t.Fatal(err)
 		}
 	}
-	firewall, err := NewFirewall("tun-gateway")
+	firewall, err := NewFirewall(Interfaces{OpenVPN: "tun-gateway"})
 	if err != nil {
 		t.Fatal(err)
 	}
