@@ -47,6 +47,34 @@ journalctl -u openvpn-gateway -u openvpn-admin -n 60 --no-pager
 
 ## 3. 家庭 Windows 服务与转发
 
+### 推荐：下载 Windows 部署包
+
+在管理端「站点接入」找到已启用的 WireGuard 站点，点击「Windows 部署包」，填写该 Windows 的内网 IPv4（本例 `192.168.10.10`）。后端验证地址属于站点承载网段，复用站点专用凭证，并将配置和部署脚本打包下载；权限仍属于「站点接入」模块，普通用户和个人门户不能下载。
+
+Windows 安装官方 WireGuard 后，将 ZIP 解压到仅管理员可访问的目录，以管理员身份在该目录运行：
+
+```powershell
+.\site.ps1 -Action Install
+```
+
+脚本自动定位两张网卡、保存安装前属性、配置转发与本机回程、安装或复用 `home-site` 服务，并注册 SYSTEM 开机/每分钟恢复任务。恢复任务按隧道公钥校验身份。接口修改只写 ActiveStore，由任务在重启及重连后恢复，不覆盖原有持久接口设置。已有 RDP 监听时，添加仅限用户隧道池通过 `home-site` 访问本机 TCP 3389 的规则；不自动开启 RDP，不修改其他防火墙规则、默认路由、DNS 或公司 VPN。
+
+已存在的 `home-site` 必须正在运行且公钥匹配；复用时不替换其原配置。部署目录、任务或本工具规则存在但没有归属记录时拒绝覆盖。重复安装同一站点保留初次备份；更换站点、凭证或 LAN 地址前先用已安装的脚本卸载。若安装中途失败，保留受限目录内的恢复记录，可修正环境后重试或卸载，不能直接删除记录冒充全新安装。
+
+```powershell
+& "$env:ProgramData\OpenVPNManagement\WireGuardSite\site.ps1" -Action Check
+& "$env:ProgramData\OpenVPNManagement\WireGuardSite\site.ps1" -Action Uninstall
+```
+
+卸载仅删除本工具的恢复任务、RDP 规则和创建的隧道服务，恢复接口属性与被复用服务的启动类型；原先存在的匹配隧道保留。卸载前核对后续业务是否依赖这些属性。停用已被复用的隧道后需先启动以校验身份；卸载不等于在管理端吊销凭证。
+
+本包脚本未签名，遵守本机执行/签名策略；按组织流程审核、签名或允许脚本，不自动降低策略。安装副本在受限 ProgramData 目录内，成功后删除含私钥的下载包和解压副本。已有手工安装的恢复任务应核查，避免两个任务互相覆盖。
+
+此流程配置 Windows 节点，不能替代 VyOS 的回程配置或其他 LAN 设备防火墙；请继续完成第 4、5 节。首次安装与重启恢复必须实机验收，检查命令和握手不能替代实际资源访问。
+
+### 手动部署与迁移参考
+
+
 Windows Server 2025 Datacenter 24H2，固定 LAN `192.168.10.10`，网关 `192.168.10.1`。保留 PVE 控制台入口。家庭主动发起 UDP，无需光猫/VyOS 入站端口映射。
 
 从[WireGuard 官方安装页](https://www.wireguard.com/install/)安装官方 Windows 客户端。管理员 PowerShell 中，将站点文件复制到受限目录，再安装独立隧道服务：
@@ -117,7 +145,7 @@ RDP 本身须已启用。访问其他 LAN 设备时还要检查 Windows RRAS 过
 
 查询回程时指定实际业务源地址，例如 `Find-NetRoute -LocalIPAddress '192.168.10.10' -RemoteIPAddress '10.68.0.3'`（替换实际用户隧道 IP）。不指定源地址可能选用隧道 IP，不能代表 RDP 回复的选路。实机修改后此查询曾报“找不到请求的对象”，但 TCP 连接成功；不能只凭该查询报错判定业务失败，应结合目标路由、实际连接及抓包验证。
 
-临时诊断使用 `-PolicyStore ActiveStore` 的修改不能作为重启恢复保证。将更新后的站点脚本替换到上述受限目录，手动执行，并确认 SYSTEM 任务指向该文件；按检查单验证重启和隧道重建。当前只访问 Windows 本机成功，不代表其他家庭设备的转发、VyOS 回程或公司业务/DNS 共存已验收。
+临时诊断使用 `-PolicyStore ActiveStore` 的修改不能作为重启恢复保证。优先使用 Windows 部署包更新安装；手动部署时将更新后的站点脚本替换到上述受限目录，执行并确认 SYSTEM 任务指向该文件；按检查单验证重启和隧道重建。当前只访问 Windows 本机成功，不代表其他家庭设备的转发、VyOS 回程或公司业务/DNS 共存已验收。
 
 ## 4. VyOS 回程与回退
 

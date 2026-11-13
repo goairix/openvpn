@@ -147,6 +147,26 @@ func TestWireGuardProfileRealm(t *testing.T) {
 	if status.Available {
 		t.Fatal("unreachable reported ready")
 	}
+	// Windows packages reuse site module access and must reject invalid inputs before issuing credentials.
+	site, err := svc.SaveSite(ctx, "local:admin", domain.Site{Name: "Home", Protocol: domain.ProtocolWireGuard, Enabled: true, Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.30.0/24")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "sites/" + site.ID + "/profile?format=windows"
+	call("POST", path, "personal", "local:admin", `{"LanAddress":"192.168.30.10"}`, 403)
+	call("POST", path, "admin", "local:operator", `{"LanAddress":"192.168.30.10"}`, 403)
+	for _, address := range []string{"192.168.20.10", "192.168.30.10;whoami", "::1", "192.168.30.0", "192.168.30.255"} {
+		call("POST", path, "admin", "local:admin", `{"LanAddress":"`+address+`"}`, 400)
+	}
+	w = call("POST", path, "admin", "local:admin", `{"LanAddress":"192.168.30.10"}`, 200)
+	if w.Header().Get("Content-Type") != "application/zip" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("unsafe package response")
+	}
+	assertWindowsBundle(t, w.Body.Bytes())
+	w = call("POST", "sites/"+site.ID+"/profile", "admin", "local:admin", "", 200)
+	if !strings.Contains(w.Header().Get("Content-Disposition"), "home-site.conf") {
+		t.Fatal("raw profile regressed")
+	}
 	// A stale success receipt must not hide an unverified runtime.
 	desired, _ := svc.Latest(ctx)
 	gw.ApplyPolicy(ctx, desired)

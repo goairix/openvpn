@@ -1,10 +1,14 @@
 package admin
 
 import (
+	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"openvpn-management/deploy/windows"
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/runtime/wireguard"
+	"reflect"
 	"sort"
 	"time"
 )
@@ -103,6 +107,48 @@ func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
 	a.publish(w, r)
 }
 func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
+	var config *windows.Config
+	var requestedSite domain.Site
+	if format := r.URL.Query().Get("format"); format != "" {
+		if format != "windows" {
+			fail(w, 400, fmt.Errorf("不支持的下载格式"))
+			return
+		}
+		var input struct{ LanAddress string }
+		if !decode(w, r, &input) {
+			return
+		}
+		state, err := a.options.DB.State(r.Context())
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		site := state.Sites[r.PathValue("id")]
+		requestedSite = site
+		ip, err := netip.ParseAddr(input.LanAddress)
+		valid := err == nil && ip.Is4() && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.IsLoopback()
+		contained := false
+		for _, prefix := range site.Prefixes {
+			// Subnet network and broadcast addresses are not usable LAN host addresses.
+			if valid && prefix.Contains(ip) {
+				raw := ip.As4()
+				n := uint32(raw[0])<<24 | uint32(raw[1])<<16 | uint32(raw[2])<<8 | uint32(raw[3])
+				mask := uint32(0xffffffff) >> prefix.Bits()
+				contained = prefix.Bits() >= 31 || (ip != prefix.Masked().Addr() && n&mask != mask)
+				if contained {
+					break
+				}
+			}
+		}
+		if !contained || !site.Enabled || site.Deleted || site.Protocol != domain.ProtocolWireGuard || state.WireGuard == nil {
+			fail(w, 400, fmt.Errorf("请选择已启用的 WireGuard 站点，并填写其承载网段内的 Windows 内网 IPv4 地址"))
+			return
+		}
+		config = &windows.Config{SiteID: site.ID, LanAddress: ip.String(), RemotePrefixes: []string{state.WireGuard.TunnelNetwork.String()}}
+		if state.Instance != nil {
+			config.RemotePrefixes = append(config.RemotePrefixes, state.Instance.TunnelNetwork.String())
+		}
+	}
 	delivery, err := a.options.Devices.DownloadForSite(r.Context(), principal(r).ID, r.PathValue("id"))
 	if err != nil {
 		fail(w, 409, err)
@@ -110,6 +156,35 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = a.options.DB.Record(r.Context(), principal(r).ID, "site.profile.download "+r.PathValue("id")); err != nil {
 		fail(w, 500, err)
+		return
+	}
+	if config != nil {
+		state, err := a.options.DB.State(r.Context())
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		if !reflect.DeepEqual(state.Sites[config.SiteID], requestedSite) {
+			fail(w, 409, fmt.Errorf("站点配置已变更，请重新下载"))
+			return
+		}
+		for _, d := range state.Devices {
+			if d.ID == delivery.DeviceID && d.SiteID == config.SiteID && d.Enabled && !d.Revoked && !d.Pending {
+				config.TunnelAddress, config.PublicKey = d.TunnelIP.String(), d.PublicKey
+			}
+		}
+		if config.TunnelAddress == "" {
+			fail(w, 409, fmt.Errorf("站点凭证已变更，请重新下载"))
+			return
+		}
+		bundle, err := windows.Bundle(delivery.Profile, *config)
+		if err != nil {
+			fail(w, 500, fmt.Errorf("无法生成 Windows 部署包"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="home-site-windows.zip"`)
+		_, _ = w.Write(bundle)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-openvpn-profile")
