@@ -27,7 +27,9 @@ type Controller struct {
 	Restart func(context.Context) error
 	// SiteRoutes supplies managed remote routes independently of administrator-editable VPN settings.
 	SiteRoutes func() ([]netip.Prefix, error)
-	mu         sync.Mutex
+	// RemoteSiteRoutes pushes routes carried by another protocol, without routing them to this TUN.
+	RemoteSiteRoutes func() ([]netip.Prefix, error)
+	mu               sync.Mutex
 }
 
 var hostname = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -199,23 +201,9 @@ func mask(bits int) netip.Addr {
 func (c *Controller) PublishConfig(ctx context.Context, config Config) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	body, err := Render(c.Dir, config)
+	body, err := c.render(config)
 	if err != nil {
 		return err
-	}
-	if c.SiteRoutes != nil {
-		routes, err := c.SiteRoutes()
-		if err != nil {
-			return err
-		}
-		for _, p := range routes {
-			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p.Overlaps(config.TunnelNetwork) {
-				return fmt.Errorf("invalid site route")
-			}
-			body += fmt.Sprintf(`route %s %s
-push "route %s %s"
-`, p.Addr(), mask(p.Bits()), p.Addr(), mask(p.Bits()))
-		}
 	}
 	path := filepath.Join(c.Dir, "server.conf")
 	previous, err := os.ReadFile(path)
@@ -288,4 +276,60 @@ func ReadConfig(dir string) (Config, error) {
 	}
 	err = json.Unmarshal([]byte(metadata.String()), &config)
 	return config, err
+}
+
+func (c *Controller) render(config Config) (string, error) {
+	body, err := Render(c.Dir, config)
+	if err != nil {
+		return "", err
+	}
+	if c.SiteRoutes != nil {
+		routes, err := c.SiteRoutes()
+		if err != nil {
+			return "", err
+		}
+		for _, p := range routes {
+			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p.Overlaps(config.TunnelNetwork) {
+				return "", fmt.Errorf("invalid site route")
+			}
+			body += fmt.Sprintf(`route %s %s
+push "route %s %s"
+`, p.Addr(), mask(p.Bits()), p.Addr(), mask(p.Bits()))
+		}
+	}
+	if c.RemoteSiteRoutes != nil {
+		routes, err := c.RemoteSiteRoutes()
+		if err != nil {
+			return "", err
+		}
+		for _, p := range routes {
+			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p.Overlaps(config.TunnelNetwork) {
+				return "", fmt.Errorf("invalid remote site route")
+			}
+			body += fmt.Sprintf("push \"route %s %s\"\n", p.Addr(), mask(p.Bits()))
+		}
+	}
+	return body, nil
+}
+
+// VerifyConfig detects a rolled-back or externally changed file before publication is confirmed.
+func (c *Controller) VerifyConfig() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	config, err := ReadConfig(c.Dir)
+	if err != nil {
+		return err
+	}
+	want, err := c.render(config)
+	if err != nil {
+		return err
+	}
+	got, err := os.ReadFile(filepath.Join(c.Dir, "server.conf"))
+	if err != nil {
+		return err
+	}
+	if string(got) != want {
+		return fmt.Errorf("OpenVPN configuration does not match site routing")
+	}
+	return nil
 }

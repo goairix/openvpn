@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"openvpn-management/internal/domain"
 	"testing"
 
 	"openvpn-management/internal/gateway"
@@ -110,5 +111,29 @@ func TestCanceledPublishStillIsolates(t *testing.T) {
 	result := New(snapshots{1: old, 2: {Version: 2}}, peer).PublishLatest(ctx)
 	if result.State != "isolated" || len(result.Active.Isolated) != 1 || result.Active.Isolated[0] != ip {
 		t.Fatalf("canceled publish did not isolate the device: %+v", result)
+	}
+}
+
+func TestWireGuardLostAcknowledgement(t *testing.T) {
+	desired := gateway.Snapshot{Version: 2, WireGuard: &domain.WireGuardPolicy{Config: domain.WireGuardConfig{Enabled: true, Port: 51820, PublicHost: "vpn.example.com", TunnelNetwork: netip.MustParsePrefix("10.90.0.0/24"), MTU: 1420}}}
+	digest, err := gateway.SnapshotDigest(desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		runtime *gateway.RuntimeStatus
+		paused  bool
+		applied bool
+	}{
+		{"old gateway", nil, false, false}, {"pending", &gateway.RuntimeStatus{Version: 2, Digest: digest, Pending: true}, false, false}, {"barrier", &gateway.RuntimeStatus{Version: 2, Digest: digest}, true, false}, {"complete", &gateway.RuntimeStatus{Version: 2, Digest: digest}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := &fakeGateway{status: gateway.PolicyStatus{Version: 2, Digest: digest, Runtime: tc.runtime, ConfigPaused: tc.paused}}
+			result := New(snapshots{2: desired}, peer).PublishLatest(context.Background())
+			if (result.State == "applied") != tc.applied {
+				t.Fatalf("incorrect confirmation: %+v", result)
+			}
+		})
 	}
 }

@@ -80,8 +80,8 @@ func TestSitePublicationBarrierCallbacks(t *testing.T) {
 		_ = exec.Command("nft", "delete", "table", "inet", managedTable).Run()
 		_ = exec.Command("nft", "delete", "table", "inet", configBarrierTable).Run()
 	})
-	firewall.PrepareSites = func(ctx context.Context, _ Snapshot) (bool, error) { return true, firewall.ConfigBarrier(ctx, true) }
-	firewall.CompleteSites = func(ctx context.Context) error { return firewall.ConfigBarrier(ctx, false) }
+	firewall.PrepareRuntime = func(ctx context.Context, _ Snapshot) (bool, error) { return true, firewall.ConfigBarrier(ctx, true) }
+	firewall.CompleteRuntime = func(ctx context.Context) error { return firewall.ConfigBarrier(ctx, false) }
 	status, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 1})
 	if err != nil || status.ConfigPaused {
 		t.Fatal(status, err)

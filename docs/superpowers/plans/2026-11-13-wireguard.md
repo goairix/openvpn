@@ -126,16 +126,16 @@
 - `runtimegateway.Open(root string,vpn *runtimevpn.Runtime,wg *runtimewg.Runtime,barrier func(context.Context,bool) error) (*Coordinator,error)`；`Prepare(ctx context.Context,snapshot domain.Snapshot) (bool,error)`、`Complete(ctx context.Context) error`、`Status(ctx context.Context) (gateway.RuntimeStatus,error)`。
 - Firewall 的 PrepareSites/CompleteSites 替换为同签名 PrepareRuntime/CompleteRuntime，并新增 `ReadRuntime func(context.Context) (RuntimeStatus,error)`；沿用 ApplyPolicy/ReadPolicy/Isolate 与 publish.Gateway，不新增第二个发布器。
 
-- [ ] **先写失败测试** `TestWireGuardPublishStages`、`TestWireGuardLostAcknowledgement`、`TestWireGuardRecovery`：分别注入持久化、peer、路由、nft、读回、解除屏障失败以及进程重开；模拟同版本重试、旧版本请求、nft 成功但 peer 不匹配。
+- [x] **先写失败测试** `TestWireGuardPublishStages`、`TestWireGuardLostAcknowledgement`、`TestWireGuardRecovery`：单元测试覆盖持久化、peer、读回失败与进程重开；路由、nft 和屏障命令的真实故障注入在任务 8 执行；模拟同版本重试、旧版本请求、nft 成功但 peer 不匹配。
   ```go
   if result.State == "applied" && (actual.Runtime == nil || actual.Runtime.Pending) { t.Fatal("false confirmation") }
   if staleApplied || revokedPeerRestored { t.Fatal("revocation rolled back") }
   ```
-- [ ] **观察失败：** `go test ./internal/runtimegateway ./internal/publish ./internal/gateway -run 'TestWireGuard' -count=1`，预期新状态确认/恢复能力缺失。
-- [ ] **实现阶段协调：** 网关受限目录持久化完整无私钥期望快照及阶段：待准备→已准备→已核验→已完成。现有 Firewall 锁内先开启屏障，再调用两个运行时准备，再替换 nft，读回两协议配置/路由和摘要后解除屏障。调用 runtimevpn.PrepareSites/CompleteSites 时，内部只允许保持屏障，最终解除由协调器负责；禁止回调重新获取 Firewall 锁。ReadPolicy 实时结合 runtime 核验，不能只返回旧成功收据；任何失败保留阶段供幂等重试。Publisher 的成功条件必须同时要求 Blocked=false、ConfigPaused=false、无隔离及 runtime 确认，不能用 ApplyPolicy 未返回错误来豁免屏障检查。
-- [ ] **补齐恢复行为：** 启动先封锁两接口，再恢复阶段并等待控制面最新期望；不自动打开旧快照流量。权限失败隔离按两协议所有失权地址执行；纯授权变更无需改 peer 或重启 OpenVPN。WG-only 启动不要求配置 OpenVPN；已有 OpenVPN 站点配置流程保持受统一屏障保护。配置回退沿用旧监听设置时，重新套用当前 peer/授权，禁止简单恢复包含旧 key 的整份文件。
-- [ ] **验证：** `go test ./internal/runtimegateway ./internal/runtimevpn ./internal/publish ./internal/gateway`，以及这些包的 `go test -race`；测试屏障已存在但只覆盖旧接口时必须补齐另一接口，不能按“表存在”跳过升级。
-- [ ] **提交：** `feat: coordinate dual VPN publication and recovery`。
+- [x] **观察失败：** `go test ./internal/runtimegateway ./internal/publish ./internal/gateway -run 'TestWireGuard' -count=1`，预期新状态确认/恢复能力缺失。
+- [x] **实现阶段协调：** 网关受限目录持久化完整无私钥期望快照及阶段：待准备→已准备→已核验→已完成。现有 Firewall 锁内先开启屏障，再调用两个运行时准备，再替换 nft，读回两协议配置/路由和摘要后解除屏障。调用 runtimevpn.PrepareSites/CompleteSites 时，内部只允许保持屏障，最终解除由协调器负责；禁止回调重新获取 Firewall 锁。ReadPolicy 实时结合 runtime 核验，不能只返回旧成功收据；任何失败保留阶段供幂等重试。Publisher 的成功条件必须同时要求 Blocked=false、ConfigPaused=false、无隔离及 runtime 确认，不能用 ApplyPolicy 未返回错误来豁免屏障检查。
+- [x] **补齐恢复行为：** 启动先封锁两接口，再恢复阶段并等待控制面最新期望；不自动打开旧快照流量。权限失败隔离按两协议所有失权地址执行；纯授权变更无需改 peer 或重启 OpenVPN。WG-only 启动不要求配置 OpenVPN；已有 OpenVPN 站点配置流程保持受统一屏障保护。配置回退沿用旧监听设置时，重新套用当前 peer/授权，禁止简单恢复包含旧 key 的整份文件。
+- [x] **验证：** `go test ./internal/runtimegateway ./internal/runtimevpn ./internal/publish ./internal/gateway`，以及这些包的 `go test -race`；测试屏障已存在但只覆盖旧接口时必须补齐另一接口，不能按“表存在”跳过升级。
+- [x] **提交：** `feat: coordinate dual VPN publication and recovery`。
 
 ### Task 5：用户/站点签发、重复下载与吊销
 

@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"openvpn-management/internal/gateway"
+	"openvpn-management/internal/runtimegateway"
 	"openvpn-management/internal/runtimevpn"
+	"openvpn-management/internal/runtimewg"
 )
 
 func main() {
@@ -53,13 +55,21 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		firewall.PrepareSites = func(ctx context.Context, snapshot gateway.Snapshot) (bool, error) {
-			return runtime.PrepareSites(ctx, snapshot, firewall.ConfigBarrier)
+		wg, err := runtimewg.Open(args[3])
+		if err != nil {
+			return err
 		}
-		firewall.CompleteSites = func(ctx context.Context) error { return runtime.CompleteSites(ctx, firewall.ConfigBarrier) }
+		coordinator, err := runtimegateway.Open(args[3], runtime, wg, firewall.ConfigBarrier)
+		if err != nil {
+			return err
+		}
+		firewall.PrepareRuntime = coordinator.Prepare
+		firewall.CompleteRuntime = coordinator.Complete
+		firewall.ReadRuntime = coordinator.Status
 		mux := http.NewServeMux()
 		firewall.Register(mux)
 		runtime.Register(mux)
+		wg.Register(mux)
 		go runtime.RefreshCRL(ctx)
 		return gateway.Serve(ctx, args[2], mux)
 	}

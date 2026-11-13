@@ -71,7 +71,7 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 		}
 	}
 	result.Active = active
-	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && (!active.ConfigPaused || applyErr == nil) && len(active.Isolated) == 0 {
+	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && !active.ConfigPaused && len(active.Isolated) == 0 && runtimeConfirmed(desired, active) {
 		result.State = "applied"
 		return result
 	}
@@ -139,4 +139,11 @@ func covered(prefix netip.Prefix, allowed []netip.Prefix) bool {
 // Status returns the state reported by the actual gateway.
 func (p *Publisher) Status(ctx context.Context) (gateway.PolicyStatus, error) {
 	return p.gateway.ReadPolicy(ctx)
+}
+
+func runtimeConfirmed(desired gateway.Snapshot, active gateway.PolicyStatus) bool {
+	if active.Runtime == nil {
+		return desired.WireGuard == nil
+	}
+	return !active.Runtime.Pending && active.Runtime.Version == desired.Version && active.Runtime.Digest == active.Digest
 }

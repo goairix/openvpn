@@ -18,8 +18,16 @@ import (
 type DevicePolicy = domain.DevicePolicy
 type Snapshot = domain.Snapshot
 
+// RuntimeStatus confirms the protocol adapters at the same policy generation.
+type RuntimeStatus struct {
+	Version uint64
+	Digest  string
+	Pending bool
+}
+
 // PolicyStatus identifies the rules active in the kernel.
 type PolicyStatus struct {
+	Runtime  *RuntimeStatus `json:",omitempty"`
 	Version  uint64
 	Digest   string
 	Isolated []netip.Addr
@@ -31,11 +39,12 @@ type PolicyStatus struct {
 
 // Firewall serializes changes to the managed nftables table on one gateway.
 type Firewall struct {
-	// PrepareSites/CompleteSites coordinate route files while the versioned policy lock is held.
-	PrepareSites  func(context.Context, Snapshot) (bool, error)
-	CompleteSites func(context.Context) error
-	mu            sync.Mutex
-	interfaces    Interfaces
+	// PrepareRuntime/CompleteRuntime coordinate route files while the versioned policy lock is held.
+	PrepareRuntime  func(context.Context, Snapshot) (bool, error)
+	CompleteRuntime func(context.Context) error
+	ReadRuntime     func(context.Context) (RuntimeStatus, error)
+	mu              sync.Mutex
+	interfaces      Interfaces
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -95,7 +104,21 @@ func (f *Firewall) ReadPolicy(ctx context.Context) (PolicyStatus, error) {
 	if err == nil && !exists {
 		return status, fmt.Errorf("managed firewall table missing")
 	}
+	if err == nil {
+		status = f.withRuntime(ctx, status)
+	}
 	return status, err
+}
+
+func (f *Firewall) withRuntime(ctx context.Context, status PolicyStatus) PolicyStatus {
+	if f.ReadRuntime != nil {
+		runtime, err := f.ReadRuntime(ctx)
+		if err != nil {
+			runtime.Pending = true
+		}
+		status.Runtime = &runtime
+	}
+	return status
 }
 
 // ApplyPolicy atomically replaces the managed table and verifies the applied version.
@@ -119,14 +142,14 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 		return current, fmt.Errorf("policy version %d conflicts with active version %d", desired.Version, current.Version)
 	}
 	prepared := false
-	if f.PrepareSites != nil {
-		prepared, err = f.PrepareSites(ctx, snapshot)
+	if f.PrepareRuntime != nil {
+		prepared, err = f.PrepareRuntime(ctx, snapshot)
 		if err != nil {
 			return current, err
 		}
 	}
-	if exists && current.Version == desired.Version && !current.Blocked && !prepared {
-		return current, nil
+	if exists && current.Version == desired.Version && !current.Blocked && !current.ConfigPaused && !prepared {
+		return f.withRuntime(ctx, current), nil
 	}
 	if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
 		return current, err
@@ -135,13 +158,13 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	if err == nil && (!exists || actual.Version != desired.Version || actual.Digest != desired.Digest || actual.Blocked) {
 		err = fmt.Errorf("unable to confirm policy version %d", desired.Version)
 	}
-	if err == nil && prepared && f.CompleteSites != nil {
-		err = f.CompleteSites(ctx)
+	if err == nil && (prepared || current.ConfigPaused || current.Blocked) && f.CompleteRuntime != nil {
+		err = f.CompleteRuntime(ctx)
 		if err == nil {
 			actual, _, err = readPolicy(ctx)
 		}
 	}
-	return actual, err
+	return f.withRuntime(ctx, actual), err
 }
 
 func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {

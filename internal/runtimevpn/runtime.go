@@ -43,7 +43,7 @@ func Open(dir, host string) (*Runtime, error) {
 		return nil, err
 	}
 	r := &Runtime{dir: dir, host: host, pki: pki}
-	r.instance = &instance.Controller{Dir: dir, Restart: r.restart, SiteRoutes: r.siteRoutes}
+	r.instance = &instance.Controller{Dir: dir, Restart: r.restart, SiteRoutes: r.siteRoutes, RemoteSiteRoutes: r.remoteSiteRoutes}
 	return r, nil
 }
 
