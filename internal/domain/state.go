@@ -30,6 +30,9 @@ type User struct {
 
 // State is the consistent business view used to build the next policy snapshot.
 type State struct {
+	// Sites and ResourceSites preserve remote network ownership independently of user accounts.
+	Sites         map[string]Site   `json:",omitempty"`
+	ResourceSites map[string]string `json:",omitempty"`
 	// AccessVersion marks the one-time migration from unrestricted administrators.
 	AccessVersion     int
 	Users             []User
@@ -106,6 +109,8 @@ type Grant struct {
 
 // Device is a user's credential binding and assigned tunnel address.
 type Device struct {
+	// SiteID marks a site credential; its UserID must remain empty.
+	SiteID   string `json:",omitempty"`
 	UserID   string
 	TunnelIP netip.Addr
 	Enabled  bool

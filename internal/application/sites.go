@@ -1,0 +1,72 @@
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"openvpn-management/internal/domain"
+	"strings"
+)
+
+// SaveSite mutates routing ownership atomically with authorization and its audit event.
+func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) (domain.Site, error) {
+	site.Name = strings.TrimSpace(site.Name)
+	if site.Name == "" || len(site.Name) > 256 || len(site.Prefixes) == 0 || len(site.Prefixes) > 64 {
+		return domain.Site{}, fmt.Errorf("请填写站点名称及 1–64 个 IPv4 网段")
+	}
+	creating := site.ID == ""
+	if creating {
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return domain.Site{}, err
+		}
+		site.ID = "site-" + hex.EncodeToString(id[:])
+	}
+	for i := range site.Prefixes {
+		site.Prefixes[i] = site.Prefixes[i].Masked()
+	}
+	err := s.Update(ctx, actor, fmt.Sprintf("site.save %s name=%q", site.ID, site.Name), func(state *domain.State) error {
+		if !state.User(actor).Can(domain.ModuleSites) {
+			return domain.ErrForbidden
+		}
+		if !creating {
+			old, ok := state.Sites[site.ID]
+			if !ok || old.Deleted {
+				return fmt.Errorf("站点不存在")
+			}
+		}
+		if state.Instance == nil {
+			return fmt.Errorf("请先配置 VPN")
+		}
+		if state.Sites == nil {
+			state.Sites = make(map[string]domain.Site)
+		}
+		site.Deleted = false
+		state.Sites[site.ID] = site
+		return state.ValidateSites()
+	})
+	return site, err
+}
+
+// DeleteSite preserves the identity for credential revocation and refuses dangling resources.
+func (s *Service) DeleteSite(ctx context.Context, actor, id string) error {
+	return s.Update(ctx, actor, "site.delete "+id, func(state *domain.State) error {
+		if !state.User(actor).Can(domain.ModuleSites) {
+			return domain.ErrForbidden
+		}
+		site, ok := state.Sites[id]
+		if !ok || site.Deleted {
+			return fmt.Errorf("站点不存在")
+		}
+		for _, owner := range state.ResourceSites {
+			if owner == id {
+				return fmt.Errorf("请先处理引用此站点的资源")
+			}
+		}
+		site.Deleted = true
+		site.Enabled = false
+		state.Sites[id] = site
+		return nil
+	})
+}

@@ -75,6 +75,8 @@ func checkRepository(t *testing.T, open func(context.Context) (*store.Store, err
 	addresses := domain.ResourceAddresses{netip.MustParsePrefix("10.1.0.1/32"), netip.MustParsePrefix("10.2.0.0/24")}
 	if err := services[0].Update(ctx, "test", "resource.seed", func(s *domain.State) error {
 		s.Resources = map[string]domain.ResourceAddresses{"a": addresses}
+		s.Sites = map[string]domain.Site{"site-test": {ID: "site-test", Name: "Home", Enabled: true, Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("10.2.0.0/16")}}}
+		s.ResourceSites = map[string]string{"a": "site-test"}
 		s.AccessVersion = 1
 		s.Users[0].Admin = true
 		s.Users[0].Modules = []domain.Module{domain.ModuleAccounts, domain.ModuleAudit}
@@ -85,6 +87,9 @@ func checkRepository(t *testing.T, open func(context.Context) (*store.Store, err
 	state, err = services[1].State(ctx)
 	if err != nil || !slices.Equal(state.Resources["a"], addresses) {
 		t.Fatalf("resource persistence: %v, %v", state.Resources, err)
+	}
+	if state.Sites["site-test"].Name != "Home" || state.ResourceSites["a"] != "site-test" {
+		t.Fatal("site ownership not persisted")
 	}
 	if state.AccessVersion != 1 || !state.Users[0].Can(domain.ModuleAudit) || state.Users[0].Can(domain.ModuleVPN) {
 		t.Fatal("module grants not persisted")

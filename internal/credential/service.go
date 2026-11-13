@@ -168,21 +168,5 @@ func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 }
 
 func allocate(network netip.Prefix, devices []policy.Device) (netip.Addr, error) {
-	network = network.Masked()
-	if !network.Addr().Is4() || network.Bits() < 8 || network.Bits() > 29 {
-		return netip.Addr{}, fmt.Errorf("invalid configured tunnel network")
-	}
-	used := make(map[netip.Addr]bool)
-	for _, device := range devices {
-		if !device.Revoked {
-			used[device.TunnelIP] = true
-		}
-	}
-	// Skip the subnet address, server address, and broadcast address.
-	for ip := network.Addr().Next().Next(); network.Contains(ip.Next()); ip = ip.Next() {
-		if !used[ip] {
-			return ip, nil
-		}
-	}
-	return netip.Addr{}, fmt.Errorf("tunnel network has no available device addresses")
+	return domain.AllocateTunnelIP(network, devices)
 }

@@ -35,6 +35,9 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 		if err := mutate(state); err != nil {
 			return domain.Snapshot{}, err
 		}
+		if err := state.ValidateSites(); err != nil {
+			return domain.Snapshot{}, err
+		}
 		users := make([]policy.User, 0, len(state.Users))
 		for _, user := range state.Users {
 			membership := state.Memberships[user.ID]
@@ -42,7 +45,7 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 		}
 		snapshot, err := policy.BuildSnapshot(version, policy.State{
 			Users: users, Devices: state.Devices, DepartmentParents: state.DepartmentParents,
-			Resources: state.Resources, Grants: state.Grants,
+			Resources: state.Resources, Grants: state.Grants, Sites: state.Sites, ResourceSites: state.ResourceSites,
 		})
 		snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
 		return snapshot, err

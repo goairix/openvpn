@@ -9,6 +9,8 @@ import (
 type Module string
 
 const (
+	// ModuleSites permits managing remote network gateways and their credentials.
+	ModuleSites Module = "sites"
 	// ModuleSessions permits viewing live VPN connections.
 	ModuleSessions Module = "sessions"
 	// ModuleAccounts permits managing ordinary user accounts.
@@ -27,7 +29,7 @@ var ErrForbidden = errors.New("没有执行此操作的管理权限")
 
 func (m Module) Valid() bool {
 	switch m {
-	case ModuleSessions, ModuleAccounts, ModuleResources, ModuleVPN, ModuleDirectory, ModuleAudit:
+	case ModuleSites, ModuleSessions, ModuleAccounts, ModuleResources, ModuleVPN, ModuleDirectory, ModuleAudit:
 		return true
 	}
 	return false

@@ -33,8 +33,10 @@ type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {
-	Users   []User
-	Devices []Device
+	Sites         map[string]domain.Site
+	ResourceSites map[string]string
+	Users         []User
+	Devices       []Device
 	// DepartmentParents maps each known department to its parent. Roots use an empty parent.
 	DepartmentParents map[string]string
 	Resources         map[string]domain.ResourceAddresses
@@ -117,13 +119,19 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		}
 		destinations := make([]netip.Prefix, 0, len(ids))
 		for _, id := range ids {
+			if owner := state.ResourceSites[id]; owner != "" {
+				site := state.Sites[owner]
+				if !site.Enabled || site.Deleted {
+					continue
+				}
+			}
 			destinations = append(destinations, state.Resources[id]...)
 		}
 		userAccess[user.ID] = compactPrefixes(destinations)
 	}
 	snapshot := gateway.Snapshot{Version: version}
 	for _, device := range state.Devices {
-		if destinations, enabled := userAccess[device.UserID]; device.Enabled && enabled {
+		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" && device.Enabled && enabled {
 			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{TunnelIP: device.TunnelIP, Destinations: destinations})
 		}
 	}
@@ -184,6 +192,12 @@ func UserResources(state domain.State, user domain.User) ([]Resource, error) {
 		return nil, err
 	}
 	for _, id := range ids {
+		if owner := state.ResourceSites[id]; owner != "" {
+			site := state.Sites[owner]
+			if !site.Enabled || site.Deleted {
+				continue
+			}
+		}
 		addresses := state.Resources[id]
 		name := state.ResourceNames[id]
 		if name == "" {
