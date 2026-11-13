@@ -8,6 +8,7 @@ import (
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/store"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,14 @@ func TestSiteCredentialLifecycle(t *testing.T) {
 	snapshot, err := app.Latest(ctx)
 	if err != nil || len(snapshot.Sites) != 1 {
 		t.Fatal("site not published", err)
+	}
+	cfg := domain.WireGuardConfig{Enabled: true, PublicHost: "203.0.113.9", Port: 51820, MTU: 1420, TunnelNetwork: netip.MustParsePrefix("10.90.0.0/24")}
+	if err = app.SaveWireGuard(ctx, "local:admin", cfg); err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := svc.DownloadForSite(ctx, "local:admin", site.ID)
+	if err != nil || !strings.Contains(mixed.Profile, "route 10.90.0.0 255.255.255.0 vpn_gateway") {
+		t.Fatal("missing cross-protocol return route", err)
 	}
 	site.Enabled = false
 	if _, err = app.SaveSite(ctx, "local:admin", site); err != nil {

@@ -135,7 +135,7 @@ type kernelRoute struct {
 }
 
 func (r *Runtime) routes(ctx context.Context) ([]kernelRoute, error) {
-	data, err := r.run(ctx, "ip", "-j", "-4", "route", "show", "table", "main")
+	data, err := r.run(ctx, "ip", "-N", "-j", "-4", "route", "show", "table", "main")
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +211,13 @@ func (r *Runtime) Apply(ctx context.Context, d *domain.WireGuardPolicy) error {
 		return err
 	}
 	if link == nil {
-		if _, err = r.run(ctx, "ip", "link", "add", "dev", interfaceName, "alias", interfaceOwner, "type", "wireguard"); err != nil {
+		if _, err = r.run(ctx, "ip", "link", "add", "dev", interfaceName, "type", "wireguard"); err != nil {
 			return err
+		}
+		// Older iproute2 silently ignores alias during link creation; set it explicitly.
+		if _, err = r.run(ctx, "ip", "link", "set", "dev", interfaceName, "alias", interfaceOwner); err != nil {
+			_, cleanup := r.run(context.WithoutCancel(ctx), "ip", "link", "del", "dev", interfaceName)
+			return errors.Join(err, cleanup)
 		}
 	}
 	private, _, err := r.key("server", false)
@@ -357,7 +362,7 @@ func (r *Runtime) verify(ctx context.Context, d *domain.WireGuardPolicy) error {
 		if len(parts) < 2 {
 			return fmt.Errorf("invalid WireGuard allowed-ips response")
 		}
-		actual[parts[0]] = strings.Join(parts[1:], "")
+		actual[parts[0]] = strings.Join(parts[1:], ",")
 	}
 	if len(actual) != len(d.Peers) {
 		return fmt.Errorf("WireGuard peer count mismatch")

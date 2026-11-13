@@ -40,7 +40,7 @@ func TestWireGuardVerifyAddress(t *testing.T) {
 			return []byte("51820"), nil
 		case "wg show wg-vpn allowed-ips":
 			return nil, nil
-		case "ip -j -4 route show table main":
+		case "ip -N -j -4 route show table main":
 			return []byte(`[{"dst":"10.90.0.0/24","dev":"wg-vpn","protocol":186}]`), nil
 		case "ip -j -4 address show dev wg-vpn":
 			return []byte(`[{"ifname":"wg-vpn","addr_info":[]}]`), nil

@@ -1,0 +1,52 @@
+# WireGuard 开发验收与待部署检查
+
+日期：2026-11-13。对应[设计](2026-11-13-wireguard-design.md)、[实施计划](../plans/2026-11-13-wireguard.md)及[部署文档](../../operations/wireguard.md)。本记录区分隔离开发验收与用户实际网络验收。
+
+## 已执行检查
+
+| 范围 | 实际检查与结果 |
+|---|---|
+| Go | `go test ./...`、`go vet ./...`、两个入口 build 通过；admin、credential、application、runtimewg、runtimegateway、runtimevpn、gateway、publish、policy 的 race 通过 |
+| 仓储 | SQLite 和专用 PostgreSQL 16 容器的 `TestRepositoryContract`、`TestWireGuardRepository` 通过，PostgreSQL 实际运行，未跳过 |
+| 前端 | npm ci（隔离缓存）和 build 通过；wireguard、sites、portal、disconnect 四个浏览器流程通过；窄屏检查、键盘协议选择、下载文件名、个人/管理端与模块限制覆盖。构建仍有大包提示 |
+| 密钥与运行时 | 真 Linux `TestWireGuardRuntimeLinux` 通过：生成 key 被 wg 接受；实际 syncconf、接口/路由/peer 读回、站点配置导出、路由丢失检测及修复、重开/撤销/停用 |
+| 真实流量 | `TestWireGuardOnlineRevocation` 与 `TestWireGuardMixedProtocols` 通过，分别覆盖 WG→WG、OVPN→WG、WG→OVPN；复用两用户两站点、独立网络命名空间、真实 OpenVPN/WireGuard 和应用 TCP/UDP 回显 |
+| 在线撤权 | 保持已有 TCP/UDP；撤销资源 A，记录版本 2 确认时间，此后应用报文超时阻断；资源 B 的 TCP/UDP 保持可达。第二用户/站点不受影响 |
+| 身份边界 | 用户冒用其他用户/站点源地址、站点冒用用户、用户互访、站点主动跨站点均拒绝；站点消失和错误出口路由不能泄漏流量；宽泛 established 规则不能绕过检查，测试路径不存在 flowtable |
+| 吊销与换 key | 真隧道移除 peer 后原流量阻断；新公钥安装后旧私钥不能恢复访问；替换客户端 key 后仅当前授权恢复 |
+| OpenVPN 回归 | `TestOpenVPNOnlineRevocation` 与 `TestSiteOpenVPNRevocation` 的 route/nat 子用例、实际 nft 发布/启动屏障回归通过 |
+| systemd 故障 | `wireguard-systemd.py prepare` 四处故障注入（peer、route、nft、解除屏障）均保持两个接口阻断；同版本重试恢复。丢弃 HTTP 响应后读回恢复，旧 peer 吊销/换 key，WG-only 独立 systemd 服务重启通过 |
+| systemd 重启 | 实际重启专用 QEMU VM，控制面先停用以检查启动默认拒绝，再启动控制面；`verify` 通过，server key 摘要不变、已吊销 peer 未复活、站点路由及发布恢复、OpenVPN 服务 active |
+
+隔离环境：Ubuntu 22.04.5 ARM64，Linux 5.15.0-203-generic、OpenVPN 2.6.22、wireguard-tools 1.0.20210914。所有命名空间、systemd 故障和重启都在 hostname=`openvpn-systemd-test` 的专用虚拟机运行；未修改用户公网/家庭服务器、公司 OpenVPN Connect、macOS 路由或 DNS。
+
+真实测试发现并修复：iproute2 在创建接口时忽略 alias（改为单独设置并核验）；wg AllowedIPs 输出以空格分隔；iproute2 将路由协议 186 显示为名称（强制数字读回）；OpenVPN 站点下载补上 WireGuard 用户池回程。测试回显服务使用 IP_PKTINFO 保留 UDP 目标资源地址，避免误把另一资源的回包当作同一资源。
+
+复跑命令（仅隔离 Linux，具备 Go 时）：
+
+```bash
+sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 OPENVPN_INTEGRATION=1 \
+  go test -count=1 -v ./internal/gateway \
+  -run 'Test(WireGuard|SiteOpenVPNRevocation|OpenVPNOnlineRevocation|ApplyPolicyLinux|SitePublicationBarrierCallbacks)'
+sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 \
+  go test -count=1 -v ./internal/runtimewg -run TestWireGuardRuntimeLinux
+sudo python3 deploy/linux/tests/wireguard-systemd.py prepare
+# 只重启专用 VM；源码/脚本放在持久目录，不放 /tmp。
+sudo reboot
+sudo python3 deploy/linux/tests/wireguard-systemd.py verify
+```
+
+本次在 macOS 交叉编译 Linux ARM64 测试二进制和 gateway，通过 SSH 传到上述 VM，再在 unshare 内执行相同测试入口；进程退出码为 0，无 skip。systemd 脚本在首次失败时有人工修正测试编排（响应 Status 包装、异步 socket 等待、新命名空间 version=0 默认拒绝），最终 prepare/verify 完整通过。没有把测试脚本故障当作产品通过证据。
+
+## 待实际部署后验收
+
+以下尚未执行，不能据 Linux 结果勾选：
+
+- [ ] 公网真实域名/IP、UDP 安全组、独立用户池确认；域名全部解析结果不落入客户端 AllowedIPs。
+- [ ] 家庭 Windows Server 2025 安装服务，密钥 ACL 与签名/执行策略正确，SYSTEM 转发任务实际运行。
+- [ ] Windows 重启且无人登录后隧道建立，转发与弱主机设置在接口重建后恢复；访问本机 `192.168.10.10` 和另一台真实家庭设备。
+- [ ] VyOS `192.168.10.1` 实际版本/过滤器核验；用户池经 `192.168.10.10` 回程正确，重启后路由保留。
+- [ ] macOS 在非家庭 LAN 的外部网络，**公司 Connect 全程维持连接**；开启/关闭家庭 WireGuard 前后公司业务与 DNS不变，家庭授权资源正确选路。
+- [ ] 实际 Windows/VyOS 链路中保持 TCP/UDP 后撤权、保留其他授权资源、吊销旧 key、站点断线恢复。
+
+限制：IPv4、单 WG 接口、每账号每协议一份凭证；不自动处理目标地址重叠，不实现家庭 DNS 分流，不推送新增 WireGuard 路由。新增范围/端点变更需重新下载导入。Windows 脚本未在实机执行，首次部署必须完成上述验收。

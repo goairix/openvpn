@@ -204,17 +204,17 @@
 
 **Interfaces:** 集成用例使用 `WIREGUARD_INTEGRATION=1` 显式开启，仅 Linux root/隔离 namespace 执行；systemd 脚本沿用 `site-systemd.py` 的专用 VM 主机名保护，并提供 `prepare`、`verify` 两个子命令供重启前后调用。
 
-- [ ] **先写失败流量测试：** `TestWireGuardOnlineRevocation`、`TestWireGuardMixedProtocols`、`TestWireGuardRecoveryLinux`。使用两用户、两站点和专用业务端点；每种协议组合建立持续双向 TCP/UDP 后撤去一个资源，记录网关确认时刻后的应用序号及超时，断言被撤资源阻断而另一授权资源仍持续可达。测试断言须来自真实应用报文，不只比对 nft 文本。
+- [x] **先写失败流量测试：** `TestWireGuardOnlineRevocation`、`TestWireGuardMixedProtocols`、`TestWireGuardRecoveryLinux`。使用两用户、两站点和专用业务端点；每种协议组合建立持续双向 TCP/UDP 后撤去一个资源，记录网关确认时刻后的应用序号及超时，断言被撤资源阻断而另一授权资源仍持续可达。测试断言须来自真实应用报文，不只比对 nft 文本。
   ```go
   if revokedTCPAfterConfirm > 0 || revokedUDPAfterConfirm > 0 { t.Fatal("revocation leaked") }
   if remainingResourcePackets == 0 { t.Fatal("unrelated authorized traffic stopped") }
   if spoofPackets > 0 || fallbackWANPackets > 0 || siteInitiatedPackets > 0 { t.Fatal("boundary bypass") }
   ```
-- [ ] **观察并修复失败：** 在隔离 Linux 运行 `sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway -run 'Test(WireGuard|SiteOpenVPNRevocation|OpenVPNOnlineRevocation)'`。实际 Linux 内核/wg/ip/nft/OpenVPN 版本和完整退出码留存；缺依赖或 skip 不能视为验收通过。
-- [ ] **覆盖攻击与异常路径：** 用户/站点伪造其他源、站点主动探测、网关本机访问、同/跨接口、站点接口消失、路由移除、宽泛 established 规则、流量卸载检查；持续流量下停用账号、吊销与换 key，旧 key 均不可恢复。grant-only 不重启已有隧道，公网发出的加密 WG 握手不被管理接口规则误阻断。
-- [ ] **真实 systemd：** 专用 VM 运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py prepare`，记录 nft/peer/路由阶段故障和丢失响应后的安全状态；重启该 VM 后运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py verify`。验证双接口启动默认拒绝、最新策略恢复、私钥不重生、旧 peer 不复活、WG-only 启动以及 OpenVPN 原有 systemd 回归。脚本不得在用户公网服务器上运行。
-- [ ] **全量检查：** `go test ./...`、`go vet ./...`、`go build ./cmd/openvpn-admin ./cmd/openvpn-gateway`；相关有状态包 race，SQLite/PostgreSQL 契约，前端 ci/build 和受影响浏览器流程。安全用例失败继续修复，记录各次小步提交，不以 mock 代替真实验收。
-- [ ] **提交：** `test: verify WireGuard isolation revocation and boot recovery`；记录已通过与待实机项目。
+- [x] **观察并修复失败：** 在隔离 Linux 运行 `sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway -run 'Test(WireGuard|SiteOpenVPNRevocation|OpenVPNOnlineRevocation)'`。实际 Linux 内核/wg/ip/nft/OpenVPN 版本和完整退出码留存；缺依赖或 skip 不能视为验收通过。
+- [x] **覆盖攻击与异常路径：** 用户/站点伪造其他源、站点主动探测、网关本机访问、同/跨接口、站点接口消失、路由移除、宽泛 established 规则、流量卸载检查；持续流量下停用账号、吊销与换 key，旧 key 均不可恢复。grant-only 不重启已有隧道，公网发出的加密 WG 握手不被管理接口规则误阻断。
+- [x] **真实 systemd：** 专用 VM 运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py prepare`，记录 nft/peer/路由阶段故障和丢失响应后的安全状态；重启该 VM 后运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py verify`。验证双接口启动默认拒绝、最新策略恢复、私钥不重生、旧 peer 不复活、WG-only 启动以及 OpenVPN 原有 systemd 回归。脚本不得在用户公网服务器上运行。
+- [x] **全量检查：** `go test ./...`、`go vet ./...`、`go build ./cmd/openvpn-admin ./cmd/openvpn-gateway`；相关有状态包 race，SQLite/PostgreSQL 契约，前端 ci/build 和受影响浏览器流程。安全用例失败继续修复，记录各次小步提交，不以 mock 代替真实验收。
+- [x] **提交：** `test: verify WireGuard isolation revocation and boot recovery`；记录已通过与待实机项目。
 
 ### Task 9：部署文档、Windows/VyOS 命令与双 VPN 实机验收
 

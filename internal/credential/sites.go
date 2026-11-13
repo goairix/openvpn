@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/gateway"
 	"reflect"
@@ -89,6 +90,19 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 	}
 	if err = s.Publish(ctx); err != nil {
 		return Delivery{}, err
+	}
+	// OpenVPN sites must return WireGuard users through the same gateway as well.
+	state, err = s.DB.State(ctx)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if !state.User(actor).Can(domain.ModuleSites) || !reflect.DeepEqual(state.Sites[id], site) {
+		return Delivery{}, fmt.Errorf("站点状态已变更")
+	}
+	if state.WireGuard != nil && state.WireGuard.Enabled {
+		prefix := state.WireGuard.TunnelNetwork
+		mask := net.CIDRMask(prefix.Bits(), 32)
+		profile = fmt.Sprintf("route %s %d.%d.%d.%d vpn_gateway\n", prefix.Addr(), mask[0], mask[1], mask[2], mask[3]) + profile
 	}
 	return Delivery{DeviceID: binding.ID, Profile: profile}, nil
 }
