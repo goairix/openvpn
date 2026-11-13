@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"openvpn-management/internal/application"
 	"openvpn-management/internal/domain"
+	"openvpn-management/internal/runtimevpn"
 	"openvpn-management/internal/store"
 )
 
@@ -35,7 +37,13 @@ func TestAdminAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	app := New(Options{DB: service})
+	app := New(Options{DB: service, Sessions: func(context.Context) ([]runtimevpn.Session, error) {
+		return []runtimevpn.Session{
+			{CommonName: "admin-device", RemoteAddress: "192.0.2.1:1194", ConnectedAt: time.Unix(1, 0)},
+			{CommonName: "admin-device", RemoteAddress: "192.0.2.2:1194", ConnectedAt: time.Unix(1, 0)},
+			{CommonName: "unknown-device", ConnectedAt: time.Unix(1, 0)},
+		}, nil
+	}})
 	send := func(method, path, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
 		if cookie != nil {
@@ -75,6 +83,7 @@ func TestAdminAccess(t *testing.T) {
 	}{
 		{"POST", "/api/users", "{}", adminCookie, "", 403},
 		{"GET", "/api/directory", "", aliceCookie, "", 403},
+		{"GET", "/api/sessions", "", aliceCookie, "", 403},
 		{"POST", "/api/devices/admin-device/download", "", aliceCookie, aliceCSRF, 405},
 		{"GET", "/api/me", "", aliceCookie, "", 200},
 		{"PATCH", "/api/users/local:admin", `{"Admin":false}`, adminCookie, adminCSRF, 400},
@@ -82,6 +91,16 @@ func TestAdminAccess(t *testing.T) {
 		if response := send(tc.method, tc.path, tc.body, tc.cookie, tc.csrf); response.Code != tc.code {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, response.Code, response.Body)
 		}
+	}
+	response := send("GET", "/api/sessions", "", adminCookie, "")
+	var sessions struct {
+		Available   bool
+		OnlineUsers int
+		Sessions    []struct{ UserID string }
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &sessions); response.Code != 200 || err != nil || !sessions.Available ||
+		sessions.OnlineUsers != 1 || len(sessions.Sessions) != 3 || sessions.Sessions[0].UserID != "local:admin" || sessions.Sessions[2].UserID != "" {
+		t.Fatalf("unexpected session identity and count: %s, %v", response.Body, err)
 	}
 	if err := service.Update(ctx, "local:admin", "role.promote", func(state *domain.State) error {
 		state.Users[1].Admin = true

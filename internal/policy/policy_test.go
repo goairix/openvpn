@@ -92,4 +92,9 @@ func TestUserResourcesKeepIdentity(t *testing.T) {
 	if err != nil || len(resources) != 2 || resources[0].ID != "host" || resources[1].ID != "range" || resources[0].Name != "Office" {
 		t.Fatalf("%+v %v", resources, err)
 	}
+	state.Grants = state.Grants[:1]
+	resources, err = UserResources(state, domain.User{ID: "u", Enabled: true})
+	if err != nil || len(resources) != 1 || resources[0].ID != "host" {
+		t.Fatalf("revocation lost direct access or retained inherited access: %+v %v", resources, err)
+	}
 }
