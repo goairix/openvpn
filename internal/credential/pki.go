@@ -1,0 +1,228 @@
+// Package credential manages the CA, device profiles and revocation material.
+package credential
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"sync"
+	"time"
+
+	"openvpn-management/internal/instance"
+)
+
+var (
+	deviceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+	remoteHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
+)
+
+type material struct {
+	Cert []byte
+	Key  []byte
+}
+
+type records struct {
+	CA      material
+	Server  material
+	Devices map[string]material
+	Revoked map[string]time.Time
+}
+
+// PKI serializes mutations to the on-disk CA and device records.
+type PKI struct {
+	dir string
+	mu  sync.Mutex
+}
+
+// Open initializes or reopens the instance PKI and reconciles public files.
+func Open(dir string) (*PKI, error) {
+	if err := os.MkdirAll(filepath.Join(dir, "ccd"), 0700); err != nil {
+		return nil, err
+	}
+	p := &PKI{dir: dir}
+	state, err := p.read()
+	if errors.Is(err, os.ErrNotExist) {
+		for _, name := range []string{"ca.crt", "server.crt", "server.key", "crl.pem"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("PKI state is missing but %s exists", name)
+			}
+		}
+		state = records{Devices: make(map[string]material), Revoked: make(map[string]time.Time)}
+		state.CA, err = generate("OpenVPN CA", material{}, true, 3650*24*time.Hour, 0)
+		if err != nil {
+			return nil, err
+		}
+		state.Server, err = generate("openvpn", state.CA, false, 825*24*time.Hour, x509.ExtKeyUsageServerAuth)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.save(state); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	for _, item := range []struct {
+		name, kind string
+		data       []byte
+	}{
+		{"ca.crt", "CERTIFICATE", state.CA.Cert},
+		{"server.crt", "CERTIFICATE", state.Server.Cert},
+		{"server.key", "EC PRIVATE KEY", state.Server.Key},
+	} {
+		if err := instance.WriteFile(filepath.Join(dir, item.name), pem.EncodeToMemory(&pem.Block{Type: item.kind, Bytes: item.data}), 0600); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.writeCRL(state); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *PKI) read() (records, error) {
+	var state records
+	data, err := os.ReadFile(filepath.Join(p.dir, "pki.json"))
+	if err != nil {
+		return state, err
+	}
+	return state, json.Unmarshal(data, &state)
+}
+
+func (p *PKI) save(state records) error {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return instance.WriteFile(filepath.Join(p.dir, "pki.json"), data, 0600)
+}
+
+func generate(name string, issuer material, ca bool, validity time.Duration, usage x509.ExtKeyUsage) (material, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return material{}, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return material{}, err
+	}
+	serial.Add(serial, big.NewInt(1))
+	now := time.Now().UTC()
+	template := &x509.Certificate{
+		SerialNumber: serial, Subject: pkix.Name{CommonName: name},
+		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(validity),
+		BasicConstraintsValid: true, IsCA: ca, KeyUsage: x509.KeyUsageDigitalSignature,
+	}
+	parent, signer := template, key
+	if ca {
+		template.KeyUsage |= x509.KeyUsageCertSign | x509.KeyUsageCRLSign
+		template.MaxPathLenZero = true
+	} else {
+		template.ExtKeyUsage = []x509.ExtKeyUsage{usage}
+		parent, err = x509.ParseCertificate(issuer.Cert)
+		if err != nil {
+			return material{}, err
+		}
+		signer, err = x509.ParseECPrivateKey(issuer.Key)
+		if err != nil {
+			return material{}, err
+		}
+	}
+	cert, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, signer)
+	if err != nil {
+		return material{}, err
+	}
+	data, err := x509.MarshalECPrivateKey(key)
+	return material{Cert: cert, Key: data}, err
+}
+
+// Issue returns the same device identity on retries and refuses revoked identities.
+func (p *PKI) Issue(name, host string, port uint16) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !deviceName.MatchString(name) || name == "DEFAULT" || !remoteHost.MatchString(host) || port == 0 {
+		return "", fmt.Errorf("invalid device name or VPN endpoint")
+	}
+	state, err := p.read()
+	if err != nil {
+		return "", err
+	}
+	if _, revoked := state.Revoked[name]; revoked {
+		return "", fmt.Errorf("device is revoked")
+	}
+	device, exists := state.Devices[name]
+	if !exists {
+		device, err = generate(name, state.CA, false, 365*24*time.Hour, x509.ExtKeyUsageClientAuth)
+		if err != nil {
+			return "", err
+		}
+		state.Devices[name] = device
+		if err := p.save(state); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("client\ndev tun\nproto udp4\nremote %s %d\nremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n",
+		host, port,
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.CA.Cert}),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: device.Cert}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: device.Key})), nil
+}
+
+// Revoke saves the permanent revocation before regenerating the CRL.
+func (p *PKI) Revoke(name string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state, err := p.read()
+	if err != nil {
+		return err
+	}
+	if _, exists := state.Devices[name]; !exists {
+		return nil
+	}
+	if _, revoked := state.Revoked[name]; !revoked {
+		state.Revoked[name] = time.Now().UTC()
+		if err := p.save(state); err != nil {
+			return err
+		}
+	}
+	return p.writeCRL(state)
+}
+
+func (p *PKI) writeCRL(state records) error {
+	issuer, err := x509.ParseCertificate(state.CA.Cert)
+	if err != nil {
+		return err
+	}
+	signer, err := x509.ParseECPrivateKey(state.CA.Key)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	list := &x509.RevocationList{Number: big.NewInt(now.UnixNano()), ThisUpdate: now.Add(-time.Minute), NextUpdate: now.Add(30 * 24 * time.Hour)}
+	for name, revoked := range state.Revoked {
+		cert, err := x509.ParseCertificate(state.Devices[name].Cert)
+		if err != nil {
+			return err
+		}
+		list.RevokedCertificateEntries = append(list.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: cert.SerialNumber, RevocationTime: revoked})
+	}
+	sort.Slice(list.RevokedCertificateEntries, func(i, j int) bool {
+		return list.RevokedCertificateEntries[i].SerialNumber.Cmp(list.RevokedCertificateEntries[j].SerialNumber) < 0
+	})
+	der, err := x509.CreateRevocationList(rand.Reader, list, issuer, signer)
+	if err != nil {
+		return err
+	}
+	return instance.WriteFile(filepath.Join(p.dir, "crl.pem"), pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0600)
+}
