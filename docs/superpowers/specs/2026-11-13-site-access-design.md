@@ -2,13 +2,13 @@
 
 ## 目标与部署场景
 
-公司电脑连接公网 OpenVPN 服务，经家庭 Windows Server 接入节点访问家庭设备。家庭出口为运营商 → 路由模式光猫 → VyOS → 交换机；Windows Server 运行在家庭 PVE 主机内。家庭侧主动建立隧道，无需为 Windows 开放公网入站端口。
+外部用户电脑连接公网 OpenVPN 服务，经家庭 Windows Server 接入节点访问家庭设备。家庭出口为运营商 → 路由模式光猫 → VyOS → 交换机；Windows Server 运行在家庭 PVE 主机内。家庭侧主动建立隧道，无需为 Windows 开放公网入站端口。
 
 本设计属于现有单公网网关、单 OpenVPN 实例的扩展。个人用户继续使用原来的账号、资源授权和下载流程。本文是待用户确认的方案，不表示已实现或已通过 Windows 验收。
 
 ## 推荐部署方式
 
-公司电脑 → 公网 VPN → 家庭 Windows Server 的 OpenVPN 隧道 → 家庭资源。
+外部用户电脑 → 公网 VPN → 家庭 Windows Server 的 OpenVPN 隧道 → 家庭资源。
 
 家庭 Windows Server 使用专用站点证书、固定隧道地址，以及固定或 DHCP 保留的 LAN 地址。采用 OpenVPN Community 客户端服务常驻运行，避免依赖交互登录的桌面会话；具体版本、驱动及服务启动方式必须通过 Windows Server 实机验证后写入部署说明。
 
@@ -16,7 +16,9 @@
 
 备选是在家庭 Windows 做源 NAT，减少修改 VyOS 的需求，但家庭资源将看到 Windows 的源地址，Windows NAT 的配置和恢复也增加维护成本。首轮以路由方案验收；若用户不能修改 VyOS，再调整方案，不同时实现两套未经验证的 Windows 自动配置流程。公网网关已有 NAT 模式仍适用于直接连接的业务网络；站点之间经同一隧道接口转发的流量不执行该 NAT。
 
-实际地址与 Windows Server 年份版本由用户提供。家里、公司、VPN 地址池不得存在影响目标选路的重叠；首轮不提供重叠网段地址映射。若公司与家庭网段冲突，先明确改址或限定 /32 选路的可行性，不能宣称普通 CIDR 路由必然可用。
+已确认家庭参数：Windows Server 2025 Datacenter 24H2，OS Build 26100.32690，LAN IP `192.168.10.10`；VyOS LAN IP `192.168.10.1`；家庭站点网段 `192.168.10.0/24`。Windows 功能体验包为 1000.26100.275.0。访问者可能在任何外部网络，来源网段不固定。用户确认允许配置 VyOS 回程路由，首轮采用上述路由方案。
+
+2026-11-13 只读查询本地演示实例得到 VPN 地址池 `10.8.0.0/24`、现有业务路由 `10.30.0.0/24`、转发方式 route。此结果不代表未来公网生产实例配置；正式接入时必须重新核对地址池。家庭、访问者本地网络、VPN 地址池不得存在影响目标选路的重叠；首轮不提供重叠网段地址映射。若访问者本地网络与家庭网段冲突，先明确改址或限定 /32 选路的可行性，不能宣称普通 CIDR 路由必然可用。
 
 ## 产品行为
 
@@ -83,3 +85,44 @@ OpenVPN 使用主机 route 将家庭网段送往 TUN，使用对应站点 CCD �
 
 - [OpenVPN 客户端后方网段与 route/iroute](https://openvpn.net/community-docs/expanding-the-scope-of-the-vpn-to-include-additional-machines-on-either-the-client-or-server-subnet/)。官方示例的 client-to-client 不直接用于本系统，必须保留本系统内核权限检查。
 - [Windows Server 路由服务](https://learn.microsoft.com/en-us/windows-server/remote/remote-access/remote-access)。仅证明平台提供 LAN 路由能力；具体虚拟网卡与服务配置仍需实测。
+
+## 家庭 VyOS 配置准备
+
+本节尚未在用户路由器执行。使用 IPv4 主路由表，未假定已有 VRF/PBR/防火墙配置。执行前在 VyOS 操作模式检查：
+
+```text
+show version
+show ip route 10.8.0.0/24
+show configuration commands | match "10.8.0.0/24"
+```
+
+仅当实际 VPN 地址池确认为 `10.8.0.0/24`、不存在冲突路由且 Windows 站点已经准备好转发时，增加回程路由：
+
+```text
+configure
+set protocols static route 10.8.0.0/24 next-hop 192.168.10.10
+compare
+commit
+save
+exit
+show ip route 10.8.0.0/24
+```
+
+预期 next-hop 为 `192.168.10.10`。不要将家庭直连网段 `192.168.10.0/24` 指向 Windows，也不更改默认出口路由。若发现已有其他 next-hop，不直接追加，以免产生意外 ECMP。应用前检查 compare 中没有其他人的未提交修改。
+
+撤销仅本次新增的下一跳（执行前核对它确由本次新增）：
+
+```text
+configure
+delete protocols static route 10.8.0.0/24 next-hop 192.168.10.10
+compare
+commit
+save
+exit
+```
+
+家庭目标设备应通过 VyOS 返回 VPN 网段。Windows 与家庭设备同一 LAN，正向可能不经过 VyOS，而回程经过 VyOS；必须检查同接口转发和现有状态防火墙是否允许此回程，不能假设只有 established 放行就足够。不清空或通用放宽 VyOS 防火墙；如有拦截，根据实际规则和站点网段制定限定规则。
+
+家庭 Windows 本机 `192.168.10.10` 的访问属于本机服务入站，其他家庭设备属于转发，两类均需单独验收。Windows IP 应固定或保留，默认网关为 VyOS；安装客户端、启用路由和重启需要保留 PVE 控制台作为维护入口。
+
+参考：[VyOS 静态路由命令](https://docs.vyos.io/en/1.4/configuration/protocols/static.html)。具体 VyOS 版本仍需上线时检查，但本节不预设版本相关的防火墙命令。
