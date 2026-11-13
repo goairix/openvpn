@@ -29,4 +29,16 @@ func TestLDAPLive(t *testing.T) {
 	if snapshot.DepartmentNames[child] != "Platform" || snapshot.DepartmentNames[snapshot.Departments[child]] != "Research" {
 		t.Fatalf("unexpected department hierarchy: %+v", snapshot)
 	}
+	if id := os.Getenv("OPENVPN_TEST_LDAP_CUSTOM_USER_ID"); id != "" {
+		source.Fields.UserID = "employeeNumber"
+		source.Fields.UserName = "displayName"
+		custom, err := source.Fetch(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(custom.Users) != 1 || custom.Users[0].ID != id || custom.Users[0].DisplayName != "Alice Custom" {
+			t.Fatalf("unexpected custom LDAP snapshot: %+v", custom)
+		}
+	}
+
 }
