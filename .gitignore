@@ -22,3 +22,6 @@
 
 /web/node_modules/
 /web/dist/
+
+# Local design previews
+/.superpowers/
