@@ -60,6 +60,7 @@ esac
 "@ | Set-Content (Join-Path $bin 'wireguard.exe')
 $global:changes=@()
 $global:otherServices=@()
+$global:failTask=$false
 function icacls.exe { $global:LASTEXITCODE=0 }
 function Get-NetIPInterface { param($InterfaceIndex,$AddressFamily)
     $i=[pscustomobject]@{InterfaceIndex=$InterfaceIndex;InterfaceAlias=$(if ($InterfaceIndex -eq 2) {'wg-012345abcdef'} else {'LAN'});Forwarding='Disabled';WeakHostSend='Disabled';WeakHostReceive='Disabled'}
@@ -76,7 +77,7 @@ function Start-Service { param($Name) }
 function Get-ScheduledTask { param($TaskName,$ErrorAction) if ($global:taskExists) { [pscustomobject]@{TaskName=$TaskName} } }
 function New-ScheduledTaskAction { param($Execute,$Argument) if ($Argument -notmatch 'ExpectedPublicKey') { throw 'Repair task missing credential guard' }; 'action' }
 function New-ScheduledTaskTrigger { param([switch]$AtStartup,[switch]$Once,$At,$RepetitionInterval) 'trigger' }
-function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$User,$RunLevel,[switch]$Force) $global:taskExists=$true }
+function Register-ScheduledTask { param($TaskName,$Action,$Trigger,$User,$RunLevel,[switch]$Force) if ($global:failTask) { throw 'Simulated task failure' }; $global:taskExists=$true }
 function Get-ScheduledTaskInfo { param($TaskName) [pscustomobject]@{LastTaskResult=0} }
 function Stop-ScheduledTask { param($TaskName) }
 function Unregister-ScheduledTask { param($TaskName,$Confirm) $global:taskExists=$false }
@@ -102,6 +103,10 @@ try {
     if ((Test-Path $installed) -or $global:taskExists -or $global:ruleExists -or $global:serviceType -ne 'Manual') { throw 'Uninstall did not restore owned state' }
     if (!($changes | Where-Object { $_.Index -eq 19 -and $_.Send -eq 'Disabled' })) { throw 'LAN settings not restored' }
     $global:serviceExists=$false
+    $global:failTask=$true; $failed=$false
+    try { & (Join-Path $package 'install.ps1') -Action Install } catch { $failed=$true }
+    if (!$failed -or !(Test-Path (Join-Path $installed 'installed.json'))) { throw 'Interrupted installation lost recovery state' }
+    $global:failTask=$false
     & (Join-Path $package 'install.ps1') -Action Install
     $owned=Get-Content -Raw (Join-Path $installed 'installed.json') | ConvertFrom-Json
     if (!$owned.CreatedService -or !(Test-Path $global:serviceMarker)) { throw 'Fresh install did not own its service' }
@@ -126,6 +131,10 @@ try {
     try { & (Join-Path $package 'install.ps1') -Action Uninstall } catch { $rejected=$true }
     if (!$rejected -or $changes.Count -ne $before) { throw 'Repeated uninstall modified interfaces' }
     $global:serviceExists=$true
+    "#!/bin/sh`nexit 1" | Set-Content $wgPath
+    $rejected=$false
+    try { & (Join-Path $package 'install.ps1') -Action Install } catch { $rejected=$true }
+    if (!$rejected -or (Test-Path $installed)) { throw 'Stopped foreign service was overwritten' }
     "#!/bin/sh`necho 'different-key'" | Set-Content $wgPath
     $before=$changes.Count; $rejected=$false
     try { & (Join-Path $package 'install.ps1') -Action Install } catch { $rejected=$true }

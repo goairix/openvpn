@@ -25,33 +25,41 @@ func TestOpenVPNOnlineRevocation(t *testing.T) {
 	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
 		t.Skip("requires OpenVPN, nftables, TUN, and an isolated Linux namespace")
 	}
-	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false, false, false, false) })
-	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true, false, false, false) })
+	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false, false, false, false, false) })
+	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true, false, false, false, false) })
 }
 
 func TestSiteOpenVPNRevocation(t *testing.T) {
 	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
 		t.Skip("requires isolated Linux OpenVPN")
 	}
-	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false, true, false, false) })
-	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true, true, false, false) })
+	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false, true, false, false, false) })
+	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true, true, false, false, false) })
 }
 func TestWireGuardOnlineRevocation(t *testing.T) {
 	if os.Getenv("WIREGUARD_INTEGRATION") != "1" {
 		t.Skip("requires isolated Linux WireGuard")
 	}
-	testOpenVPNRevocation(t, false, true, true, true)
+	testOpenVPNRevocation(t, false, true, true, true, false)
 }
 func TestWireGuardMixedProtocols(t *testing.T) {
 	if os.Getenv("WIREGUARD_INTEGRATION") != "1" {
 		t.Skip("requires isolated Linux WireGuard and OpenVPN")
 	}
-	t.Run("OpenVPN-to-WireGuard", func(t *testing.T) { testOpenVPNRevocation(t, false, true, false, true) })
-	t.Run("WireGuard-to-OpenVPN", func(t *testing.T) { testOpenVPNRevocation(t, false, true, true, false) })
+	t.Run("OpenVPN-to-WireGuard", func(t *testing.T) { testOpenVPNRevocation(t, false, true, false, true, false) })
+	t.Run("WireGuard-to-OpenVPN", func(t *testing.T) { testOpenVPNRevocation(t, false, true, true, false, false) })
 }
 
 // The same real TCP/UDP probes exercise each protocol combination and identical authorization rules.
-func testOpenVPNRevocation(t *testing.T, nat, site, wgUsers, wgSites bool) {
+func TestWireGuardTunnelNodeRevocation(t *testing.T) {
+	if os.Getenv("WIREGUARD_INTEGRATION") != "1" {
+		t.Skip("requires isolated Linux WireGuard namespace")
+	}
+	t.Run("WireGuard", func(t *testing.T) { testOpenVPNRevocation(t, false, true, true, true, true) })
+	t.Run("OpenVPN", func(t *testing.T) { testOpenVPNRevocation(t, false, true, false, true, true) })
+}
+
+func testOpenVPNRevocation(t *testing.T, nat, site, wgUsers, wgSites, tunnelNode bool) {
 	tunnelA, tunnelB, tunnelC, tunnelD := tunnelA, tunnelB, "10.81.0.4", "10.81.0.5"
 	if wgUsers {
 		tunnelA, tunnelC = "10.80.0.2", "10.80.0.4"
@@ -195,6 +203,9 @@ learn-address "%s learn-address %s"
 			t.Fatal(err)
 		}
 		routes := "push \"route 10.83.0.0 255.255.255.0\"\n"
+		if tunnelNode {
+			routes += "push \"route 10.80.0.0 255.255.255.0\"\n"
+		}
 		if !wgSites {
 			routes = "route 10.82.0.0 255.255.255.0\nroute 10.83.0.0 255.255.255.0\n" + routes
 		}
@@ -280,6 +291,15 @@ learn-address "%s learn-address %s"
 				}
 				allowed += "," + prefix
 				peer.SitePrefixes = []netip.Prefix{netip.MustParsePrefix(prefix)}
+				peer.SiteID, peer.AccessMode = "home", domain.SiteAccessLAN
+				if client.name == "device-d" {
+					peer.SiteID = "branch"
+				}
+				if tunnelNode && client.name == "device-d" {
+					peer.AccessMode = domain.SiteAccessTunnel
+					peer.SitePrefixes = nil
+					allowed = ip + "/32"
+				}
 			}
 			wgPolicy.Peers = append(wgPolicy.Peers, peer)
 			run("wg", "set", "wg-vpn", "peer", peer.PublicKey, "allowed-ips", allowed)
@@ -394,6 +414,23 @@ with socketserver.ThreadingTCPServer(('0.0.0.0', 19321), TCP) as tcp:
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+	resourceA := resourceA
+	branchTarget := "10.83.0.2"
+	if tunnelNode {
+		resourceA, branchTarget = tunnelD, tunnelD
+		start("branch-echo.log", "ip", "netns", "exec", "vpnd", "python3", filepath.Join(dir, "echo.py"))
+		for {
+			data, _ := os.ReadFile(filepath.Join(dir, "branch-echo.log"))
+			if strings.Contains(string(data), "ready") {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("tunnel echo timeout")
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
 	write("probe.py", `import socket, sys
 kind, host, source = sys.argv[1:]
 s = socket.socket(type=socket.SOCK_STREAM if kind == 'tcp' else socket.SOCK_DGRAM)
@@ -456,9 +493,13 @@ for line in sys.stdin:
 	makeSnapshot := func(version uint64) Snapshot {
 		snapshot := Snapshot{Version: version, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat}
 		if site {
-			snapshot.Devices = []DevicePolicy{deviceA, {TunnelIP: netip.MustParseAddr(tunnelC), Destinations: []netip.Prefix{netip.MustParsePrefix("10.83.0.2/32")}}}
+			snapshot.Devices = []DevicePolicy{deviceA, {TunnelIP: netip.MustParseAddr(tunnelC), Destinations: []netip.Prefix{netip.MustParsePrefix(branchTarget + "/32")}}}
 			snapshot.Sites = []domain.SitePolicy{{ID: "home", DeviceID: "device-b", TunnelIP: netip.MustParseAddr(tunnelB), Prefixes: []netip.Prefix{netip.MustParsePrefix("10.82.0.0/24")}}}
 			snapshot.Sites = append(snapshot.Sites, domain.SitePolicy{ID: "branch", DeviceID: "device-d", TunnelIP: netip.MustParseAddr(tunnelD), Prefixes: []netip.Prefix{netip.MustParsePrefix("10.83.0.0/24")}})
+		}
+		if tunnelNode {
+			snapshot.Sites[1].AccessMode = domain.SiteAccessTunnel
+			snapshot.Sites[1].Prefixes = nil
 		}
 		snapshot.WireGuard = wgPolicy
 		if wgUsers {
@@ -540,7 +581,7 @@ for line in sys.stdin:
 	if remaining("after") != "allowed" || remainingUDP("after-retained") != "allowed" {
 		t.Fatal("unrelated resource lost access")
 	}
-	if status, echo := probe("vpnb", "tcp", resourceA, ""); status != "connected" || echo("after") != "allowed" {
+	if status, echo := probe("vpnb", "tcp", resourceA, ""); !tunnelNode && (status != "connected" || echo("after") != "allowed") {
 		t.Fatal("other device lost access")
 	}
 	if wgUsers {
@@ -586,7 +627,9 @@ for line in sys.stdin:
 	}
 
 	if site {
-		start("branch-echo.log", "ip", "netns", "exec", "vpnd", "python3", filepath.Join(dir, "echo.py"))
+		if !tunnelNode {
+			start("branch-echo.log", "ip", "netns", "exec", "vpnd", "python3", filepath.Join(dir, "echo.py"))
+		}
 		for {
 			data, _ := os.ReadFile(filepath.Join(dir, "branch-echo.log"))
 			if strings.Contains(string(data), "ready") {
@@ -598,7 +641,7 @@ for line in sys.stdin:
 			case <-time.After(50 * time.Millisecond):
 			}
 		}
-		if status, send := probe("vpnc", "tcp", "10.83.0.2", ""); status != "connected" || send("branch") != "allowed" {
+		if status, send := probe("vpnc", "tcp", branchTarget, ""); status != "connected" || send("branch") != "allowed" {
 			t.Fatal("second user/site unreachable")
 		}
 		if status, _ := probe("vpnc", "tcp", resourceB, ""); status != "blocked" {
@@ -630,11 +673,11 @@ for line in sys.stdin:
 		if !wgSites {
 			run("ip", "-n", "vpnb", "route", "add", "10.83.0.0/24", "dev", "tun-client")
 		}
-		if status, _ := probe("vpnb", "tcp", "10.83.0.2", ""); status != "blocked" {
+		if status, _ := probe("vpnb", "tcp", branchTarget, ""); status != "blocked" {
 			t.Fatal("site initiated cross-site access")
 		}
 		run("ip", "-n", "vpnb", "addr", "add", tunnelC+"/32", "dev", "tun-client")
-		if status, send := probe("vpnb", "udp", "10.83.0.2", tunnelC); status != "connected" || send("site-spoof") != "blocked" {
+		if status, send := probe("vpnb", "udp", branchTarget, tunnelC); status != "connected" || send("site-spoof") != "blocked" {
 			t.Fatal("site impersonated user")
 		}
 		branchLog, _ := os.ReadFile(filepath.Join(dir, "branch-echo.log"))

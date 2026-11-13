@@ -95,6 +95,14 @@ if phase=='prepare':
     site=next(s for s in call('sites')['Sites'] if s['Name']=='wg-systemd-home')
     profile=call('sites/'+site['ID']+'/profile','POST');assert 'PersistentKeepalive = 25' in profile
     current=call('state')['Data'];binding=next(d for d in current['Devices'] if d.get('SiteID')==site['ID'] and not d['Revoked'])
+    tunnel_name='wg-systemd-tunnel'
+    if not any(n['Name']==tunnel_name for n in call('sites')['Sites']):
+        call('sites','POST',{'Name':tunnel_name,'AccessMode':'tunnel','Enabled':True,'Protocol':'wireguard'})
+    node=next(n for n in call('sites')['Sites'] if n['Name']==tunnel_name)
+    call('sites/'+node['ID']+'/profile','POST');applied()
+    reserved=node['TunnelAddress'];deployment=node['DeploymentID']
+    active=next(d for d in call('state')['Data']['Devices'] if d.get('SiteID')==node['ID'] and not d['Revoked'])
+    assert active['TunnelIP']==reserved
     before=keyhash();oldkey=binding['PublicKey']
     for stage in ['peer','route','nft','barrier']:
         FAULT.write_text(stage);config['MTU']-=1
@@ -112,8 +120,27 @@ if phase=='prepare':
     conn.sendall(b'POST /policy HTTP/1.1\r\nHost: gateway\r\nContent-Type: application/json\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body);conn.close();time.sleep(.5);applied()
     call('sites/'+site['ID']+'/profile','DELETE');applied();assert oldkey not in run('wg','show','wg-vpn','peers')
     call('sites/'+site['ID']+'/profile','POST');applied();assert oldkey not in run('wg','show','wg-vpn','peers')
+    # Rotation must preserve the dedicated address while replacing the key.
+    call('sites/'+node['ID']+'/profile','DELETE');applied()
+    call('sites/'+node['ID']+'/profile','POST');applied()
+    active_new=next(d for d in call('state')['Data']['Devices'] if d.get('SiteID')==node['ID'] and not d['Revoked'])
+    assert active_new['TunnelIP']==reserved and active_new['PublicKey']!=active['PublicKey']
+    assert active['PublicKey'] not in run('wg','show','wg-vpn','peers')
+    # A failed deletion must retain its reservation until cleanup is confirmed.
+    call('sites','POST',{'Name':'wg-systemd-delete','AccessMode':'tunnel','Enabled':True,'Protocol':'wireguard'})
+    doomed=next(n for n in call('sites')['Sites'] if n['Name']=='wg-systemd-delete')
+    call('sites/'+doomed['ID']+'/profile','POST');applied()
+    FAULT.write_text('peer')
+    try:
+        try:call('sites/'+doomed['ID'],'DELETE');raise AssertionError('delete unexpectedly succeeded')
+        except urllib.error.HTTPError as e:assert e.code in [409,502],e.code
+        # Persistent state survives the failed request and the following process restart.
+        run('systemctl','stop','openvpn-admin');run('systemctl','restart','openvpn-gateway')
+    finally:FAULT.unlink(missing_ok=True)
+    run('systemctl','start','openvpn-admin');login();applied()
+    call('sites/'+doomed['ID'],'DELETE');applied()
     only_test()
-    SAVED.write_text(json.dumps({'hash':before,'revokedKey':oldkey,'site':site['ID'],'boot':pathlib.Path('/proc/sys/kernel/random/boot_id').read_text()}));SAVED.chmod(0o600)
+    SAVED.write_text(json.dumps({'hash':before,'revokedKey':oldkey,'site':site['ID'],'node':node['ID'],'reserved':reserved,'deployment':deployment,'tunnelKey':active_new['PublicKey'],'boot':pathlib.Path('/proc/sys/kernel/random/boot_id').read_text()}));SAVED.chmod(0o600)
     run('systemctl','stop','openvpn-admin');run('systemctl','restart','openvpn-gateway')
     status=sock('/policy');assert status['Blocked'];rules=run('nft','list','table','inet','openvpn_management');assert 'wg-vpn' in rules and 'tun-vpn' in rules
     # Preserve default deny across reboot until verify explicitly starts the controller.
@@ -125,6 +152,13 @@ elif phase=='verify':
     assert data['hash']==keyhash()
     run('systemctl','enable','--now','openvpn-admin');login();applied()
     assert data['revokedKey'] not in run('wg','show','wg-vpn','peers')
+    node=next(n for n in call('sites')['Sites'] if n['ID']==data['node'])
+    assert node['TunnelAddress']==data['reserved'] and node['DeploymentID']==data['deployment']
+    assert data['tunnelKey'] in run('wg','show','wg-vpn','peers')
+    snapshot=json.loads((ROOT/'publication.json').read_text())['Snapshot']
+    peer=next(p for p in snapshot['WireGuard']['Peers'] if p.get('SiteID')==data['node'])
+    assert peer['AccessMode']=='tunnel' and not peer.get('SitePrefixes')
+    assert data['reserved'] in run('nft','list','table','inet','openvpn_management')
     assert '10.79.0.0/24' in run('ip','route','show','dev','wg-vpn')
     assert run('systemctl','is-active','openvpn-managed')=='active'
     DROP.unlink();run('systemctl','daemon-reload');run('systemctl','restart','openvpn-gateway');run('systemctl','start','openvpn-admin');login();applied()

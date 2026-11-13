@@ -42,6 +42,8 @@ func TestSiteConcurrentRepository(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err = a.Update(ctx, "test", "seed", func(s *domain.State) error {
+				// Seed this contract independently of earlier PostgreSQL test users.
+				s.Users = []domain.User{{ID: "local:admin", Source: "local", Username: "admin", Enabled: true, Admin: true, SuperAdmin: true}}
 				s.Sites = map[string]domain.Site{}
 				s.Devices = nil
 				s.Resources = nil
