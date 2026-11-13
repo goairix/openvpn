@@ -2,6 +2,8 @@
 
 管理单个 OpenVPN Community Edition 2.6 实例。管理端使用 React 和 Ant Design，后台使用 Go，仓储支持 SQLite 和 PostgreSQL，网关以 nftables 执行 IPv4 资源授权。管理员可直接创建本地 VPN 用户，也可接入只读 LDAP。
 
+正式安装、升级和维护请参阅[部署与运维手册](docs/operations/deployment.md)，涵盖编译打包、systemd、SQLite/PostgreSQL、LDAP、备份恢复、巡检及故障排查。
+
 ## 构建与检查
 
 ```sh

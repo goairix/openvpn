@@ -1,0 +1,486 @@
+# OpenVPN 管理系统部署与运维手册
+
+文档日期：2026-11-13。适用于本仓库当前实现：Go 管理后台、React 管理界面、单台 Linux 网关、单个 OpenVPN Community 2.6 实例。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
+
+本文示例域名、地址、版本号均需按实际环境替换。Linux 安装、服务操作和备份命令在目标服务器的 root Bash 中执行；编译命令在源码根目录以普通用户执行。除明确标注外，不在正在运行的生产服务器上执行测试环境命令。
+
+## 1. 部署结构与前置规划
+
+```text
+浏览器 ── HTTPS 8443 ── openvpn-admin（普通系统账号）── SQLite / PostgreSQL
+                               │
+                        本机 Unix Socket
+                               │
+                      openvpn-gateway（root）
+                         │              │
+                      nftables      systemd / PKI
+                                        │
+VPN 客户端 ── UDP/TCP 指定端口 ── openvpn-managed ── 业务网络
+```
+
+| 项目 | 规划要求 |
+| --- | --- |
+| 操作系统 | Linux，PID 1 为 systemd；提供 `/dev/net/tun`、nftables 和 IPv4 转发能力 |
+| VPN 软件 | OpenVPN Community 2.6；发行版软件包若仍为 2.5，需先通过受信任的软件源安装 2.6 |
+| 管理地址 | 例如 `https://vpn-admin.example.com:8443`；TLS 证书必须匹配访问域名 |
+| VPN 地址 | 例如 `vpn.example.com`；公网或内网均可，但客户端必须能访问 |
+| VPN 端口 | 例如 UDP 1194；协议与配置页保持一致 |
+| 隧道网段 | 选择与服务器、业务网络、客户端常用网络不重叠的 IPv4 网段 |
+| 数据库 | 单机默认 SQLite；需要独立数据库服务时使用 PostgreSQL，已有契约测试覆盖 PostgreSQL 16 |
+| 网络方式 | NAT 或路由转发；路由模式必须在业务网络配置返回隧道网段的路由 |
+| 时间 | 网关与数据库保持时间同步，避免证书验证和审计时间异常 |
+
+防火墙和云安全组需允许客户端访问实际 VPN 端口，允许指定运维来源访问管理端 TCP 8443。若普通用户也通过公网下载配置，应允许他们访问个人门户所需的 HTTPS 地址。数据库只向管理服务开放；网关 Socket 不通过 TCP 暴露。
+
+管理网页可访问不代表 VPN 数据通路正常；上线前必须完成第 7 节的实际连接和撤权验收。容量没有固定的已验证上限，应按并发连接、吞吐、资源规则数量及审计增长进行压测。
+
+## 2. 从源码编译
+
+### 2.1 构建工具
+
+- Go：以 `go.mod` 为准，当前要求 Go 1.25.6 或兼容的更新版本。
+- Node.js：可使用 Node.js 22，配套 npm；使用仓库的 `web/package-lock.json` 安装依赖。
+- Git，以及访问 Go 模块和 npm 镜像源的网络条件。不要通过关闭 TLS 校验解决下载失败。
+
+记录源码版本和工具链版本：
+
+```bash
+git rev-parse HEAD
+git status --short
+go version
+node --version
+npm --version
+```
+
+正式构建应使用已提交且工作区干净的版本。不要把本地数据库、密码文件、私钥或 `.ovpn` 放入发布包。
+
+### 2.2 检查、编译与打包
+
+下面以 Linux amd64 为例；ARM64 服务器把 `TARGET_ARCH` 改为 `arm64`。不需要在运行服务器安装 Node.js 或 Go。
+
+```bash
+set -euo pipefail
+TARGET_ARCH=amd64
+RELEASE_ID=$(git rev-parse --short=12 HEAD)
+RELEASE_DIR="release/openvpn-management-${RELEASE_ID}-linux-${TARGET_ARCH}"
+
+go test ./...
+go vet ./...
+go build ./cmd/openvpn-admin ./cmd/openvpn-gateway
+npm --prefix web ci
+npm --prefix web run build
+
+mkdir -p "$RELEASE_DIR/bin" "$RELEASE_DIR/web" "$RELEASE_DIR/systemd" "$RELEASE_DIR/docs"
+CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-admin" ./cmd/openvpn-admin
+CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-gateway" ./cmd/openvpn-gateway
+cp -R web/dist/. "$RELEASE_DIR/web/"
+cp deploy/linux/*.service "$RELEASE_DIR/systemd/"
+cp docs/operations/deployment.md "$RELEASE_DIR/docs/"
+git rev-parse HEAD > "$RELEASE_DIR/REVISION"
+(cd "$RELEASE_DIR" && shasum -a 256 bin/* web/index.html > SHA256SUMS)
+tar -C release -czf "${RELEASE_DIR}.tar.gz" "$(basename "$RELEASE_DIR")"
+(cd release && shasum -a 256 "$(basename "$RELEASE_DIR").tar.gz" > "$(basename "$RELEASE_DIR").tar.gz.sha256")
+```
+
+跨平台编译成功不等于目标服务器验收通过。涉及并发实现时补跑受影响包的 `go test -race`；网关变更还需在隔离 Linux 环境执行：
+
+```bash
+OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
+```
+
+该测试需要 OpenVPN、nftables、iproute2、OpenSSL、Python 3、TUN 和网络命名空间权限，不能直接在生产网关上运行。PostgreSQL 契约测试使用专用空测试库，通过 `OPENVPN_TEST_POSTGRES_DSN` 配置，不得指向生产库。
+
+前端目前可能提示单个 JS 文件超过 500 KB；这属于构建体积提示，不代表构建失败。交付时必须包含 `web/` 的完整构建目录，而不只是 `index.html`。
+
+## 3. 服务器准备与安装
+
+### 3.1 安装运行依赖
+
+```bash
+apt-get update
+apt-get install -y openvpn nftables iproute2 openssl ca-certificates curl jq sqlite3 python3
+openvpn --version
+nft --version
+ps -p 1 -o comm=
+test -c /dev/net/tun
+```
+
+确认 OpenVPN 为 2.6，再继续。仓库单元依赖 `/usr/sbin/openvpn` 和 `/usr/bin/test`；路径不同需调整单元文件。`openvpn-managed` 是本系统唯一管理的 OpenVPN 服务，不要同时启动另一个监听相同端口或使用相同隧道的发行版实例。
+
+```bash
+getent group openvpn-admin >/dev/null || groupadd --system openvpn-admin
+id openvpn-admin >/dev/null 2>&1 || useradd --system --gid openvpn-admin --home-dir /var/lib/openvpn-admin --no-create-home --shell /usr/sbin/nologin openvpn-admin
+install -d -o root -g openvpn-admin -m 0750 /etc/openvpn-management
+install -d -o root -g root -m 0755 /usr/local/share/openvpn-management/web
+```
+
+`openvpn-admin` 使用普通系统账号；网关与托管 OpenVPN 服务按仓库单元以 root 运行。不要把管理后台改成 root，也不要把管理账号加入其他高权限组。
+
+### 3.2 解包并安装
+
+上传发布包及校验文件到服务器同一目录，校验后解包。下列 `PACKAGE` 填写实际文件名，不能原样使用占位值。
+
+```bash
+set -euo pipefail
+PACKAGE=openvpn-management-替换为提交号-linux-amd64.tar.gz
+sha256sum -c "${PACKAGE}.sha256"
+install -d -m 0755 /opt/openvpn-management/releases
+tar -xzf "$PACKAGE" -C /opt/openvpn-management/releases
+RELEASE_PATH="/opt/openvpn-management/releases/${PACKAGE%.tar.gz}"
+(cd "$RELEASE_PATH" && sha256sum -c SHA256SUMS)
+install -m 0755 "$RELEASE_PATH/bin/openvpn-admin" /usr/local/bin/openvpn-admin
+install -m 0755 "$RELEASE_PATH/bin/openvpn-gateway" /usr/local/bin/openvpn-gateway
+cp -R "$RELEASE_PATH/web/." /usr/local/share/openvpn-management/web/
+chown -R root:root /usr/local/share/openvpn-management/web
+chmod -R a+rX /usr/local/share/openvpn-management/web
+install -m 0644 "$RELEASE_PATH/systemd/"*.service /etc/systemd/system/
+```
+
+保留发布目录和完整压缩包，以便追溯版本及回滚。首次部署时执行上述安装；已有实例升级请使用第 10 节，先备份、停服务再覆盖文件。
+
+### 3.3 管理端 HTTPS 与初始密码
+
+将签发好的 HTTPS 证书链和私钥放到以下路径，证书链文件应包含叶证书及必要中间证书：
+
+```bash
+install -o root -g openvpn-admin -m 0644 /安全暂存目录/fullchain.pem /etc/openvpn-management/admin.crt
+install -o root -g openvpn-admin -m 0640 /安全暂存目录/privkey.pem /etc/openvpn-management/admin.key
+openssl x509 -in /etc/openvpn-management/admin.crt -noout -subject -issuer -dates
+```
+
+管理端 HTTPS 证书与 VPN 内部 CA/客户端证书是两套不同材料。VPN PKI 由网关首次启动自动生成，无需使用 Easy-RSA 单独初始化。
+
+在 root Bash 中交互写入初始密码，避免把密码字面量放入命令历史：
+
+```bash
+umask 077
+read -r -s -p '初始 admin 密码（至少 8 字符，最多 72 字节）: ' INITIAL_ADMIN_PASSWORD
+printf '\n'
+printf '%s\n' "$INITIAL_ADMIN_PASSWORD" > /etc/openvpn-management/admin-password
+unset INITIAL_ADMIN_PASSWORD
+chown root:openvpn-admin /etc/openvpn-management/admin-password
+chmod 0640 /etc/openvpn-management/admin-password
+```
+
+启动时该文件必须存在且内容合法。首次初始化创建本地超级管理员 `admin`；后续修改文件不会重置数据库里已有账号的密码。平台密码修改走账号管理功能；当前没有独立的离线管理员密码重置命令，应保留可用的本地超级管理员及受控的凭据托管流程。
+
+### 3.4 网关地址与 IPv4 转发
+
+```bash
+cat > /etc/openvpn-management/gateway.env <<'ENV'
+OPENVPN_PUBLIC_HOST=vpn.example.com
+ENV
+chown root:openvpn-admin /etc/openvpn-management/gateway.env
+chmod 0640 /etc/openvpn-management/gateway.env
+cat > /etc/sysctl.d/90-openvpn-management.conf <<'SYSCTL'
+net.ipv4.ip_forward=1
+SYSCTL
+sysctl -p /etc/sysctl.d/90-openvpn-management.conf
+```
+
+公网地址只填写域名或 IPv4，不带协议、路径和端口。实际客户端连接地址也可通过 VPN配置页设置。公网 DNS、端口映射、云安全组需与其一致。
+
+本系统维护自己的 nftables 表。不要将 `nft flush ruleset`、清空防火墙或手工放行隧道作为故障修复方法。若已有 UFW、firewalld、Docker 或其他 nftables 管理器，必须检查规则叠加与重载顺序，避免重载覆盖本系统表；业务转发链也必须允许已经通过本系统授权的流量。不要对 VPN 转发路径启用绕过逐包检查的 flowtable/offload。
+
+## 4. 数据库选择
+
+### 4.1 SQLite（默认）
+
+仓库单元使用 `/var/lib/openvpn-admin/openvpn.db`，systemd 创建状态目录并交给 `openvpn-admin`。仅运行一个管理服务实例。不要直接修改业务表，也不要单独拷贝正在写入的 `.db` 文件作为完整备份。
+
+### 4.2 PostgreSQL
+
+由数据库管理员创建专用角色和空数据库。例如在数据库主机使用 `sudo -u postgres psql` 交互执行：
+
+```sql
+CREATE ROLE openvpn LOGIN;
+\password openvpn
+CREATE DATABASE openvpn OWNER openvpn;
+```
+
+应用角色需要在该数据库创建、读写应用表的权限，不需要 PostgreSQL 超级用户权限。远程连接必须配置网络访问控制，并使用 `sslmode=verify-full`；在管理服务器安装数据库 CA。
+
+创建 `/etc/openvpn-management/postgres-dsn`，内容示意如下，密码及地址使用实际值；使用编辑器填入，不要把真实连接串写进 Git 或终端共享记录。URI 中密码的特殊字符需百分号编码。
+
+```text
+postgres://openvpn:替换为经过URI编码的密码@db.example.com:5432/openvpn?sslmode=verify-full&sslrootcert=/etc/openvpn-management/postgres-ca.crt
+```
+
+```bash
+chown root:openvpn-admin /etc/openvpn-management/postgres-dsn
+chmod 0640 /etc/openvpn-management/postgres-dsn
+install -d -m 0755 /etc/systemd/system/openvpn-admin.service.d
+cat > /etc/systemd/system/openvpn-admin.service.d/database.conf <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/openvpn-admin -listen 0.0.0.0:8443 -db-driver postgres -db-dsn-file /etc/openvpn-management/postgres-dsn -password-file /etc/openvpn-management/admin-password -web /usr/local/share/openvpn-management/web -tls-cert /etc/openvpn-management/admin.crt -tls-key /etc/openvpn-management/admin.key
+UNIT
+```
+
+切换驱动只会改用目标数据库，不会自动迁移 SQLite 数据。已运行实例切库须先制定并演练数据迁移方案；不得把空 PostgreSQL 库当成原 SQLite 的替代品直接启动。不要运行多个管理实例或旧版程序共同操作同一个业务库。
+
+## 5. 启动与首次初始化
+
+```bash
+systemctl daemon-reload
+systemctl enable openvpn-gateway.service openvpn-admin.service openvpn-managed.service
+systemctl start openvpn-gateway.service
+systemctl start openvpn-admin.service
+systemctl start openvpn-managed.service
+systemctl status openvpn-gateway.service openvpn-admin.service openvpn-managed.service --no-pager
+```
+
+首次还没有 `/var/lib/openvpn-management/server.conf` 时，`openvpn-managed` 会因条件不满足跳过启动，这是预期行为。先登录管理端发布 VPN 配置；发布过程会启动 OpenVPN。完成配置后，三个服务应均处于 active。
+
+- 管理入口：`https://vpn-admin.example.com:8443/admin`。
+- 个人入口：`https://vpn-admin.example.com:8443/`。
+- 选择“本地账号”，使用 `admin` 和初始密码登录管理端。
+- 两端账号共用、登录 token 独立；登录个人端不会自动登录管理端，服务重启后需要重新登录。
+
+### 5.1 发布 VPN 配置
+
+进入「网络配置 → VPN配置」，依次确认：
+
+1. 对外地址、监听地址、UDP/TCP 与端口。
+2. 隧道网段、业务路由；不要与已有网段重叠。
+3. NAT 或路由转发。路由模式需在业务网络添加“隧道网段经 VPN 网关内网地址返回”的路由；NAT 模式业务系统通常看到网关地址。
+4. DNS 地址和分流域名。DNS 地址必须包含在下发路由内，并作为资源授权给使用者。
+5. TLS、数据加密、连接上限、保活和 MTU。按客户端兼容性选择并预览差异。
+6. 发布后确认页面报告已生效，并执行第 7 节检查。
+
+发布会重启 OpenVPN、断开现有连接；失败时尝试恢复上一版配置。不要仅凭 HTTP 请求成功判定 VPN 可用，应确认实例 ready、策略生效和实际客户端访问。地址、协议、端口或 MTU 变更后通知用户重新下载配置。
+
+### 5.2 账号与权限
+
+在「用户管理」添加本地账号；在「资源授权」创建命名资源，可填多个 IPv4/CIDR，再给用户或组织授权。管理员自身使用 VPN 也需要资源授权。
+
+超级管理员可提升普通用户为普通管理员，再分配管理模块。管理员角色与 VPN 资源权限是两套独立权限。保留至少一个可用本地超级管理员。用户在个人门户下载自己的 `.ovpn` 后导入 OpenVPN Connect；配置内含私钥，不得共享给其他人。
+
+## 6. LDAP 接入
+
+可不配置 LDAP，本地账号流程独立工作。优先通过「系统配置 → 身份集成」配置；保存后的数据库配置优先于部署环境变量。
+
+| 模式 | 地址示例 | StartTLS 开关 | 说明 |
+| --- | --- | --- | --- |
+| 普通 LDAP | `ldap://ldap.example.com:389` | 关闭 | 密码明文传输，仅用于可信网络 |
+| StartTLS | `ldap://ldap.example.com:389` | 开启 | 先升级 TLS 再绑定，失败直接终止 |
+| LDAPS | `ldaps://ldap.example.com:636` | 关闭 | 直接 TLS；不能同时启用 StartTLS |
+
+TLS 模式验证系统信任链及 SAN 中的域名/IP。私有 CA 可在 Debian/Ubuntu 放入 `/usr/local/share/ca-certificates/` 的 `.crt` 文件，再执行 `update-ca-certificates` 并重启管理服务。证书只写 CN、没有匹配 SAN 时，仅导入 CA 仍不足以通过校验。页面目前没有上传自定义 CA 或跳过验证功能。
+
+填写绑定 DN、密码、Base DN。Base DN 每段须包含属性名，例如 `cn=Members,ou=Users,dc=example,dc=com`；如果用户和组位于不同分支，可使用共同根 `dc=example,dc=com`。更改地址、StartTLS 或绑定账号需重新输入密码。
+
+默认用户过滤器 `(objectClass=inetOrgPerson)`，用户 ID `entryUUID`，登录名 `uid`，显示名 `cn`；可按目录改为 `cn` 登录、`givenName` 显示。不要使用 JumpServer 的 `(cn=%(user)s)` 登录模板作为本系统的同步过滤器；本系统登录时会自动加上登录名条件。
+
+目录组默认为 `groupOfNames` / `member` / `dn`；POSIX 组使用 `(objectClass=posixGroup)`、`memberUid` 和 `username`。部门默认 `organizationalUnit` / `ou`，空部门映射只匹配直接父 DN，不会跨过中间容器自动寻找祖先部门。字段完整说明见[README](../../README.md#ldap-字段映射)。
+
+按「测试连接 → 保存配置 → 立即同步」执行。同步后核对人数、停用状态、组和部门，再授予资源权限。当前没有部署层定时同步配置，日常需按组织变更执行同步，不能假设离职状态会自动即时生效。身份源 ID 和外部稳定 ID 映射不得随意更换，否则会改变身份关联。
+
+同名本地账号与 LDAP 账号相互独立，密码、角色、授权、证书不自动合并。迁移到 LDAP 时先验证新账号权限和连接，再停用旧账号。删除账号有持久化删除标记，后续目录同步不会自动恢复。
+
+## 7. 上线验收与健康检查
+
+### 7.1 主机与服务
+
+```bash
+systemctl is-active openvpn-gateway openvpn-admin openvpn-managed
+systemctl is-enabled openvpn-gateway openvpn-admin openvpn-managed
+sysctl net.ipv4.ip_forward
+ip -4 address show tun-vpn
+ss -lntup
+journalctl -u openvpn-gateway -u openvpn-admin -u openvpn-managed -n 100 --no-pager
+curl --fail --silent --show-error https://vpn-admin.example.com:8443/ -o /dev/null
+```
+
+生产检查不使用 `curl -k`。自建 CA 用 `--cacert` 指定受信任 CA。HTTPS 首页返回 200 仅证明静态服务可用，还需检查网关：
+
+```bash
+curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/ready
+curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/policy | jq '.Status'
+curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/sessions | jq '.Sessions'
+nft list table inet openvpn_management
+```
+
+`/ready` 在首次尚未配置时返回 503；完成上线后应返回 200。策略的 `Blocked`、`ConfigPaused` 不应为 true，`Isolated` 不应存在未处理隔离项。`Status.Version` 应等于管理端期望版本，不能只检查“有版本号”。SQLite 可只读查询期望值：
+
+```bash
+sqlite3 -readonly /var/lib/openvpn-admin/openvpn.db 'SELECT COALESCE(MAX(version),0) FROM desired_policies;'
+```
+
+PostgreSQL 用专用只读连接执行同一 SQL。Socket 查询需 root 或受限的 `openvpn-admin` 组权限，不向普通终端用户开放。
+
+### 7.2 实际业务验收
+
+- 本地用户登录个人门户、下载 `.ovpn`、连接 VPN；在线会话显示正确用户和隧道 IP。
+- 已授权 IPv4 资源可达，未授权目标不可达；业务路由存在但未授权时仍须被拒绝。
+- 建立 TCP 与 UDP 流量后撤销一个资源，以页面确认新策略生效为界，后续流量被拒绝；同一会话仍能访问其他授权资源。
+- 测试 DNS 完整域名解析。macOS OpenVPN Connect 3.4.1 的已知限制是短名称后缀未自动生效，应使用完整域名，详见[DNS 验收记录](../superpowers/specs/2026-11-13-macos-dns-acceptance.md)。
+- 测试停用账号会吊销凭证并断开；仅点击“断开连接”不会撤权，客户端可能自动重连。
+- 维护窗口重启服务器，复查三个服务、策略版本、VPN 连接和资源访问。
+
+权限撤销失败时，页面会报告失败或隔离状态；不能把审计中的“已记录”当成网关已生效。应处理发布失败、确认实际权限后再结束变更。
+
+## 8. 日常运维
+
+| 频率/事件 | 操作与判断 |
+| --- | --- |
+| 每日 | 服务状态、ready、期望与实际策略版本、隔离/暂停状态、磁盘空间、异常日志、备份成功记录 |
+| 每周 | 在隔离环境抽检备份可读性；检查账号、管理员模块与资源授权；检查数据库和审计增长 |
+| 人员变更 | 同步 LDAP，核对停用和组织变更；按需撤权、停用账号并确认网关生效 |
+| 每次升级前 | 记录源码版本、在线会话、当前配置和策略；取得成套一致备份 |
+| 定期演练 | 从备份恢复到隔离主机，验证原账号、原客户端配置和撤权状态 |
+| 证书临近到期 | 更换 HTTPS 证书；VPN CA/服务端证书没有完整自动轮换流程，必须提前安排专项维护 |
+
+建议提前至少 30 天告警：
+
+```bash
+openssl x509 -in /etc/openvpn-management/admin.crt -noout -enddate -checkend 2592000
+openssl x509 -in /var/lib/openvpn-management/server.crt -noout -enddate -checkend 2592000
+openssl x509 -in /var/lib/openvpn-management/ca.crt -noout -enddate -checkend 2592000
+openssl crl -in /var/lib/openvpn-management/crl.pem -noout -lastupdate -nextupdate
+df -h /var/lib/openvpn-admin /var/lib/openvpn-management
+journalctl --disk-usage
+```
+
+网关周期刷新 CRL，但这不等于自动续期 VPN 服务端证书或 CA。不要直接删除 `pki.json` 触发重建，否则现有客户端可能失效。HTTPS 证书更换后重启 `openvpn-admin`，会清空网页登录会话，但通常不需要重启 VPN。
+
+审计与日志不是同一回事：页面审计用于业务操作追溯，journal 用于进程故障排查。当前没有审计自动归档/清理功能，不能自行删除数据库行；应监控容量并在有验证方案后维护。
+
+## 9. 备份与灾难恢复
+
+### 9.1 必须成套备份的内容
+
+| 路径/内容 | 用途 |
+| --- | --- |
+| `/var/lib/openvpn-admin/` 或 PostgreSQL 逻辑备份 | 用户、密码哈希、LDAP 设置与绑定密码、授权、期望策略、审计及凭证关联 |
+| `/var/lib/openvpn-management/` | `pki.json`、CA/服务端材料、CRL、CCD、`server.conf`、实例配置等；含私钥 |
+| `/etc/openvpn-management/` | 环境配置、HTTPS 证书私钥、初始化密码、数据库 DSN |
+| `/etc/systemd/system/openvpn-*.service` 及本系统 drop-in | 实际启动参数与数据库驱动 |
+| `/etc/sysctl.d/90-openvpn-management.conf` | IPv4 转发配置 |
+| 当前发布包、REVISION 与外部防火墙/路由变更记录 | 同版本恢复与环境重建 |
+
+不备份 `/run` 中的 Socket；运行时重建。其他位置的自定义 CA、私钥引用、systemd drop-in 和主机网络配置也应纳入企业备份。备份含真实密钥，按密钥材料管理，限制读取、加密存储并保留异机副本。本文生成的 tar.gz/pgdump 本身未加密；必须通过企业加密备份存储或受控加密工具保护后再异机留存。
+
+### 9.2 SQLite 一致性备份（计划停机）
+
+为了让数据库与 PKI、配置处于同一时间点，本文采用维护窗口停服备份。会断开全部 VPN 连接。仅对 SQLite 执行以下流程；不要漏掉后面的重新启动。
+
+```bash
+set -euo pipefail
+umask 077
+BACKUP_DIR="/var/backups/openvpn-management/$(date -u +%Y%m%dT%H%M%SZ)"
+install -d -m 0700 "$BACKUP_DIR"
+systemctl stop openvpn-admin openvpn-managed openvpn-gateway
+# 三个服务均应处于 inactive/failed，不得仍在写入。
+systemctl is-active openvpn-admin openvpn-managed openvpn-gateway || true
+test "$(sqlite3 /var/lib/openvpn-admin/openvpn.db 'PRAGMA integrity_check;')" = ok
+tar --exclude='*.sock' -C / -czf "$BACKUP_DIR/state.tar.gz" \
+  var/lib/openvpn-admin var/lib/openvpn-management etc/openvpn-management \
+  etc/systemd/system/openvpn-admin.service etc/systemd/system/openvpn-gateway.service \
+  etc/systemd/system/openvpn-managed.service etc/sysctl.d/90-openvpn-management.conf
+# 有 drop-in 时一并存档。
+for UNIT in openvpn-admin openvpn-gateway openvpn-managed; do
+  if test -d "/etc/systemd/system/${UNIT}.service.d"; then
+    tar -C / -czf "$BACKUP_DIR/${UNIT}-dropins.tar.gz" "etc/systemd/system/${UNIT}.service.d"
+  fi
+done
+(cd "$BACKUP_DIR" && sha256sum *.tar.gz > SHA256SUMS)
+systemctl start openvpn-gateway
+systemctl start openvpn-managed
+systemctl start openvpn-admin
+```
+
+若中途命令失败，服务可能仍保持停止；检查并修复备份错误，再手动启动和执行第 7 节检查。复制整个停止写入的状态目录，而不是遗漏 SQLite 的 WAL/SHM 文件。记录备份对应的发布版本，测试归档可读后复制到异机受控存储。
+
+### 9.3 PostgreSQL 备份
+
+同样先停止三个服务，确保没有其他应用实例写入，再同时备份实例目录和数据库。安装兼容目标数据库版本的 `pg_dump`/`pg_restore`。下面假设已为备份账号配置受限权限的 libpq service `openvpn-backup`（包含数据库、主机、TLS 参数），密码由权限 0600 的 `.pgpass` 提供：
+
+```bash
+pg_dump --dbname='service=openvpn-backup' --format=custom --file="$BACKUP_DIR/openvpn.pgdump"
+pg_restore --list "$BACKUP_DIR/openvpn.pgdump" > "$BACKUP_DIR/postgres-contents.txt"
+```
+
+`BACKUP_DIR` 使用本次备份目录；按第 9.2 节创建备份目录并停服，但跳过 SQLite 的 `PRAGMA integrity_check` 命令；复用其中的目录归档和 drop-in 备份命令。PostgreSQL dump 与归档必须来自同一停写窗口。校验文件还应包含 `openvpn.pgdump` 的摘要。确认成功后按网关、VPN、管理后台顺序启动。生产库大、停机时间受限时，应另行设计数据库一致性快照与 PKI 协调备份流程；单独 `pg_dump` 无法保证跨文件一致性。
+
+### 9.4 恢复流程
+
+先在隔离主机演练；恢复生产需要维护窗口。恢复旧备份可能恢复当时尚未撤销的授权或证书，因此恢复完成并核对备份之后的离职、撤权、吊销记录前，不要向客户端开放 VPN 入口。
+
+1. 保留故障现场副本；停止三个服务。准备同架构、与备份兼容的发布包和运行依赖。
+2. 校验备份摘要。将归档解压到临时目录检查，确认包含数据库、PKI、配置和部署文件。
+3. 将当前 `/var/lib/openvpn-admin`、`/var/lib/openvpn-management` 和配置目录移到受限的故障保留目录，再恢复归档；不要把旧备份直接叠加到新数据上，避免残留 CCD 或 WAL。恢复匹配的单元及 drop-in，并核对是否存在备份中没有的旧 drop-in。
+4. SQLite 恢复后检查 `PRAGMA integrity_check;`。PostgreSQL 恢复到新建空库，例如：
+
+```bash
+pg_restore --dbname='service=openvpn-restore' --no-owner --no-privileges --exit-on-error /备份目录/openvpn.pgdump
+```
+
+`openvpn-restore` 必须指向新建的空恢复库，并以目标应用角色或能正确赋予所有权的账号连接；不要指向在线生产库。恢复后更新受限 DSN 文件，并验证角色权限。
+
+5. 核对所有权：管理状态目录归 `openvpn-admin:openvpn-admin`，权限 0700；网关状态目录维持 root 所有且权限 0700；密码和私钥不得放宽为全员可读。Socket 不从备份恢复。
+6. `systemctl daemon-reload`，应用 IPv4 转发，先启动网关，再启动 VPN，最后启动管理后台。网关会先建立默认拒绝，后台重放期望策略。重新登录平台。
+7. 执行完整健康检查与权限验收，核对原 `.ovpn` 能连接、未授权流量被拒绝、吊销记录有效。补齐备份之后的安全变更，再恢复对外 VPN 入口。
+
+不要同时让原主机与恢复主机使用同一套 PKI 对外服务。丢失 `pki.json` 时，不能仅凭数据库恢复原客户端身份；需要专项重新签发和客户端迁移方案。
+
+## 10. 版本升级与回滚
+
+### 10.1 升级
+
+1. 阅读目标版本说明，在隔离环境验证数据库兼容性、原客户端连接、重启恢复和撤权。
+2. 记录原发布版本与实际 systemd 配置，下载并校验新发布包。通知维护窗口并记录在线会话。
+3. 按第 9 节执行成套备份，保持服务停止。保存旧二进制和完整前端目录。
+4. 安装新二进制，整体替换前端目录，避免旧 `index.html` 与新资源混用。保留数据目录、PKI、密码、环境文件和数据库 DSN。
+5. 比较新旧 systemd 单元；确有变更再更新，并保留现场 drop-in。执行 `systemctl daemon-reload`。
+6. 依次启动网关、VPN、管理后台，执行第 7 节全部验收；刷新浏览器并重新登录。记录最终源码版本与检查结果。
+
+升级重启网关会通过 systemd 依赖关系影响管理端与 VPN；不要只执行一次 `restart openvpn-gateway` 就认为其他服务一定已恢复，应显式启动并检查三个服务。
+
+### 10.2 回滚
+
+区分两类回滚：
+
+- **VPN 配置发布失败**：程序尝试恢复之前的 `server.conf` 并重启。查看配置页、journal、`/ready` 和策略暂停状态；必要时通过页面重新发布已知正常配置。不要自行删除暂停或隔离规则。
+- **应用版本回滚**：停止服务，恢复完整的旧二进制和前端；只有确认数据库与文件格式兼容才可保留当前数据。发生数据格式或权限模型变化时，必须使用与旧程序匹配的成套备份，并评估恢复旧授权的风险。
+
+已有超级管理员/模块权限模型升级，旧版不识别权限限制，不能与新版混用或未经兼容验证直接降级。页面没有任意历史版本一键恢复功能；自动回滚也不是完整灾备替代品。
+
+## 11. 故障排查
+
+| 现象 | 检查与处理 |
+| --- | --- |
+| 管理网页无法访问 | 检查 `openvpn-admin`、8443 监听、证书链/域名、证书私钥权限、云安全组；先看 journal |
+| 页面提示网关不可用或 Socket connection refused | 检查网关服务和 journal，确认 nftables/TUN/运行目录权限；恢复网关后显式启动另外两个服务。不要对仍在运行的 Socket 手工删除 |
+| 首次 VPN 服务未启动 | 检查是否尚未在页面发布配置；没有 `server.conf` 时单元会跳过 |
+| 发布后失败/转发暂停 | 检查端口占用、配置兼容、回滚日志、`/ready` 与 `ConfigPaused`；通过管理端重新发布正常配置 |
+| VPN 连不上 | 检查对外地址、UDP/TCP、端口映射与监听、客户端时间、证书有效期及吊销状态；重新下载与当前配置匹配的 `.ovpn` |
+| 已连接但业务不可达 | 检查用户有效授权、策略版本、业务路由、返回路由/NAT、其他防火墙、目标服务；路由存在不等于资源获授权 |
+| DNS 不通 | DNS IP 必须有路由与资源授权；检查完整域名解析、服务器实际可达性及客户端 DNS 接收情况 |
+| LDAP 证书 IP SAN 错误 | TLS 地址与证书 SAN 不匹配；使用匹配的域名并保证解析，或重签含所需 IP SAN 的证书 |
+| LDAP unknown authority | 在管理服务实际运行环境安装正确 CA，重启管理服务；不要只在个人电脑信任 |
+| 普通 LDAP 已有系统可用，新系统失败 | 核对是否同为 `ldap://:389` 且 StartTLS 关闭，再检查绑定密码、完整 Base DN、筛选与字段映射 |
+| LDAP 测试有用户但登录失败 | 先保存并同步；核对登录名映射、同步稳定 ID、账号启用状态，登录页选择 LDAP；绑定账号密码不等于用户密码 |
+| 同名账号重复 | 按本地/LDAP 来源区分，不自动合并；检查授权是否给到了实际登录的账号 |
+| 重启后网页退出登录 | 正常，token 保存在内存中；两个入口分别重新登录 |
+| 磁盘满或数据库写入失败 | 暂停继续变更，保留日志和备份；释放非业务缓存、检查磁盘，不删除 PKI 或随意清理业务表 |
+
+排障常用命令：
+
+```bash
+systemctl cat openvpn-admin openvpn-gateway openvpn-managed
+journalctl -u openvpn-admin -u openvpn-gateway -u openvpn-managed --since '30 minutes ago' --no-pager
+ip -4 route
+ss -lntup
+nft list table inet openvpn_management
+```
+
+分享诊断信息前去除口令、Cookie、LDAP 绑定密码、DSN、客户端私钥和 `.ovpn`；日志不应包含这些密钥，也不要通过 `cat` 整个 `pki.json` 来排查证书。
+
+## 12. 版本范围与交付记录
+
+当前范围是单网关、单实例、IPv4。没有集群 HA、自动数据库跨引擎迁移、自动账号合并、自动审计清理、完整 VPN CA/服务端证书轮换及备份调度功能。定期备份由运维系统按经过演练的流程安排。
+
+本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
+
+每次正式部署应留存：源码提交号、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。本次编写进行了路径/参数核对与文档命令语法检查，没有在生产服务器重新执行安装、停服备份或恢复操作。
