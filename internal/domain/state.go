@@ -30,6 +30,8 @@ type User struct {
 
 // State is the consistent business view used to build the next policy snapshot.
 type State struct {
+	// NodeVersion triggers a one-time policy refresh for explicit WireGuard identities and export routes.
+	NodeVersion int `json:",omitempty"`
 	// WireGuard is the optional independent IPv4 tunnel instance.
 	WireGuard *WireGuardConfig `json:",omitempty"`
 	// Sites and ResourceSites preserve remote network ownership independently of user accounts.

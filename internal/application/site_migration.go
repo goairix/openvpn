@@ -60,9 +60,10 @@ func (s *Service) MigrateSites(ctx context.Context) error {
 				ids = append(ids, id)
 			}
 		}
-		if len(ids) == 0 {
+		if len(ids) == 0 && st.NodeVersion >= 1 {
 			return unchanged
 		}
+		st.NodeVersion = 1
 		slices.Sort(ids)
 		// Reserve all old credentials before assigning previously unissued nodes.
 		for _, id := range ids {

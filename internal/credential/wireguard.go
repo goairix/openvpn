@@ -111,7 +111,14 @@ func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, si
 					return fmt.Errorf("WireGuard 凭证已存在，请重试")
 				}
 			}
-			ip, err := domain.AllocateTunnelIP(st.WireGuard.TunnelNetwork, st.Devices)
+			var ip netip.Addr
+			var err error
+			if siteID != "" {
+				ip = st.Sites[siteID].TunnelAddress
+			}
+			if !ip.IsValid() {
+				ip, err = domain.AllocateWireGuardIP(*st)
+			}
 			if err != nil {
 				return err
 			}

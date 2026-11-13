@@ -75,3 +75,31 @@ func TestSiteAddressReservation(t *testing.T) {
 		t.Fatal("allocated from exhausted pool")
 	}
 }
+
+func TestSiteMigrationRefreshesLegacyUserPolicy(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := application.New(db)
+	if err = app.BootstrapAdmin(ctx, "admin", "test-password"); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := app.Latest(ctx)
+	if err = app.MigrateSites(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := app.Latest(ctx)
+	if next.Version <= first.Version {
+		t.Fatal("legacy user-only snapshot was not refreshed")
+	}
+	if err = app.MigrateSites(ctx); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := app.Latest(ctx)
+	if again.Version != next.Version {
+		t.Fatal("migration is not idempotent")
+	}
+}

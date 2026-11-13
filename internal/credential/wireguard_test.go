@@ -221,3 +221,71 @@ func TestWireGuardSiteLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNodeRotationKeepsAddress(t *testing.T) {
+	ctx := context.Background()
+	s, app, wg := wgService(t)
+	node, err := app.SaveSite(ctx, "local:admin", domain.Site{Name: "compute", Protocol: domain.ProtocolWireGuard, AccessMode: domain.SiteAccessTunnel, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DownloadForProtocol(ctx, "local:alice", domain.ProtocolWireGuard); err != nil {
+		t.Fatal(err)
+	}
+	if wg.last.Address == node.TunnelAddress {
+		t.Fatal("user occupied node address")
+	}
+	first, err := s.DownloadForSite(ctx, "local:admin", node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := wg.last.Address
+	if err = s.Revoke(ctx, first.DeviceID, "local:admin"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.DownloadForSite(ctx, "local:admin", node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.DeviceID == second.DeviceID || wg.last.Address != ip || ip != node.TunnelAddress {
+		t.Fatal("rotation changed address or reused identity")
+	}
+}
+
+func TestDeletedNodeAddressRelease(t *testing.T) {
+	ctx := context.Background()
+	s, app, _ := wgService(t)
+	n, err := app.SaveSite(ctx, "local:admin", domain.Site{Name: "compute", Protocol: domain.ProtocolWireGuard, AccessMode: domain.SiteAccessTunnel, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := s.DownloadForSite(ctx, "local:admin", n.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = app.DeleteSite(ctx, "local:admin", n.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReleaseDeletedSiteAddress(ctx, "local:admin", n.ID); err == nil {
+		t.Fatal("released live key")
+	}
+	if err = s.Revoke(ctx, profile.DeviceID, "local:admin"); err != nil {
+		t.Fatal(err)
+	}
+	s.Publish = func(context.Context) error { return errors.New("confirmation lost") }
+	if err = s.ReleaseDeletedSiteAddress(ctx, "local:admin", n.ID); err == nil {
+		t.Fatal("released without confirmation")
+	}
+	st, _ := app.State(ctx)
+	if st.Sites[n.ID].TunnelAddress != n.TunnelAddress {
+		t.Fatal("reservation lost")
+	}
+	s.Publish = func(context.Context) error { return nil }
+	if err = s.ReleaseDeletedSiteAddress(ctx, "local:admin", n.ID); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = app.State(ctx)
+	if st.Sites[n.ID].TunnelAddress.IsValid() {
+		t.Fatal("reservation not released")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/netip"
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/gateway"
 	"reflect"
@@ -105,4 +106,49 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 		profile = fmt.Sprintf("route %s %d.%d.%d.%d vpn_gateway\n", prefix.Addr(), mask[0], mask[1], mask[2], mask[3]) + profile
 	}
 	return Delivery{DeviceID: binding.ID, Profile: profile}, nil
+}
+
+// ReleaseDeletedSiteAddress reuses an address only after old peers and authorization are confirmed removed.
+func (s *Service) ReleaseDeletedSiteAddress(ctx context.Context, actor, siteID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	check := func(st *domain.State) error {
+		if !st.User(actor).Can(domain.ModuleSites) {
+			return domain.ErrForbidden
+		}
+		n, ok := st.Sites[siteID]
+		if !ok || !n.Deleted {
+			return fmt.Errorf("节点尚未删除")
+		}
+		for _, owner := range st.ResourceSites {
+			if owner == siteID {
+				return fmt.Errorf("节点仍有关联资源")
+			}
+		}
+		for _, d := range st.Devices {
+			if d.SiteID == siteID && !d.Revoked {
+				return fmt.Errorf("旧节点凭证尚未确认吊销")
+			}
+		}
+		return nil
+	}
+	st, err := s.DB.State(ctx)
+	if err != nil {
+		return err
+	}
+	if err = check(&st); err != nil {
+		return err
+	}
+	if err = s.Publish(ctx); err != nil {
+		return err
+	}
+	return s.DB.Update(ctx, actor, "node.address.release "+siteID, func(st *domain.State) error {
+		if err := check(st); err != nil {
+			return err
+		}
+		n := st.Sites[siteID]
+		n.TunnelAddress = netip.Addr{}
+		st.Sites[siteID] = n
+		return nil
+	})
 }

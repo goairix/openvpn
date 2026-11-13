@@ -104,6 +104,37 @@ func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	st, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	needsCleanup := st.Sites[r.PathValue("id")].TunnelAddress.IsValid()
+	for _, d := range st.Devices {
+		if d.SiteID == r.PathValue("id") && !d.Revoked {
+			needsCleanup = true
+		}
+	}
+	if !needsCleanup {
+		a.publish(w, r)
+		return
+	}
+	if a.options.Devices == nil {
+		fail(w, 503, fmt.Errorf("节点凭证服务不可用，删除清理待重试"))
+		return
+	}
+	for _, d := range st.Devices {
+		if d.SiteID == r.PathValue("id") && !d.Revoked {
+			if err = a.options.Devices.Revoke(r.Context(), d.ID, principal(r).ID); err != nil {
+				fail(w, 409, err)
+				return
+			}
+		}
+	}
+	if err = a.options.Devices.ReleaseDeletedSiteAddress(r.Context(), principal(r).ID, r.PathValue("id")); err != nil {
+		fail(w, 409, err)
+		return
+	}
 	a.publish(w, r)
 }
 func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {

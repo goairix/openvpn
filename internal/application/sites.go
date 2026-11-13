@@ -92,8 +92,8 @@ func (s *Service) DeleteSite(ctx context.Context, actor, id string) error {
 			return domain.ErrForbidden
 		}
 		site, ok := state.Sites[id]
-		if !ok || site.Deleted {
-			return fmt.Errorf("站点不存在")
+		if !ok {
+			return fmt.Errorf("节点不存在")
 		}
 		for _, owner := range state.ResourceSites {
 			if owner == id {
