@@ -64,6 +64,7 @@ type Options struct {
 }
 
 type session struct {
+	realm        sessionRealm // Login portal; changing a cookie name must not change a token's authority.
 	userID       string
 	passwordHash string
 	csrf         string
@@ -94,7 +95,7 @@ func New(options Options) *app {
 		a.mu.Lock()
 		delete(a.sessions, token)
 		a.mu.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: "openvpn_admin", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: options.SecureCookie, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: requestRealm(r).cookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: options.SecureCookie, SameSite: http.SameSiteStrictMode})
 		write(w, 200, struct{}{})
 	})
 	a.route("GET /api/me", a.myVPN)
@@ -126,6 +127,12 @@ func New(options Options) *app {
 }
 
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		if realm := requestRealm(r); realm != personalRealm && realm != adminRealm {
+			fail(w, http.StatusBadRequest, errors.New("未知的登录端"))
+			return
+		}
+	}
 	a.mux.ServeHTTP(w, r)
 }
 
@@ -139,6 +146,10 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 		}
 		if r.Method != http.MethodGet && subtle.ConstantTimeCompare([]byte(value.csrf), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
 			fail(w, 403, errors.New("请求校验失败"))
+			return
+		}
+		if value.realm == personalRealm && !personalRoute(pattern) {
+			fail(w, http.StatusForbidden, domain.ErrForbidden)
 			return
 		}
 		if r.Method != http.MethodGet && r.URL.Path != "/api/session" {
@@ -166,7 +177,8 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 }
 
 func (a *app) session(r *http.Request) (string, session) {
-	cookie, err := r.Cookie("openvpn_admin")
+	realm := requestRealm(r)
+	cookie, err := r.Cookie(realm.cookieName())
 	if err != nil {
 		return "", session{}
 	}
@@ -175,6 +187,9 @@ func (a *app) session(r *http.Request) (string, session) {
 	value := a.sessions[cookie.Value]
 	if time.Now().After(value.expires) {
 		delete(a.sessions, cookie.Value)
+		return "", session{}
+	}
+	if value.realm != realm {
 		return "", session{}
 	}
 	return cookie.Value, value
@@ -264,8 +279,9 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	a.sessions[token] = session{userID: user.ID, passwordHash: state.PasswordHashes[user.ID], csrf: csrf, expires: now.Add(8 * time.Hour)}
-	http.SetCookie(w, &http.Cookie{Name: "openvpn_admin", Value: token, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
+	realm := requestRealm(r)
+	a.sessions[token] = session{realm: realm, userID: user.ID, passwordHash: state.PasswordHashes[user.ID], csrf: csrf, expires: now.Add(8 * time.Hour)}
+	http.SetCookie(w, &http.Cookie{Name: realm.cookieName(), Value: token, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
 	w.Header().Set("Cache-Control", "no-store")
 	write(w, 200, map[string]any{"CSRF": csrf, "User": user})
 }

@@ -15,16 +15,20 @@ async function main() {
       page.setDefaultTimeout(7000)
       page.on('pageerror', error => errors.push(error.message))
       const state = { authenticated: false, User: { ...user }, Resources: [{ ID: 'office', Name: '办公网络', Addresses: ['10.20.0.0/24', '10.30.0.8/32'] }], VPNConfigured: true, downloadError: false, requests: [], ...overrides }
+      const authenticated = { personal: false, admin: false }
+      authenticated[path.startsWith('/admin') ? 'admin' : 'personal'] = state.authenticated
       await page.route('**/api/**', async route => {
         const req = route.request(), endpoint = new URL(req.url()).pathname
+        const realm = req.headers()['x-session-realm']
+        assert(['personal', 'admin'].includes(realm), 'Every request must select its login realm')
         state.requests.push(endpoint)
         const json = (body, status = 200) => route.fulfill({ status, json: body })
         if (endpoint === '/api/session') {
-          if (req.method() === 'DELETE') { state.authenticated = false; return json({}) }
-          if (req.method() === 'POST') state.authenticated = true
-          return state.authenticated ? json({ CSRF: 'test-csrf', User: state.User }) : json({ Error: '请登录' }, 401)
+          if (req.method() === 'DELETE') { authenticated[realm] = false; return json({}) }
+          if (req.method() === 'POST') authenticated[realm] = true
+          return authenticated[realm] ? json({ CSRF: 'test-csrf', User: state.User }) : json({ Error: '请登录' }, 401)
         }
-        if (!state.authenticated) return json({ Error: '请登录' }, 401)
+        if (!authenticated[realm]) return json({ Error: '请登录' }, 401)
         if (endpoint === '/api/me') return state.meError ? json({ Error: '测试：个人数据读取失败' }, 503) : json({ User: state.User, Resources: state.Resources, VPNConfigured: state.VPNConfigured })
         if (endpoint === '/api/state') return json({ Data: {}, Policy: { State: 'applied', Active: { Version: 1 }, DesiredVersion: 1, Error: '' } })
         if (endpoint === '/api/sessions') return json({ Available: true, Sessions: [], OnlineUsers: 0 })
@@ -84,6 +88,7 @@ async function main() {
       await admin.page.reload()
       await admin.page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
       await admin.page.goto(new URL('/', url).href)
+      await login(admin.page, '登录我的 VPN')
       await admin.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
       assert.equal(await admin.page.locator('.sidebar').count(), 0)
       await admin.context.close()
@@ -93,6 +98,7 @@ async function main() {
     await denied.page.getByText('当前账号没有管理权限', { exact: true }).waitFor()
     assert(!denied.state.requests.includes('/api/state'))
     await denied.page.getByRole('link', { name: '前往我的 VPN', exact: true }).click()
+    await login(denied.page, '登录我的 VPN')
     await denied.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
     await denied.context.close()
 

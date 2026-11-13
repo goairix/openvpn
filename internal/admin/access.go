@@ -7,9 +7,10 @@ import (
 
 // Explicit route mapping defaults to deny so new endpoints cannot silently inherit full admin access.
 func permitted(user domain.User, pattern string) bool {
-	switch pattern {
-	case "GET /api/session", "DELETE /api/session", "GET /api/me", "POST /api/me/profile":
+	if personalRoute(pattern) {
 		return true
+	}
+	switch pattern {
 	case "GET /api/state":
 		return user.Admin
 	case "PUT /api/users/{id}/modules":

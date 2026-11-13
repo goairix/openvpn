@@ -27,7 +27,7 @@ const adminEntry = window.location.pathname === '/admin' || window.location.path
 
 async function request(path: string, method = 'GET', body?: unknown, csrf?: string, headers?: Record<string,string>) {
   const response = await fetch('/api/' + path, {
-    method, headers: { ...(body === undefined ? {} : {'Content-Type':'application/json'}), ...(csrf ? {'X-CSRF-Token':csrf} : {}), ...headers },
+    method, headers: { ...(body === undefined ? {} : {'Content-Type':'application/json'}), ...(csrf ? {'X-CSRF-Token':csrf} : {}), ...headers, 'X-Session-Realm':adminEntry?'admin':'personal' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {

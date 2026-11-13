@@ -48,9 +48,11 @@ LDAP 为可选配置。管理员可在「身份集成」保存 LDAP 连接和字
 
 - `/`：个人 VPN 门户。普通用户、普通管理员和超级管理员登录后都进入此页，下载个人配置、查看已授权资源，并获取 macOS / Windows 客户端的官方下载入口。
 - `/admin`：管理端。管理员按模块权限访问运维页面，普通用户不能进入；`/admin/` 同样支持直接访问和刷新。
-- 两个入口共用账号和登录会话。已登录时切换路径直接显示对应页面；退出登录后，当前入口显示其登录页。
+- 两个入口共用账号，使用独立登录会话。管理员登录个人端后，进入管理端仍需重新输入账号密码；两端可同时保持登录，退出其中一端不影响另一端。
 
 个人门户不请求管理数据；所有管理 API 继续执行后端角色与模块权限校验。客户端下载入口指向 [OpenVPN macOS 官方页面](https://openvpn.net/connect-docs/connect-for-macos/)和 [Windows 官方页面](https://openvpn.net/connect-docs/connect-for-windows/)，安装包由官方网站提供。
+
+API 通过 `X-Session-Realm: personal` 或 `admin` 选择对应 Cookie（`openvpn_personal` / `openvpn_admin`）。token 在服务端绑定登录端，不能通过改 Cookie 名称跨端使用；个人 token 不能调用管理接口。未带该请求头的旧 API 客户端继续使用管理会话。会话保存在内存中，管理服务重启后两端均需重新登录。
 
 页面行为和检查命令参见[个人门户验收](docs/superpowers/specs/2026-11-13-personal-portal-acceptance.md)。
 
