@@ -301,7 +301,26 @@ func (r *Runtime) saveApplied(d *domain.WireGuardPolicy) error {
 func (r *Runtime) Verify(ctx context.Context, d *domain.WireGuardPolicy) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.verify(ctx, d)
+	if err := r.verify(ctx, d); err != nil {
+		return err
+	}
+	// Profile exports depend on public metadata that the kernel cannot verify.
+	applied, err := r.readApplied()
+	if errors.Is(err, os.ErrNotExist) && d == nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if applied == nil && d == nil {
+		return nil
+	}
+	if applied == nil || d == nil || applied.Config != d.Config || !slices.EqualFunc(applied.Peers, d.Peers, func(a, b domain.WireGuardPeer) bool {
+		return a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && slices.Equal(a.SitePrefixes, b.SitePrefixes)
+	}) {
+		return fmt.Errorf("WireGuard public metadata mismatch")
+	}
+	return nil
 }
 func (r *Runtime) verify(ctx context.Context, d *domain.WireGuardPolicy) error {
 	if err := validateDesired(d); err != nil {

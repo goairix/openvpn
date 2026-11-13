@@ -6,6 +6,7 @@ import (
 	"openvpn-management/internal/domain"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -45,6 +46,37 @@ func TestWireGuardRuntimeLinux(t *testing.T) {
 	}
 	if err = reopened.Verify(ctx, desired); err != nil {
 		t.Fatal("reopen", err)
+	}
+	// The public endpoint is persisted metadata; matching kernel state alone is insufficient.
+	desired.Config.PublicHost = "vpn.example.com"
+	if err = r.Verify(ctx, desired); err == nil {
+		t.Fatal("changed endpoint considered ready before metadata publication")
+	}
+	appliedPath := filepath.Join(r.dir, "applied.json")
+	if err = os.Remove(appliedPath); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(appliedPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Apply(ctx, desired); err == nil {
+		t.Fatal("metadata write failure ignored")
+	}
+	if err = r.Verify(ctx, desired); err == nil {
+		t.Fatal("kernel-only success reported after metadata write failure")
+	}
+	if err = os.Remove(appliedPath); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Apply(ctx, desired); err != nil {
+		t.Fatal("retry metadata publication", err)
+	}
+	if err = reopened.Verify(ctx, desired); err != nil {
+		t.Fatal("read back updated endpoint", err)
+	}
+	profile, err = reopened.Profile(ctx, ProfileRequest{DeviceID: "dev-site", PublicKey: key, Address: netip.MustParseAddr("10.80.0.2"), Endpoint: "vpn.example.com:51821", AllowedIPs: []netip.Prefix{cfg.TunnelNetwork}, KeepaliveSeconds: 25})
+	if err != nil || !strings.Contains(profile, "Endpoint = vpn.example.com:51821") {
+		t.Fatal("updated endpoint export failed", err)
 	}
 	if err = r.RemoveKey(ctx, "dev-site"); err == nil {
 		t.Fatal("removed active key")
