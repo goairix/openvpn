@@ -27,7 +27,7 @@ func TestWireGuardRuntimeLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := domain.WireGuardConfig{Enabled: true, Port: 51821, PublicHost: "203.0.113.9", TunnelNetwork: netip.MustParsePrefix("10.80.0.0/24"), MTU: 1420}
-	desired := &domain.WireGuardPolicy{Config: cfg, Peers: []domain.WireGuardPeer{{DeviceID: "dev-site", PublicKey: key, TunnelIP: netip.MustParseAddr("10.80.0.2"), SitePrefixes: []netip.Prefix{netip.MustParsePrefix("192.168.10.0/24")}}}}
+	desired := &domain.WireGuardPolicy{Config: cfg, Peers: []domain.WireGuardPeer{{DeviceID: "dev-site", SiteID: "site-abc", AccessMode: domain.SiteAccessLAN, PublicKey: key, TunnelIP: netip.MustParseAddr("10.80.0.2"), SitePrefixes: []netip.Prefix{netip.MustParsePrefix("192.168.10.0/24")}}}}
 	if err = r.Apply(ctx, desired); err != nil {
 		out, _ := exec.Command("ip", "-j", "-d", "link", "show").Output()
 		t.Log(string(out))

@@ -64,7 +64,7 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() || p.Contains(endpointIP) {
 			return "", fmt.Errorf("客户端路由包含默认路由、无效地址或公网端点")
 		}
-		if peer.SiteID == "" && len(peer.SitePrefixes) == 0 {
+		if peer.SiteID == "" {
 			authorized := false
 			for _, grant := range peer.Destinations {
 				if grant.Bits() <= p.Bits() && grant.Contains(p.Addr()) {
@@ -86,7 +86,7 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		}
 		for _, lan := range peer.SitePrefixes {
 			if p.Overlaps(lan) {
-				return "", fmt.Errorf("站点配置不得将本站 LAN 路由回 VPN")
+				return "", fmt.Errorf("节点配置不得将本站 LAN 路由回 VPN")
 			}
 		}
 	}

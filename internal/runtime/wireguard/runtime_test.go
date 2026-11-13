@@ -52,3 +52,15 @@ func TestWireGuardVerifyAddress(t *testing.T) {
 		t.Fatal("missing interface address reported ready")
 	}
 }
+
+func TestDedicatedNodeRoleValidation(t *testing.T) {
+	cfg := domain.WireGuardConfig{Enabled: true, Port: 51820, PublicHost: "vpn.example.com", TunnelNetwork: netip.MustParsePrefix("10.90.0.0/24"), MTU: 1420}
+	peer := domain.WireGuardPeer{DeviceID: "dev-abc", SiteID: "site-abc", AccessMode: domain.SiteAccessTunnel, PublicKey: "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=", TunnelIP: netip.MustParseAddr("10.90.0.2")}
+	if err := validateDesired(&domain.WireGuardPolicy{Config: cfg, Peers: []domain.WireGuardPeer{peer}}); err != nil {
+		t.Fatal(err)
+	}
+	peer.SiteID = ""
+	if err := validateDesired(&domain.WireGuardPolicy{Config: cfg, Peers: []domain.WireGuardPeer{peer}}); err == nil {
+		t.Fatal("user cannot claim a node role")
+	}
+}

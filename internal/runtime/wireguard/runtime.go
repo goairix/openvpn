@@ -12,12 +12,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+// Node IDs are public metadata, not dev-* key-file names.
+var nodeName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 const interfaceName = "wg-vpn"
 const interfaceOwner = "openvpn-management-wireguard"
@@ -110,7 +114,7 @@ func validateDesired(d *domain.WireGuardPolicy) error {
 		if !identityName.MatchString(p.DeviceID) || used[p.DeviceID] || !domain.ValidWireGuardKey(p.PublicKey) || keys[p.PublicKey] || !d.Config.TunnelNetwork.Contains(p.TunnelIP) || p.TunnelIP == d.Config.TunnelNetwork.Addr() || p.TunnelIP == d.Config.TunnelNetwork.Addr().Next() || !d.Config.TunnelNetwork.Contains(p.TunnelIP.Next()) {
 			return fmt.Errorf("invalid WireGuard peer")
 		}
-		if !p.AccessMode.Valid() || p.SiteID == "" && p.AccessMode != "" || p.SiteID != "" && (!identityName.MatchString(p.SiteID) || len(p.Destinations) > 0 || p.AccessMode == domain.SiteAccessTunnel && len(p.SitePrefixes) > 0 || p.AccessMode.Effective() == domain.SiteAccessLAN && len(p.SitePrefixes) == 0) {
+		if !p.AccessMode.Valid() || p.SiteID == "" && (p.AccessMode != "" || len(p.SitePrefixes) > 0) || p.SiteID != "" && (!nodeName.MatchString(p.SiteID) || len(p.Destinations) > 0 || p.AccessMode == domain.SiteAccessTunnel && len(p.SitePrefixes) > 0 || p.AccessMode.Effective() == domain.SiteAccessLAN && len(p.SitePrefixes) == 0) {
 			return fmt.Errorf("invalid WireGuard node role")
 		}
 		used[p.DeviceID] = true
