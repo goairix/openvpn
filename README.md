@@ -21,6 +21,8 @@ OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
 
 ## 单网关部署
 
+本机 Docker 体验环境参见[演示启动与健康检查](deploy/local/README.md)，重启故障修复与验证见[本地网关恢复验收](docs/superpowers/specs/2026-11-13-local-gateway-recovery-acceptance.md)。
+
 1. 在 Linux 创建系统账号和组 `openvpn-admin`。安装 `bin/` 下的两个可执行文件到 `/usr/local/bin/`，将 `web/dist/` 的内容安装到 `/usr/local/share/openvpn-management/web/`。
 2. 创建 `/etc/openvpn-management/gateway.env`，写入 `OPENVPN_PUBLIC_HOST=vpn.example.com`。配置管理端 TLS 证书 `admin.crt`、私钥 `admin.key` 和管理员口令文件 `admin-password`。口令至少 8 个字符，最多 72 字节，限制私钥和口令文件只允许管理服务读取。
 3. 安装 [systemd 单元](deploy/linux/)，启用 IPv4 转发。选择路由转发时，业务网络需要返回 VPN 网段的路由。VPN 转发路径需经过 nftables 策略，避免对该路径启用 flowtable。启用三个单元后，访问管理端的 HTTPS 8443 端口。首次启动使用口令文件初始化本地账号 `admin`，以后用该账号及其密码登录。

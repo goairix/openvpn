@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+case "$1" in
+  reset-failed) exit 0 ;;
+  is-failed) test ! -s /var/lib/openvpn-demo/openvpn.pid || ! kill -0 "$(cat /var/lib/openvpn-demo/openvpn.pid)" 2>/dev/null ;;
+  restart)
+    if test -s /var/lib/openvpn-demo/openvpn.pid; then
+      oldpid=$(cat /var/lib/openvpn-demo/openvpn.pid)
+      kill "$oldpid" 2>/dev/null || true
+      for i in 1 2 3 4 5; do
+        kill -0 "$oldpid" 2>/dev/null || break
+        sleep .1
+      done
+    fi
+    /usr/sbin/openvpn --config /var/lib/openvpn-demo/server.conf --writepid /var/lib/openvpn-demo/openvpn.pid --daemon --log /var/lib/openvpn-demo/openvpn.log
+    ;;
+  *) exit 1 ;;
+esac
