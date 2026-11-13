@@ -186,17 +186,17 @@
 
 **Interfaces:** 消费任务 6 的 API。网络配置新增“WireGuard配置”；站点表单新增协议字段；个人门户分别显示 OpenVPN 和 WireGuard 下载卡片，资源仍以名称展示。
 
-- [ ] **先写失败浏览器用例：** 在现有 fixture 模式加入 `wireguard.cjs`，检查有/无模块权限、WG-only、两协议同时启用、待发布/失败/未知、导出路由更新、站点协议切换及文件下载；不在浏览器 fixture 中控制真实 VPN。
+- [x] **先写失败浏览器用例：** 在现有 fixture 模式加入 `wireguard.cjs`，检查有/无模块权限、WG-only、两协议同时启用、待发布/失败/未知、导出路由更新、站点协议切换及文件下载；不在浏览器 fixture 中控制真实 VPN。
   ```js
   assert.equal(wireGuardConfigVisibleForUnauthorizedAdmin, false);
   assert.equal(downloadedFilename.endsWith('.conf'), true);
   assert.equal(portalText.includes('公司 OpenVPN Connect 保持连接'), true);
   assert.equal(staleHandshakeText.includes('已离线'), false);
   ```
-- [ ] **观察失败：** 沿用浏览器测试所需 `NODE_PATH`、`CHROME_PATH`、`OPENVPN_TEST_URL` 环境运行 `node web/tests/wireguard.cjs`，预期缺少页面/下载入口；未准备浏览器依赖时先准备隔离测试站点，不使用用户生产账号。
-- [ ] **实现交互：** 表单说明 UDP 监听、公网端点、独立地址池和 MTU；不展示任意脚本/DNS 输入。下载卡片明确只连接家庭资源、配置含私钥、路由变化需重新导入；继续使用原本账号来源 Tab、两端登录和菜单风格。站点及运行监控标注协议、最近握手与流量，不按 peer 存在推断在线。销毁 key 的操作说明影响且需要明确操作确认。
-- [ ] **验证：** `npm --prefix web ci`、`npm --prefix web run build`，运行新增及受影响的 portal/sites 浏览器测试；检查窄屏、键盘操作、表单错误、权限动态撤回和普通用户不请求管理 API。
-- [ ] **提交：** `feat: add WireGuard configuration and personal access UI`。
+- [x] **观察失败：** 沿用浏览器测试所需 `NODE_PATH`、`CHROME_PATH`、`OPENVPN_TEST_URL` 环境运行 `node web/tests/wireguard.cjs`，预期缺少页面/下载入口；未准备浏览器依赖时先准备隔离测试站点，不使用用户生产账号。
+- [x] **实现交互：** 表单说明 UDP 监听、公网端点、独立地址池和 MTU；不展示任意脚本/DNS 输入。下载卡片明确只连接家庭资源、配置含私钥、路由变化需重新导入；继续使用原本账号来源 Tab、两端登录和菜单风格。站点及运行监控标注协议、最近握手与流量，不按 peer 存在推断在线。销毁 key 的操作说明影响且需要明确操作确认。
+- [x] **验证：** `npm --prefix web ci`、`npm --prefix web run build`，运行新增及受影响的 portal/sites 浏览器测试；检查窄屏、键盘操作、表单错误、权限动态撤回和普通用户不请求管理 API。
+- [x] **提交：** `feat: add WireGuard configuration and personal access UI`。
 
 ### Task 8：真实 Linux 数据路径与 systemd 故障验收
 

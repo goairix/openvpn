@@ -31,6 +31,7 @@ async function main() {
         if (!authenticated[realm]) return json({ Error: '请登录' }, 401)
         if (endpoint === '/api/me') return state.meError ? json({ Error: '测试：个人数据读取失败' }, 503) : json({ User: state.User, Resources: state.Resources, VPNConfigured: state.VPNConfigured })
         if (endpoint === '/api/state') return json({ Data: {}, Policy: { State: 'applied', Active: { Version: 1 }, DesiredVersion: 1, Error: '' } })
+        if (endpoint === '/api/wireguard/peers') return json({Available:true,Peers:[]})
         if (endpoint === '/api/sessions') return json({ Available: true, Sessions: [], OnlineUsers: 0 })
         if (endpoint === '/api/me/profile') {
           assert.equal(req.method(), 'POST')

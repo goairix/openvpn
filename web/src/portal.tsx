@@ -1,8 +1,9 @@
 import { Alert, Button, Card, Empty, Tag } from 'antd'
+import { WireGuardDownload } from './wireguard'
 import { Icon } from './ui'
 import type { User, Resource } from './users'
 
-export type MyVPN = { User: User; Resources: Resource[]; VPNConfigured: boolean }
+export type MyVPN = { User: User; Resources: Resource[]; VPNConfigured: boolean; WireGuard?:{Configured:boolean;CredentialState:string;RoutesNeedUpdate:boolean} }
 
 // Link to maintained official pages instead of pinning installer versions that become stale.
 const clients = [
@@ -10,8 +11,8 @@ const clients = [
   { name: 'Windows', description: '适用于 Windows 电脑', href: 'https://openvpn.net/connect-docs/connect-for-windows/' },
 ]
 
-export function PersonalPortal({ me, busy, error, onDownload, onLogout }: {
-  me: MyVPN; busy: boolean; error: string; onDownload: () => void; onLogout: () => void
+export function PersonalPortal({ me, busy, error, onDownload, onLogout, onDownloadWireGuard, onRevokeWireGuard }: {
+  me: MyVPN; busy: boolean; error: string; onDownload: () => void; onLogout: () => void; onDownloadWireGuard:()=>void;onRevokeWireGuard:()=>void
 }) {
   const resources = me.Resources || []
   const unavailable = !me.VPNConfigured ? 'VPN 服务尚未配置，请联系管理员。' : !resources.length ? '尚未获得资源授权，请联系管理员。' : ''
@@ -19,7 +20,7 @@ export function PersonalPortal({ me, busy, error, onDownload, onLogout }: {
     <div className="portal-container">
       <header className="portal-header">
         <div className="portal-identity"><span className="portal-logo"><Icon name="shield"/></span><div>
-          <h1>我的 OpenVPN</h1>
+          <h1>{me.WireGuard?.Configured?'我的 VPN':'我的 OpenVPN'}</h1>
           <p>{me.User.DisplayName || me.User.Username}<span>账号：{me.User.Username}</span></p>
         </div></div>
         <Button onClick={onLogout} disabled={busy}>退出登录</Button>
@@ -40,6 +41,7 @@ export function PersonalPortal({ me, busy, error, onDownload, onLogout }: {
           <Button type="primary" size="large" block icon={<Icon name="download"/>} loading={busy} disabled={Boolean(unavailable)} onClick={onDownload}>下载我的 .ovpn</Button>
         </div>
       </Card>
+      <WireGuardDownload me={me} busy={busy} onDownload={onDownloadWireGuard} onRevoke={onRevokeWireGuard}/>
       <Card className="portal-card">
         <div className="portal-section-title"><span className="portal-resource-icon"><Icon name="resources"/></span><div><h2>可访问的资源 <span className="portal-count">{resources.length}</span></h2><p>连接 VPN 后，你可以访问以下已授权资源。</p></div></div>
         {resources.length ? <div className="portal-resources">{resources.map(resource=><details className="portal-resource" key={resource.ID}>

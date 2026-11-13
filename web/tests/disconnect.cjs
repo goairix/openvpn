@@ -12,6 +12,11 @@ async function main() {
     let rows = [row, { ...row, ClientID: '1', RemoteAddress: '192.0.2.11:1234' }], calls = 0
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
+    const user={ID:'local:operator',Username:'operator',Admin:true,Enabled:true,Modules:['sessions']}
+    await page.route('**/api/session',route=>route.fulfill({json:route.request().method()==='POST'?{CSRF:'test',User:user}:{Error:'需要登录'},status:route.request().method()==='POST'?200:401}))
+    await page.route('**/api/me',route=>route.fulfill({json:{User:user,Resources:[],VPNConfigured:true}}))
+    await page.route('**/api/state',route=>route.fulfill({json:{Data:{}}}))
+    await page.route('**/api/wireguard/peers',route=>route.fulfill({json:{Available:true,Peers:[]}}))
     await page.route('**/api/sessions', route => route.fulfill({ json: { Available: true, ObservedAt: target.ConnectedAt, Sessions: rows, OnlineUsers: 1 } }))
     await page.route('**/api/sessions/disconnect', async route => {
       assert.deepEqual(route.request().postDataJSON(), target)

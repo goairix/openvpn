@@ -4,6 +4,7 @@ import { Alert, Avatar, Breadcrumb, Button, Card, ConfigProvider, Dropdown, Empt
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
 import './style.css'
+import { WireGuardSettings, WireGuardDownload, WireGuardPeers } from './wireguard'
 import { Sites } from './sites'
 import { LDAPSettings } from './ldap'
 import { VPNSettings, type Config } from './vpn'
@@ -144,10 +145,10 @@ function App() {
   async function mutate(path:string,method:string,body?:unknown) {
     try {
       const response = await send(path,method,body)
-      if (response.headers.get('Content-Type')?.includes('application/x-openvpn-profile')) {
+      if (response.headers.get('Content-Type')?.includes('application/x-openvpn-profile') || response.headers.get('Content-Disposition')?.includes('.conf')) {
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
-        link.href=url; link.download=path.startsWith('sites/')?'site.ovpn':'client.ovpn'; link.click()
+        link.href=url; link.download=path==='me/wireguard/profile'?'home.conf':path.startsWith('sites/')?'site.ovpn':'client.ovpn'; link.click()
         setTimeout(()=>URL.revokeObjectURL(url),1000)
       }
     } finally { await refresh().catch(()=>{}) }
@@ -184,7 +185,7 @@ function App() {
   </Card><p className="login-note">{adminEntry?'仅限具备管理权限的账号访问':'登录后下载个人配置，查看可访问资源'}</p></section></main>
 
   if (!me) return <main className="portal"><div className="portal-container"><Card>{error?<Alert type="error" showIcon title={error}/>:<div className="loading-panel"><Spin/></div>}<Button onClick={logout} disabled={busy}>退出登录</Button></Card></div></main>
-  if (!adminEntry) return <PersonalPortal me={me} busy={busy} error={error} onDownload={()=>void act(()=>mutate('me/profile','POST'))} onLogout={logout}/>
+  if (!adminEntry) return <PersonalPortal me={me} busy={busy} error={error} onDownload={()=>void act(()=>mutate('me/profile','POST'))} onLogout={logout} onDownloadWireGuard={()=>void act(()=>mutate('me/wireguard/profile','POST'))} onRevokeWireGuard={()=>void act(()=>mutate('me/wireguard/profile','DELETE'))}/>
   if (!me.User.Admin) return <main className="portal"><div className="portal-container"><Card>
     <Typography.Title level={2}>当前账号没有管理权限</Typography.Title><Typography.Paragraph type="secondary">你可以前往个人页面下载 VPN 配置。如需管理权限，请联系超级管理员。</Typography.Paragraph>
     {error&&<Alert type="error" showIcon title={error}/>}
@@ -243,7 +244,9 @@ function App() {
           {notice && <Alert type="success" showIcon title={notice}/>}
           {policy?.Error && <Alert type="warning" showIcon title={policy.Error} action={policy.State !== 'config-paused' && <Button size="small" disabled={busy} onClick={()=>void act(()=>mutate('publish','POST'))}>重试发布</Button>}/>}
           {!me && !error && <Spin/>}
+          {can(me?.User,'wireguard') && page==='WireGuard配置' && <WireGuardSettings send={send} refresh={refresh}/>}
           {page==='我的连接' && me && <>
+            <WireGuardDownload me={me} busy={busy} onDownload={()=>void act(()=>mutate('me/wireguard/profile','POST'))} onRevoke={()=>void act(()=>mutate('me/wireguard/profile','DELETE'))}/>
             <Card className="connection-card" title={<Space><span className="connection-icon"><Icon name="shield"/></span>VPN 连接配置</Space>} extra={<Button type="primary" icon={<Icon name="download"/>} loading={busy} disabled={!me.VPNConfigured || !me.Resources?.length}
               onClick={()=>void act(()=>mutate('me/profile','POST'))}>下载 .ovpn</Button>}>
               {!me.VPNConfigured ? <Alert type="info" title="OpenVPN 实例尚未配置"/> :
@@ -255,13 +258,14 @@ function App() {
             </Card>
           </>}
           {can(me?.User,'sessions') && page==='在线会话' && <>
+            <WireGuardPeers send={send}/>
             <div className="metric-grid">
               <Card><Statistic title="在线用户" value={sessions?.Available ? sessions.OnlineUsers ?? 0 : '—'}/></Card>
               <Card><Statistic title="活跃会话" value={sessions?.Available ? sessions.Sessions?.length ?? 0 : '—'}/></Card>
               <Card><Statistic title="会话状态" value={sessions?.Available?'可查询':sessions?'未知':'读取中'}/></Card>
             </div>
             {sessions && !sessions.Available && <Alert type="warning" showIcon title="无法查询网关，在线状态未知"/>}
-            <Card className="table-card" title="当前连接" extra={<span className="muted">每 10 秒更新</span>}>{toolbar('搜索用户或地址')}
+            <Card className="table-card" title="OpenVPN 当前连接" extra={<span className="muted">每 10 秒更新</span>}>{toolbar('搜索用户或地址')}
               <GridTable headings={['用户','来源地址','隧道 IPv4','连接时间','接收','发送','操作']} empty={sessions?.Available ? '暂无匹配会话' : '会话状态未知'}
                 rows={(sessions?.Sessions || []).filter(item=>matches(item.Username,item.DisplayName,item.RemoteAddress,item.TunnelIP)).map(item=>({
                   id:item.ClientID+item.CommonName+item.RemoteAddress+item.ConnectedAt, cells:[item.UserID ? <UserIdentity name={item.DisplayName} username={item.Username}/> : <Tag>未识别凭证</Tag>,

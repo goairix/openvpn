@@ -27,7 +27,7 @@ async function main(){
   await page.getByLabel('承载 IPv4 网段',{exact:true}).fill('192.168.10.0/24')
   await page.getByRole('button',{name:'保存并发布',exact:true}).click()
   await page.getByRole('cell',{name:'家庭网络',exact:true}).waitFor()
-  assert.deepEqual(saved,{Name:'家庭网络',Prefixes:['192.168.10.0/24'],Enabled:true})
+  assert.deepEqual(saved,{Protocol:'openvpn',Name:'家庭网络',Prefixes:['192.168.10.0/24'],Enabled:true})
   await page.getByRole('button',{name:'下载配置',exact:true}).click()
   const download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'site.ovpn')
   await page.getByRole('menuitem',{name:'资源授权',exact:true}).click()
