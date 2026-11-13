@@ -19,6 +19,9 @@ func (s *Service) DownloadForSite(ctx context.Context, actor, id string) (Delive
 		return Delivery{}, err
 	}
 	site := state.Sites[id]
+	if site.Protocol == domain.ProtocolWireGuard {
+		return s.downloadWireGuardLocked(ctx, "", actor, id)
+	}
 	if !state.User(actor).Can(domain.ModuleSites) {
 		return Delivery{}, domain.ErrForbidden
 	}

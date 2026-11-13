@@ -21,6 +21,7 @@ import (
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/publish"
 	"openvpn-management/internal/runtimevpn"
+	"openvpn-management/internal/runtimewg"
 	"openvpn-management/internal/store"
 )
 
@@ -74,7 +75,7 @@ func run() error {
 	gw := gateway.NewClient(*socket)
 	publisher := publish.New(management, gw)
 	vpn := runtimevpn.Client{Gateway: gw}
-	devices := &credential.Service{DB: management, VPN: vpn, Publish: func(ctx context.Context) error {
+	devices := &credential.Service{DB: management, VPN: vpn, WireGuard: runtimewg.Client{Socket: gw}, Publish: func(ctx context.Context) error {
 		result := publisher.PublishLatest(ctx)
 		if result.State != "applied" {
 			return fmt.Errorf("gateway state %s: %v", result.State, result.Err)

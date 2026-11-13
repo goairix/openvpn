@@ -57,3 +57,14 @@ func TestWireGuardValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestWireGuardCancelPendingIdentity(t *testing.T) {
+	s := State{WireGuard: &WireGuardConfig{Enabled: true, Port: 51820, PublicHost: "vpn.example.com", TunnelNetwork: netip.MustParsePrefix("10.90.0.0/24"), MTU: 1420}, Devices: []Device{{ID: "dev-pending", Protocol: ProtocolWireGuard, TunnelIP: netip.MustParseAddr("10.90.0.2"), Enabled: false, Pending: false}}}
+	if err := s.ValidateVPNs(); err != nil {
+		t.Fatal("cannot cancel unissued identity", err)
+	}
+	s.Devices[0].Enabled = true
+	if err := s.ValidateVPNs(); err == nil {
+		t.Fatal("activated identity without public key")
+	}
+}

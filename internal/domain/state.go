@@ -114,6 +114,8 @@ type Device struct {
 	// Protocol is empty for legacy OpenVPN identities; PublicKey never contains private key material.
 	Protocol  VPNProtocol `json:",omitempty"`
 	PublicKey string      `json:",omitempty"`
+	// ExportedRoutes is the most recently generated WG route set, not a client import acknowledgement.
+	ExportedRoutes []netip.Prefix `json:",omitempty"`
 	// SiteID marks a site credential; its UserID must remain empty.
 	SiteID   string `json:",omitempty"`
 	UserID   string

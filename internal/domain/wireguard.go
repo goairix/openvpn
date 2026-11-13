@@ -138,7 +138,8 @@ func (s State) ValidateVPNs() error {
 			return fmt.Errorf("WireGuard 凭证地址无效或重复")
 		}
 		ips[d.TunnelIP] = true
-		if d.PublicKey == "" && d.Pending {
+		// A cancelled reservation may never have reached key generation. It still reserves its IP until revocation confirms cleanup.
+		if d.PublicKey == "" && !d.Enabled {
 			continue
 		}
 		if !ValidWireGuardKey(d.PublicKey) || keys[d.PublicKey] {

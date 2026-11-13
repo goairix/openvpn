@@ -147,16 +147,16 @@
 - `Delivery` 新增 `Protocol domain.VPNProtocol`；`Revoke(ctx,deviceID,actor)` 按保存的协议路由，先发布撤权再确认撤销；重置为完成 Revoke 后重新下载，无需增加“临时断开”语义。
 - credential.Service 新增 `WireGuard` 依赖，接口仅含任务 3 的 EnsureKey/RemoveKey/Profile，由现有 gateway.Client.Do 适配。`Device.ExportedRoutes []netip.Prefix`（omitempty）记录最近生成并提供下载的 WG 路由，不代表客户端已安装。
 
-- [ ] **先写失败测试** `TestWireGuardCredentialLifecycle`、`TestWireGuardDownloadRace`、`TestDisableUserRevokesBothProtocols`：同账号分别签发且各自重复下载不换 key；同名不同来源隔离；无授权/停用拒绝；停用/删除/目录停用撤销两协议；单 WG 吊销保留 OpenVPN；站点切换受前置条件约束。
+- [x] **先写失败测试** `TestWireGuardCredentialLifecycle`、`TestWireGuardDownloadRace`、`TestDisableUserRevokesBothProtocols`：同账号分别签发且各自重复下载不换 key；同名不同来源隔离；无授权/停用拒绝；停用/删除/目录停用撤销两协议；单 WG 吊销保留 OpenVPN；站点切换受前置条件约束。
   ```go
   if ovpnID == wgID || wgID != downloadedAgain.DeviceID { t.Fatal("identity reuse boundary") }
   if oldWGPeerPresent || !validOpenVPNStillAllowed { t.Fatal("single protocol revoke") }
   if downloadReturned && authorizationChangedDuringPublish { t.Fatal("stale download") }
   ```
-- [ ] **观察失败：** `go test ./internal/credential ./internal/application ./internal/directory -run 'Test(WireGuard|DisableUserRevokesBothProtocols)' -count=1`。
-- [ ] **实现凭证状态机：** 事务预留 Pending 地址→网关生成 key→事务写公钥并激活→统一发布→再次核对身份/权限→生成下载。失败保留可重试身份且不返回可用配置；并发变更不能产生第二个有效 key。Reconcile 对不同协议分别确认吊销，再设置 Revoked；更换 key 前必须确认旧 peer 已移除，旧地址不能提前复用。最近导出路由记录不能引发无意义网络重启；计算差集识别新增未导出范围。
-- [ ] **验证：** `go test ./internal/credential ./internal/application ./internal/directory`，`go test -race ./internal/credential ./internal/application`；用例覆盖 RemoveKey 失败后重开、导出前撤权、配置生成失败不更新 ExportedRoutes。HTTP 交付无法证明客户端收到或导入，任何路径均不得显示“客户端已更新”。
-- [ ] **提交：** `feat: reuse account grants for WireGuard credentials`。
+- [x] **观察失败：** `go test ./internal/credential ./internal/application ./internal/directory -run 'Test(WireGuard|DisableUserRevokesBothProtocols)' -count=1`。
+- [x] **实现凭证状态机：** 事务预留 Pending 地址→网关生成 key→事务写公钥并激活→统一发布→再次核对身份/权限→生成下载。失败保留可重试身份且不返回可用配置；并发变更不能产生第二个有效 key。Reconcile 对不同协议分别确认吊销，再设置 Revoked；更换 key 前必须确认旧 peer 已移除，旧地址不能提前复用。最近导出路由记录不能引发无意义网络重启；计算差集识别新增未导出范围。
+- [x] **验证：** `go test ./internal/credential ./internal/application ./internal/directory`，`go test -race ./internal/credential ./internal/application`；用例覆盖 RemoveKey 失败后重开、导出前撤权、配置生成失败不更新 ExportedRoutes。HTTP 交付无法证明客户端收到或导入，任何路径均不得显示“客户端已更新”。
+- [x] **提交：** `feat: reuse account grants for WireGuard credentials`。
 
 ### Task 6：管理 API、权限、公开状态与审计
 

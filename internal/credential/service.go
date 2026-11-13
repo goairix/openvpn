@@ -27,16 +27,18 @@ type DeviceGateway interface {
 
 // Delivery contains the private profile for immediate authenticated delivery.
 type Delivery struct {
+	Protocol domain.VPNProtocol
 	DeviceID string
 	Profile  string
 }
 
 // Service coordinates device addresses, gateway state and certificate operations.
 type Service struct {
-	DB      ManagementStore
-	VPN     DeviceGateway
-	Publish func(context.Context) error
-	mu      sync.Mutex
+	DB        ManagementStore
+	WireGuard WireGuardGateway
+	VPN       DeviceGateway
+	Publish   func(context.Context) error
+	mu        sync.Mutex
 }
 
 // DownloadForUser issues or returns the account's VPN profile after checking its effective grants.
@@ -52,7 +54,7 @@ func (s *Service) DownloadForUser(ctx context.Context, userID string) (Delivery,
 	}
 	var profile domain.Device
 	for _, item := range state.Devices {
-		if item.UserID == userID && item.AccountProfile && !item.Revoked {
+		if item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.AccountProfile && !item.Revoked {
 			if !item.Enabled && !item.Pending {
 				return Delivery{}, fmt.Errorf("凭证正在吊销，请稍后重试")
 			}
@@ -71,7 +73,7 @@ func (s *Service) DownloadForUser(ctx context.Context, userID string) (Delivery,
 				return err
 			}
 			for _, item := range state.Devices {
-				if item.UserID == userID && item.AccountProfile && !item.Revoked {
+				if item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.AccountProfile && !item.Revoked {
 					return fmt.Errorf("账号凭证已存在，请重试")
 				}
 			}
@@ -138,9 +140,11 @@ func checkProfileAccess(state domain.State, userID string) error {
 func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var protocol domain.VPNProtocol
 	if err := s.DB.Update(ctx, actor, "device.revoke "+deviceID, func(state *domain.State) error {
 		for i := range state.Devices {
 			if state.Devices[i].ID == deviceID {
+				protocol = state.Devices[i].Protocol
 				state.Devices[i].Enabled = false
 				state.Devices[i].Pending = false
 				return nil
@@ -153,8 +157,17 @@ func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 	if err := s.Publish(ctx); err != nil {
 		return err
 	}
-	if err := s.VPN.RevokeDevice(ctx, deviceID); err != nil {
-		return err
+	if protocol.Effective() == domain.ProtocolWireGuard {
+		if s.WireGuard == nil {
+			return fmt.Errorf("WireGuard 网关未配置")
+		}
+		if err := s.WireGuard.RemoveKey(ctx, deviceID); err != nil {
+			return err
+		}
+	} else {
+		if err := s.VPN.RevokeDevice(ctx, deviceID); err != nil {
+			return err
+		}
 	}
 	return s.DB.Update(ctx, actor, "device.revoked "+deviceID, func(state *domain.State) error {
 		for i := range state.Devices {
