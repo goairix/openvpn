@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"openvpn-management/internal/gateway"
 )
@@ -44,6 +45,8 @@ type Device struct {
 	Enabled  bool
 	ID       string
 	Name     string
+	// DeliveryUntil bounds the time an administrator can retrieve a newly issued profile.
+	DeliveryUntil time.Time
 	// Revoked records completion of both gateway and certificate revocation.
 	Revoked bool
 }

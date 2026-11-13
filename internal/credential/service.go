@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"time"
 
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/policy"
@@ -56,7 +57,7 @@ func (s *Service) Issue(ctx context.Context, userID, name, actor string) (Delive
 				if err != nil {
 					return err
 				}
-				device = policy.Device{ID: id, Name: name, UserID: userID, TunnelIP: ip, Enabled: true}
+				device = policy.Device{ID: id, Name: name, UserID: userID, TunnelIP: ip, Enabled: true, DeliveryUntil: time.Now().UTC().Add(15 * time.Minute)}
 				state.Devices = append(state.Devices, device)
 				return nil
 			}
@@ -136,7 +137,7 @@ func (s *Service) Download(ctx context.Context, deviceID string) (Delivery, erro
 		return Delivery{}, err
 	}
 	for _, device := range state.Devices {
-		if device.ID != deviceID || !device.Enabled || device.Revoked {
+		if device.ID != deviceID || !device.Enabled || device.Revoked || !time.Now().Before(device.DeliveryUntil) {
 			continue
 		}
 		for _, user := range state.Users {

@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/store"
@@ -40,6 +41,18 @@ func TestServiceIssuesOnlyToEligibleLocalUser(t *testing.T) {
 	delivery, err := service.Issue(ctx, user.ID, "Laptop", "tester")
 	if err != nil || delivery.Profile != "profile" || delivery.DeviceID == "" || vpn.issued != 1 {
 		t.Fatalf("%+v, %v", delivery, err)
+	}
+	if _, err := service.Download(ctx, delivery.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Update(ctx, "tester", "device.expire", func(state *store.State) error {
+		state.Devices[0].DeliveryUntil = time.Now().Add(-time.Second)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Download(ctx, delivery.DeviceID); err == nil {
+		t.Fatal("expired delivery accepted")
 	}
 	if err := service.Revoke(ctx, delivery.DeviceID, "tester"); err != nil || vpn.revoked != 1 {
 		t.Fatalf("revoke: %v", err)
