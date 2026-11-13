@@ -48,13 +48,22 @@ func Open(dir, host string) (*Runtime, error) {
 }
 
 func (r *Runtime) restart(ctx context.Context) error {
-	output, err := exec.CommandContext(ctx, "systemctl", "restart", "openvpn-managed.service").CombinedOutput()
+	const unit = "openvpn-managed.service"
+	// A failed candidate may consume systemd's start limit before rollback.
+	if output, err := exec.CommandContext(ctx, "systemctl", "reset-failed", unit).CombinedOutput(); err != nil {
+		return fmt.Errorf("reset OpenVPN start limit: %w: %s", err, output)
+	}
+	output, err := exec.CommandContext(ctx, "systemctl", "restart", unit).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("restart OpenVPN: %w: %s", err, output)
 	}
 	for {
-		if _, err := r.management(ctx, "version"); err == nil {
+		// The management socket can answer before OpenVPN has bound its UDP port.
+		if state, err := r.management(ctx, "state"); err == nil && openVPNReady(state) {
 			return nil
+		}
+		if exec.CommandContext(ctx, "systemctl", "is-failed", "--quiet", unit).Run() == nil {
+			return fmt.Errorf("OpenVPN exited before initialization completed")
 		}
 		select {
 		case <-ctx.Done():
@@ -62,6 +71,16 @@ func (r *Runtime) restart(ctx context.Context) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+func openVPNReady(output string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Split(line, ",")
+		if len(fields) >= 3 && fields[1] == "CONNECTED" && fields[2] == "SUCCESS" {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runtime) management(ctx context.Context, command string) (string, error) {
@@ -76,11 +95,17 @@ func (r *Runtime) management(ctx context.Context, command string) (string, error
 		return "", err
 	}
 	reader := bufio.NewScanner(conn)
+	var output strings.Builder
 	for reader.Scan() {
 		line := reader.Text()
-		if strings.HasPrefix(line, "SUCCESS:") || line == "END" {
+		if line == "END" {
+			return output.String(), nil
+		}
+		if strings.HasPrefix(line, "SUCCESS:") {
 			return line, nil
 		}
+		output.WriteString(line)
+		output.WriteByte('\n')
 		if strings.HasPrefix(line, "ERROR:") {
 			return "", errors.New(line)
 		}

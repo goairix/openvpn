@@ -29,3 +29,19 @@ func TestDeviceBindingIsUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartRequiresOpenVPNReadyState(t *testing.T) {
+	for _, input := range []struct {
+		state string
+		ready bool
+	}{
+		{"1,WAIT,,,,\nEND", false},
+		{"1,CONNECTING,,,,\nEND", false},
+		{"1,CONNECTED,SUCCESS,10.8.0.1,,,\nEND", true},
+		{"END", false},
+	} {
+		if got := openVPNReady(input.state); got != input.ready {
+			t.Fatalf("state %q: ready=%t", input.state, got)
+		}
+	}
+}
