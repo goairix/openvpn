@@ -33,3 +33,18 @@ LDAP 为可选配置。在 `/etc/openvpn-management/directory.env` 设置 `OPENV
 默认使用 SQLite，继续通过 `-db` 指定现有数据库文件。使用 PostgreSQL 时，创建专用数据库，给应用账号授予该库中创建和读写表的权限，启动管理服务时传入 `-db-driver postgres -db-dsn-file /etc/openvpn-management/postgres-dsn`。该文件包含 PostgreSQL 连接串，权限应限制为仅管理服务可读。远程数据库应使用 TLS 并校验服务器身份。切换配置后使用目标数据库中的数据，现有 SQLite 数据迁移需要单独执行。
 
 仓储契约测试默认运行 SQLite。设置 `OPENVPN_TEST_POSTGRES_DSN` 指向专用空测试数据库时，同一套测试也会运行 PostgreSQL。
+
+### LDAP 字段映射
+
+在 `directory.env` 中通过下列环境变量覆盖属性名。部署已有 LDAP 数据时，保留稳定 ID 和 `OPENVPN_LDAP_SOURCE_ID`，以保留用户、设备与授权之间的关联。
+
+| 环境变量（前缀 `OPENVPN_LDAP_FIELD_`） | 默认值与用途 |
+| --- | --- |
+| `USER_ID`、`USERNAME`、`USER_NAME` | `entryUUID`、`uid`、`cn` |
+| `DEPARTMENT_ID`、`DEPARTMENT_NAME` | `entryUUID`、`ou` |
+| `USER_DEPARTMENT`、`DEPARTMENT_PARENT` | 默认按条目 DN 推导。配置后分别读取部门 ID 列表及父部门 ID，根部门的父 ID 留空。 |
+| `GROUP_ID`、`GROUP_NAME`、`GROUP_MEMBER` | `entryUUID`、`cn`、`member` |
+| `GROUP_MEMBER_BY` | 默认 `dn`，可用 `id` 或 `username` 匹配配置后的用户 ID 或账号名。 |
+| `DISABLED`、`DISABLED_VALUE` | 成对配置，默认 `pwdAccountLockedTime` 与 `000001010000Z`。仅精确匹配才触发停用。 |
+
+例如 POSIX 组可配置 `OPENVPN_LDAP_GROUP_FILTER=(objectClass=posixGroup)`、`OPENVPN_LDAP_FIELD_GROUP_MEMBER=memberUid` 和 `OPENVPN_LDAP_FIELD_GROUP_MEMBER_BY=username`。

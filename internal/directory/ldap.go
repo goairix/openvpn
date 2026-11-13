@@ -24,6 +24,7 @@ type LDAP struct {
 	UserFilter       string
 	GroupFilter      string
 	DepartmentFilter string
+	Fields           LDAPFields
 }
 
 // Fetch retrieves the configured users, organizational units and groups.
@@ -82,91 +83,21 @@ func (s LDAP) Fetch(ctx context.Context) (Snapshot, error) {
 		}
 		return result.Entries, nil
 	}
-	departments, err := search(departmentFilter, "entryUUID", "ou")
+	fields, err := s.Fields.withDefaults()
 	if err != nil {
 		return Snapshot{}, err
 	}
-	groups, err := search(groupFilter, "entryUUID", "cn", "member")
+	departments, err := search(departmentFilter, attributes(fields.DepartmentID, fields.DepartmentName, fields.DepartmentParent)...)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	users, err := search(userFilter, "entryUUID", "uid", "cn", "pwdAccountLockedTime")
+	groups, err := search(groupFilter, attributes(fields.GroupID, fields.GroupName, fields.GroupMember)...)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return assembleLDAP(s.ID, departments, groups, users)
-}
-
-func assembleLDAP(source string, departments, groups, users []*ldap.Entry) (Snapshot, error) {
-	snapshot := Snapshot{Source: source, Departments: make(map[string]string), DepartmentNames: make(map[string]string), Groups: make(map[string]string)}
-	deptByDN := make(map[string]string)
-	normalized := func(value string) (string, error) {
-		dn, err := ldap.ParseDN(value)
-		if err != nil {
-			return "", err
-		}
-		return strings.ToLower(dn.String()), nil
+	users, err := search(userFilter, attributes(fields.UserID, fields.Username, fields.UserName, fields.Disabled, fields.UserDepartment)...)
+	if err != nil {
+		return Snapshot{}, err
 	}
-	parent := func(value string) (string, error) {
-		dn, err := ldap.ParseDN(value)
-		if err != nil || len(dn.RDNs) == 0 {
-			return "", fmt.Errorf("invalid LDAP DN")
-		}
-		return strings.ToLower((&ldap.DN{RDNs: dn.RDNs[1:]}).String()), nil
-	}
-	for _, entry := range departments {
-		dn, err := normalized(entry.DN)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		id := entry.GetEqualFoldAttributeValue("entryUUID")
-		if id == "" {
-			return Snapshot{}, fmt.Errorf("department missing entryUUID")
-		}
-		deptByDN[dn] = id
-		snapshot.DepartmentNames[id] = entry.GetEqualFoldAttributeValue("ou")
-	}
-	for dn, id := range deptByDN {
-		parentDN, err := parent(dn)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		snapshot.Departments[id] = deptByDN[parentDN]
-	}
-	groupsByMember := make(map[string][]string)
-	for _, entry := range groups {
-		id := entry.GetEqualFoldAttributeValue("entryUUID")
-		if id == "" {
-			return Snapshot{}, fmt.Errorf("group missing entryUUID")
-		}
-		snapshot.Groups[id] = entry.GetEqualFoldAttributeValue("cn")
-		for _, member := range entry.GetEqualFoldAttributeValues("member") {
-			dn, err := normalized(member)
-			if err != nil {
-				return Snapshot{}, err
-			}
-			groupsByMember[dn] = append(groupsByMember[dn], id)
-		}
-	}
-	for _, entry := range users {
-		dn, err := normalized(entry.DN)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		parentDN, err := parent(dn)
-		if err != nil {
-			return Snapshot{}, err
-		}
-		// OpenLDAP uses this sentinel for administrative locks. Timed lockouts do not revoke certificates.
-		user := User{
-			ID: entry.GetEqualFoldAttributeValue("entryUUID"), Username: entry.GetEqualFoldAttributeValue("uid"),
-			DisplayName: entry.GetEqualFoldAttributeValue("cn"),
-			Disabled:    entry.GetEqualFoldAttributeValue("pwdAccountLockedTime") == "000001010000Z", Groups: groupsByMember[dn],
-		}
-		if department := deptByDN[parentDN]; department != "" {
-			user.Departments = []string{department}
-		}
-		snapshot.Users = append(snapshot.Users, user)
-	}
-	return snapshot, nil
+	return fields.assemble(s.ID, departments, groups, users)
 }

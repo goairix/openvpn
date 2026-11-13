@@ -62,7 +62,11 @@ func TestLDAPMembershipMapping(t *testing.T) {
 	child := "ou=Platform," + root
 	person := "uid=alice," + child
 	locked := "uid=bob," + child
-	snapshot, err := assembleLDAP("test",
+	fields, err := (LDAPFields{}).withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := fields.assemble("test",
 		[]*ldap.Entry{entry(root, "root", map[string][]string{}), entry(child, "child", map[string][]string{})},
 		[]*ldap.Entry{entry("cn=engineering,"+base, "group", map[string][]string{"cn": {"Engineering"}, "member": {person}})},
 		[]*ldap.Entry{

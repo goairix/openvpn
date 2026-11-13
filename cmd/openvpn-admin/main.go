@@ -89,6 +89,21 @@ func run() error {
 			UserFilter:       os.Getenv("OPENVPN_LDAP_USER_FILTER"),
 			GroupFilter:      os.Getenv("OPENVPN_LDAP_GROUP_FILTER"),
 			DepartmentFilter: os.Getenv("OPENVPN_LDAP_DEPARTMENT_FILTER"),
+			Fields: directory.LDAPFields{
+				UserID:           os.Getenv("OPENVPN_LDAP_FIELD_USER_ID"),
+				Username:         os.Getenv("OPENVPN_LDAP_FIELD_USERNAME"),
+				UserName:         os.Getenv("OPENVPN_LDAP_FIELD_USER_NAME"),
+				UserDepartment:   os.Getenv("OPENVPN_LDAP_FIELD_USER_DEPARTMENT"),
+				DepartmentID:     os.Getenv("OPENVPN_LDAP_FIELD_DEPARTMENT_ID"),
+				DepartmentName:   os.Getenv("OPENVPN_LDAP_FIELD_DEPARTMENT_NAME"),
+				DepartmentParent: os.Getenv("OPENVPN_LDAP_FIELD_DEPARTMENT_PARENT"),
+				GroupID:          os.Getenv("OPENVPN_LDAP_FIELD_GROUP_ID"),
+				GroupName:        os.Getenv("OPENVPN_LDAP_FIELD_GROUP_NAME"),
+				GroupMember:      os.Getenv("OPENVPN_LDAP_FIELD_GROUP_MEMBER"),
+				GroupMemberBy:    os.Getenv("OPENVPN_LDAP_FIELD_GROUP_MEMBER_BY"),
+				Disabled:         os.Getenv("OPENVPN_LDAP_FIELD_DISABLED"),
+				DisabledValue:    os.Getenv("OPENVPN_LDAP_FIELD_DISABLED_VALUE"),
+			},
 		}
 	}
 	handler := admin.New(admin.Options{
