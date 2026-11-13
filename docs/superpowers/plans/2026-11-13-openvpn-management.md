@@ -6,7 +6,7 @@
 
 **架构**　Go 后台以 SQLite 保存业务状态及待发布版本。独立网关进程通过本机 Unix Socket 接收结构化操作，管理一个 OpenVPN 实例及其专用 nftables 表。
 
-**技术栈**　Go、SQLite、Go HTML 模板、Linux systemd、OpenVPN Community Edition、nftables。
+**技术栈**　React、TypeScript、Vite、Go、SQLite、Linux systemd、OpenVPN Community Edition、nftables。
 
 **设计**　[OpenVPN 管理系统首版设计](../specs/2026-11-13-openvpn-management-design.md)
 
@@ -72,12 +72,13 @@
 
 ## 任务 6　管理界面与端到端验收
 
-**文件**　`cmd/openvpn-admin/main.go`、`internal/admin/routes.go`、`internal/admin/routes_test.go`、`internal/admin/templates/`、`deploy/linux/`、`README.md`。
+**文件**　`cmd/openvpn-admin/main.go`、`internal/admin/routes.go`、`internal/admin/routes_test.go`、`web/package.json`、`web/package-lock.json`、`web/vite.config.ts`、`web/src/`、`deploy/linux/`、`README.md`、`.gitignore`。
 
-**契约**　管理端提供 OpenVPN 配置发布、本地账号创建与停用、目录同步、资源和授权、设备签发与吊销、策略状态与审计操作。账号列表标注本地或目录来源。资源、主体与设备使用稳定 ID。变更与敏感下载须有管理员会话校验。
+**契约**　React 管理端通过同源 `/api/` 提供 OpenVPN 配置发布、本地账号创建与停用、目录同步、资源和授权、设备签发与吊销、策略状态与审计操作。账号列表标注本地或目录来源。资源、主体与设备使用稳定 ID。Go API 负责变更与敏感下载的会话校验，并校验变更请求的 CSRF 令牌。
 
 - [ ] `TestAdminAccess` 验证未登录不能读取凭证、无效 CSRF 不能修改授权、过期下载不可用。`TestRevocationStatus` 验证页面准确显示发布中、已生效、隔离及撤权未生效。`TestCredentialDownload` 验证实际下载记录审计且响应禁止缓存。
-- [ ] 用 Go 模板交付管理页面。通过上述服务操作数据，展示实际网关版本。部署说明写明必需的管理员初始化、TLS、系统账号、回程路由、目录字段映射和测试命令。确认日志及数据库审计没有私钥或交付令牌。
+- [ ] 在 `web/` 实现 React 页面。开发环境通过 Vite 代理 `/api/`，生产环境由 Go 进程提供 `web/dist` 的静态产物及同源 API。提交 npm 锁文件并忽略 `web/node_modules/` 和 `web/dist/`。部署说明写明前端构建、管理员初始化、TLS、系统账号、回程路由、目录字段映射和测试命令。确认日志及数据库审计没有私钥或交付令牌。
+- [ ] 运行 `npm --prefix web ci` 和 `npm --prefix web run build`，验证 TypeScript 检查和生产构建，并在浏览器验证登录、本地账号开户、资源授权、下载和撤权状态。
 - [ ] 执行 `go test ./...`、`go vet ./...` 和 `go build ./cmd/openvpn-admin ./cmd/openvpn-gateway`。在目标 Linux 运行全部集成用例。先在无目录配置的环境从管理界面创建本地账号、授予领证和资源权限、签发凭证并连接 VPN。停用本地账号后验证全部设备失去访问且无法重连。再单独走目录同步、授权、领证、在线撤权和设备吊销流程，留存各步结果与发布版本。
 
 ## 评审重点
