@@ -1,0 +1,21 @@
+# IDE
+.idea
+.vscode
+
+# AI coding
+.claude
+.codex
+.cursor
+.codebuddy
+.dsh
+.pi
+.qoder
+.teamai
+.workbuddy
+.zcode
+.trea
+
+.env
+
+.DS_Store
+*/.DS_Store
