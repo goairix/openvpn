@@ -7,6 +7,7 @@ import (
 
 // Site is a routed network behind a dedicated VPN credential, never a login account.
 type Site struct {
+	Protocol VPNProtocol `json:",omitempty"`
 	ID       string
 	Name     string
 	Prefixes []netip.Prefix
@@ -122,6 +123,7 @@ func AllocateTunnelIP(network netip.Prefix, devices []Device) (netip.Addr, error
 
 // SitePolicy is the active, certificate-bound route carried in a versioned policy snapshot.
 type SitePolicy struct {
+	Protocol VPNProtocol `json:",omitempty"`
 	ID       string
 	DeviceID string
 	TunnelIP netip.Addr

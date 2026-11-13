@@ -10,7 +10,7 @@
 
 **Spec:** [已确认设计](../specs/2026-11-13-wireguard-design.md)。结合[首版设计](../specs/2026-11-13-openvpn-management-design.md)、[站点设计](../specs/2026-11-13-site-access-design.md)和 [AGENTS.md](../../../AGENTS.md)执行。
 
-状态：实施计划，尚未开始编码。任务按依赖顺序排列；每项通过自己的检查后单独提交。建议在当前会话逐项执行，避免同时改动共享凭证和发布接口。
+状态：实施中；完成项及验证记录见各任务复选框。任务按依赖顺序排列；每项通过自己的检查后单独提交。建议在当前会话逐项执行，避免同时改动共享凭证和发布接口。
 
 ## Global Constraints
 
@@ -60,16 +60,16 @@
 - `WireGuardPeer{DeviceID,PublicKey string; TunnelIP netip.Addr; SitePrefixes []netip.Prefix}`；`WireGuardPolicy{Config WireGuardConfig; Peers []WireGuardPeer}`，不含私钥。`Snapshot.WireGuard *WireGuardPolicy`、`DevicePolicy.Protocol`、`SitePolicy.Protocol` 均 `omitempty`。
 - `func (s State) ValidateVPNs() error`；`func (s *application.Service) SaveWireGuard(ctx context.Context, actor string, config domain.WireGuardConfig) error`，走现有 Update 事务。新增 `ModuleWireGuard = "wireguard"`，旧普通管理员不自动授权。
 
-- [ ] **先写失败测试** `TestWireGuardStateCompatibility`、`TestWireGuardValidation`、`TestWireGuardRepository`：旧 JSON 无新字段仍按 OpenVPN；两种 SQL 往返保存公钥和协议；事务失败不留下配置/版本/审计中的任意一项。断言形式：
+- [x] **先写失败测试** `TestWireGuardStateCompatibility`、`TestWireGuardValidation`、`TestWireGuardRepository`：旧 JSON 无新字段仍按 OpenVPN；两种 SQL 往返保存公钥和协议；事务失败不留下配置/版本/审计中的任意一项。断言形式：
   ```go
   if old.Devices[0].Protocol.Effective() != domain.ProtocolOpenVPN { t.Fatal("legacy protocol") }
   if err := overlapping.ValidateVPNs(); err == nil { t.Fatal("overlapping pools accepted") }
   if oldAdmin.Can(domain.ModuleWireGuard) { t.Fatal("implicit module grant") }
   ```
-- [ ] **观察失败：** `go test ./internal/domain ./internal/application ./internal/store -run 'TestWireGuard' -count=1`；预期因模型/用例尚不存在或缺少校验失败。
-- [ ] **实现模型与用例：** 保留 `domain.Repository` 契约；Update 在生成快照前验证两池、站点和身份。复用 AllocateTunnelIP，未确认 Revoked 的地址不可再分配；WireGuard-only 站点不要求 State.Instance 存在。MTU 初值 1420、允许 1280–1500，端口必填且非零；地址池沿用现有 `/8`–`/29` 分配限制。拒绝地址池变更时仍有未吊销凭证、协议未知、有效 peer 公钥重复、站点协议与凭证不一致；停用实例保留配置供清理及重新启用。
-- [ ] **验证：** gofmt 后运行上述测试及 `TestRepositoryContract`；以专用空 PostgreSQL 测试库设置 `OPENVPN_TEST_POSTGRES_DSN` 重跑仓储测试。两数据库必须真实通过，不把 PostgreSQL skip 算通过。
-- [ ] **提交：** `feat: model WireGuard instances and protocol identities`，仅暂存本任务文件。
+- [x] **观察失败：** `go test ./internal/domain ./internal/application ./internal/store -run 'TestWireGuard' -count=1`；预期因模型/用例尚不存在或缺少校验失败。
+- [x] **实现模型与用例：** 保留 `domain.Repository` 契约；Update 在生成快照前验证两池、站点和身份。复用 AllocateTunnelIP，未确认 Revoked 的地址不可再分配；WireGuard-only 站点不要求 State.Instance 存在。MTU 初值 1420、允许 1280–1500，端口必填且非零；地址池沿用现有 `/8`–`/29` 分配限制。拒绝地址池变更时仍有未吊销凭证、协议未知、有效 peer 公钥重复、站点协议与凭证不一致；停用实例保留配置供清理及重新启用。
+- [x] **验证：** gofmt 后运行上述测试及 `TestRepositoryContract`；以专用空 PostgreSQL 测试库设置 `OPENVPN_TEST_POSTGRES_DSN` 重跑仓储测试。两数据库必须真实通过，不把 PostgreSQL skip 算通过。
+- [x] **提交：** `feat: model WireGuard instances and protocol identities`，仅暂存本任务文件。
 
 ### Task 2：双协议授权快照与统一防火墙
 

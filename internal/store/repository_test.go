@@ -123,3 +123,49 @@ func TestMultiAddressRepository(t *testing.T) {
 		t.Fatalf("round trip: %v, %v", state.Resources, err)
 	}
 }
+
+func TestWireGuardRepository(t *testing.T) {
+	ctx := context.Background()
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "wg.db")
+			open := func() (*store.Store, error) {
+				if backend == "postgres" {
+					dsn := os.Getenv("OPENVPN_TEST_POSTGRES_DSN")
+					if dsn == "" {
+						t.Skip("requires dedicated PostgreSQL")
+					}
+					return store.OpenPostgres(ctx, dsn)
+				}
+				return store.Open(ctx, path)
+			}
+			db, err := open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := domain.WireGuardConfig{Enabled: true, Port: 51820, PublicHost: "vpn.example.com", TunnelNetwork: netip.MustParsePrefix("10.90.0.0/24"), MTU: 1420}
+			err = db.Commit(ctx, "test", "wg.seed", func(s *domain.State, v uint64) (domain.Snapshot, error) {
+				s.WireGuard = &expected
+				s.Devices = append(s.Devices, domain.Device{ID: "wg-test", Protocol: domain.ProtocolWireGuard, Pending: true, PublicKey: "public-only"})
+				return domain.Snapshot{Version: v}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			db, err = open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			s, err := db.State(ctx)
+			if err != nil || s.WireGuard == nil || *s.WireGuard != expected {
+				t.Fatalf("configuration roundtrip: %+v %v", s.WireGuard, err)
+			}
+			d := s.Devices[len(s.Devices)-1]
+			if d.Protocol != domain.ProtocolWireGuard || d.PublicKey != "public-only" {
+				t.Fatal("identity roundtrip")
+			}
+		})
+	}
+}

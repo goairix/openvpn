@@ -36,7 +36,20 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 				return fmt.Errorf("站点不存在")
 			}
 		}
-		if state.Instance == nil {
+		if !creating && state.Sites[site.ID].Protocol.Effective() != site.Protocol.Effective() {
+			if state.Sites[site.ID].Enabled {
+				return fmt.Errorf("请先停用站点再切换协议")
+			}
+			for _, d := range state.Devices {
+				if d.SiteID == site.ID && !d.Revoked {
+					return fmt.Errorf("请先吊销旧站点凭证")
+				}
+			}
+		}
+		if site.Protocol.Effective() == domain.ProtocolWireGuard && (state.WireGuard == nil || !state.WireGuard.Enabled) {
+			return fmt.Errorf("请先启用 WireGuard")
+		}
+		if site.Protocol.Effective() == domain.ProtocolOpenVPN && state.Instance == nil {
 			return fmt.Errorf("请先配置 VPN")
 		}
 		if state.Sites == nil {

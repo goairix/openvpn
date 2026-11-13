@@ -9,6 +9,8 @@ import (
 type Module string
 
 const (
+	// ModuleWireGuard permits independent WireGuard instance management.
+	ModuleWireGuard Module = "wireguard"
 	// ModuleSites permits managing remote network gateways and their credentials.
 	ModuleSites Module = "sites"
 	// ModuleSessions permits viewing live VPN connections.
@@ -29,7 +31,7 @@ var ErrForbidden = errors.New("没有执行此操作的管理权限")
 
 func (m Module) Valid() bool {
 	switch m {
-	case ModuleSites, ModuleSessions, ModuleAccounts, ModuleResources, ModuleVPN, ModuleDirectory, ModuleAudit:
+	case ModuleWireGuard, ModuleSites, ModuleSessions, ModuleAccounts, ModuleResources, ModuleVPN, ModuleDirectory, ModuleAudit:
 		return true
 	}
 	return false

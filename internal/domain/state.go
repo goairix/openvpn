@@ -30,6 +30,8 @@ type User struct {
 
 // State is the consistent business view used to build the next policy snapshot.
 type State struct {
+	// WireGuard is the optional independent IPv4 tunnel instance.
+	WireGuard *WireGuardConfig `json:",omitempty"`
 	// Sites and ResourceSites preserve remote network ownership independently of user accounts.
 	Sites         map[string]Site   `json:",omitempty"`
 	ResourceSites map[string]string `json:",omitempty"`
@@ -109,6 +111,9 @@ type Grant struct {
 
 // Device is a user's credential binding and assigned tunnel address.
 type Device struct {
+	// Protocol is empty for legacy OpenVPN identities; PublicKey never contains private key material.
+	Protocol  VPNProtocol `json:",omitempty"`
+	PublicKey string      `json:",omitempty"`
 	// SiteID marks a site credential; its UserID must remain empty.
 	SiteID   string `json:",omitempty"`
 	UserID   string
@@ -128,15 +133,17 @@ type Device struct {
 
 // DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
 type DevicePolicy struct {
+	Protocol     VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
 	Destinations []netip.Prefix
 }
 
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
 type Snapshot struct {
-	Sites   []SitePolicy `json:",omitempty"`
-	Version uint64
-	Devices []DevicePolicy
+	WireGuard *WireGuardPolicy `json:",omitempty"`
+	Sites     []SitePolicy     `json:",omitempty"`
+	Version   uint64
+	Devices   []DevicePolicy
 	// NAT applies IPv4 masquerading to authorized tunneled traffic.
 	NAT bool `json:",omitempty"`
 }

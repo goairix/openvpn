@@ -35,7 +35,7 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 		if err := mutate(state); err != nil {
 			return domain.Snapshot{}, err
 		}
-		if err := state.ValidateSites(); err != nil {
+		if err := state.ValidateVPNs(); err != nil {
 			return domain.Snapshot{}, err
 		}
 		users := make([]policy.User, 0, len(state.Users))
