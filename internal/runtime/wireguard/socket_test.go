@@ -1,4 +1,4 @@
-package runtimewg
+package wireguard
 
 import (
 	"bytes"

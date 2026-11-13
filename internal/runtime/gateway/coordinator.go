@@ -1,5 +1,5 @@
-// Package runtimegateway coordinates both protocol adapters under the firewall publication lock.
-package runtimegateway
+// Package gateway coordinates both protocol adapters under the firewall publication lock.
+package gateway
 
 import (
 	"context"
@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
+	dataplane "openvpn-management/internal/gateway"
 	"openvpn-management/internal/instance"
-	"openvpn-management/internal/runtimevpn"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/vpn"
+	"openvpn-management/internal/runtime/wireguard"
 	"os"
 	"path/filepath"
 	"sync"
@@ -30,7 +30,7 @@ type record struct {
 	Snapshot domain.Snapshot
 	Phase    string
 } // Phase is prepared/verified/complete; anything else remains blocked.
-func Open(root string, vpn *runtimevpn.Runtime, wg *runtimewg.Runtime, barrier func(context.Context, bool) error) (*Coordinator, error) {
+func Open(root string, openVPN *vpn.Runtime, wg *wireguard.Runtime, barrier func(context.Context, bool) error) (*Coordinator, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
@@ -42,15 +42,15 @@ func Open(root string, vpn *runtimevpn.Runtime, wg *runtimewg.Runtime, barrier f
 		return nil
 	}
 	return &Coordinator{dir: root, barrier: barrier, prepareVPN: func(ctx context.Context, s domain.Snapshot) (bool, error) {
-		changed, err := vpn.PrepareSites(ctx, s, keepBarrier)
+		changed, err := openVPN.PrepareSites(ctx, s, keepBarrier)
 		if err != nil || changed {
 			return changed, err
 		}
-		if err = vpn.VerifySites(ctx, s); err != nil {
-			return vpn.RecoverSites(ctx, s, keepBarrier)
+		if err = openVPN.VerifySites(ctx, s); err != nil {
+			return openVPN.RecoverSites(ctx, s, keepBarrier)
 		}
 		return false, nil
-	}, completeVPN: func(ctx context.Context) error { return vpn.CompleteSites(ctx, keepBarrier) }, verifyVPN: vpn.VerifySites, applyWG: wg.Apply, verifyWG: wg.Verify}, nil
+	}, completeVPN: func(ctx context.Context) error { return openVPN.CompleteSites(ctx, keepBarrier) }, verifyVPN: openVPN.VerifySites, applyWG: wg.Apply, verifyWG: wg.Verify}, nil
 }
 func (c *Coordinator) load() (record, error) {
 	var r record
@@ -77,7 +77,7 @@ func (c *Coordinator) verify(ctx context.Context, s domain.Snapshot) error {
 func (c *Coordinator) Prepare(ctx context.Context, s domain.Snapshot) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	digest, err := gateway.SnapshotDigest(s)
+	digest, err := dataplane.SnapshotDigest(s)
 	if err != nil {
 		return false, err
 	}
@@ -86,7 +86,7 @@ func (c *Coordinator) Prepare(ctx context.Context, s domain.Snapshot) (bool, err
 		return false, err
 	}
 	if err == nil {
-		oldDigest, e := gateway.SnapshotDigest(old.Snapshot)
+		oldDigest, e := dataplane.SnapshotDigest(old.Snapshot)
 		if e != nil {
 			return false, e
 		}
@@ -145,19 +145,19 @@ func (c *Coordinator) Complete(ctx context.Context) error {
 }
 
 // Status rechecks live public state; a durable success receipt alone is not proof of enforcement.
-func (c *Coordinator) Status(ctx context.Context) (gateway.RuntimeStatus, error) {
+func (c *Coordinator) Status(ctx context.Context) (dataplane.RuntimeStatus, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, err := c.load()
 	if errors.Is(err, os.ErrNotExist) {
-		return gateway.RuntimeStatus{Pending: true}, nil
+		return dataplane.RuntimeStatus{Pending: true}, nil
 	}
 	if err != nil {
-		return gateway.RuntimeStatus{Pending: true}, err
+		return dataplane.RuntimeStatus{Pending: true}, err
 	}
-	digest, err := gateway.SnapshotDigest(r.Snapshot)
+	digest, err := dataplane.SnapshotDigest(r.Snapshot)
 	if err != nil {
-		return gateway.RuntimeStatus{Pending: true}, err
+		return dataplane.RuntimeStatus{Pending: true}, err
 	}
-	return gateway.RuntimeStatus{Version: r.Snapshot.Version, Digest: digest, Pending: r.Phase != "complete" || c.verify(ctx, r.Snapshot) != nil}, nil
+	return dataplane.RuntimeStatus{Version: r.Snapshot.Version, Digest: digest, Pending: r.Phase != "complete" || c.verify(ctx, r.Snapshot) != nil}, nil
 }

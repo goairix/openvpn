@@ -14,7 +14,7 @@ import (
 
 	"openvpn-management/internal/application"
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtimevpn"
+	"openvpn-management/internal/runtime/vpn"
 	"openvpn-management/internal/store"
 )
 
@@ -39,8 +39,8 @@ func TestAdminAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	app := New(Options{DB: service, Sessions: func(context.Context) ([]runtimevpn.Session, error) {
-		return []runtimevpn.Session{
+	app := New(Options{DB: service, Sessions: func(context.Context) ([]vpn.Session, error) {
+		return []vpn.Session{
 			{CommonName: "admin-device", RemoteAddress: "192.0.2.1:1194", ConnectedAt: time.Unix(1, 0)},
 			{CommonName: "admin-device", RemoteAddress: "192.0.2.2:1194", ConnectedAt: time.Unix(1, 0)},
 			{CommonName: "unknown-device", ConnectedAt: time.Unix(1, 0)},

@@ -1,5 +1,5 @@
-// Package runtimevpn exposes the instance and credential operations on the local gateway.
-package runtimevpn
+// Package vpn exposes the instance and credential operations on the local gateway.
+package vpn
 
 import (
 	"bufio"

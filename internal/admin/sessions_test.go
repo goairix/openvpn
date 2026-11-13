@@ -14,7 +14,7 @@ import (
 
 	"openvpn-management/internal/application"
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtimevpn"
+	"openvpn-management/internal/runtime/vpn"
 	"openvpn-management/internal/store"
 )
 
@@ -44,12 +44,12 @@ func TestDisconnectAccessAuditAndPreservedAccount(t *testing.T) {
 	if err := service.UpdateAccount(ctx, "local:admin", "local:operator", nil, &enabled); err != nil {
 		t.Fatal(err)
 	}
-	target := runtimevpn.SessionTarget{ClientID: "0", CommonName: "dev-a", RemoteAddress: "192.0.2.1:1234", ConnectedAt: time.Unix(1700000000, 0).UTC()}
+	target := vpn.SessionTarget{ClientID: "0", CommonName: "dev-a", RemoteAddress: "192.0.2.1:1234", ConnectedAt: time.Unix(1700000000, 0).UTC()}
 	calls := 0
 	var gatewayErr error
 	var cancelBrowser context.CancelFunc
 	cancelDuringDisconnect := false
-	app := New(Options{DB: service, Disconnect: func(ctx context.Context, got runtimevpn.SessionTarget) error {
+	app := New(Options{DB: service, Disconnect: func(ctx context.Context, got vpn.SessionTarget) error {
 		calls++
 		if !reflect.DeepEqual(got, target) {
 			t.Errorf("wrong target: %+v", got)

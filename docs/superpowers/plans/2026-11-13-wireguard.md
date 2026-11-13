@@ -41,8 +41,8 @@
 | --- | --- | --- |
 | 协议、实例、公开 peer 模型 | `internal/domain/wireguard.go`、`internal/application/wireguard.go` | `internal/domain/{state,site,access}.go`、`internal/application/{service,sites}.go`、`internal/store/repository_test.go` |
 | 统一授权和接口规则 | — | `internal/policy/policy.go`、`internal/gateway/{policy,nftables}.go`、所有 NewFirewall/PolicyBatch 调用处 |
-| WireGuard 密钥、配置和内核运行时 | `internal/runtimewg/{runtime,keys,profile}.go` | `internal/gateway/socket.go`（复用 Client.Do，不另建传输） |
-| 发布阶段与恢复 | `internal/runtimegateway/coordinator.go` | `internal/gateway/{policy,socket}.go`、`internal/runtimevpn/sites.go`、`internal/publish/publish.go`、`cmd/openvpn-gateway/main.go` |
+| WireGuard 密钥、配置和内核运行时 | `internal/runtime/wireguard/{runtime,keys,profile}.go` | `internal/gateway/socket.go`（复用 Client.Do，不另建传输） |
+| 发布阶段与恢复 | `internal/runtime/gateway/coordinator.go` | `internal/gateway/{policy,socket}.go`、`internal/runtime/vpn/sites.go`、`internal/publish/publish.go`、`cmd/openvpn-gateway/main.go` |
 | 凭证生命周期 | `internal/credential/wireguard.go` | `internal/credential/{service,sites}.go`、`internal/admin/routes.go`、`cmd/openvpn-admin/main.go` |
 | API/页面 | `internal/admin/wireguard.go`、`web/src/wireguard.tsx`、`web/tests/wireguard.cjs` | `internal/admin/{routes,access,sites,sessions,audit}.go`、`web/src/access.ts`、`web/src/{navigation,main,portal,sites,users}.tsx` |
 | 验证/交付 | `internal/gateway/wireguard_linux_test.go`、`deploy/linux/tests/wireguard-systemd.py`、`docs/operations/wireguard.md`、`docs/superpowers/specs/2026-11-13-wireguard-acceptance.md` | 现有 Go 测试、`deploy/linux/openvpn-gateway.service`、部署手册、README、AGENTS.md、首版/站点设计 |
@@ -94,7 +94,7 @@
 
 ### Task 3：WireGuard 密钥、运行时与安全配置导出
 
-**Files:** 新增 `internal/runtimewg/{runtime,keys,profile}.go` 及各自 `_test.go`。暂不接通对外业务入口。
+**Files:** 新增 `internal/runtime/wireguard/{runtime,keys,profile}.go` 及各自 `_test.go`。暂不接通对外业务入口。
 
 **Interfaces:**
 
@@ -103,7 +103,7 @@
 - `Apply(ctx context.Context,desired *domain.WireGuardPolicy) error`；`Verify(ctx context.Context,desired *domain.WireGuardPolicy) error`，nil/停用表示清除本项目 WG peer 和路由；不触碰其他接口。
 - `ProfileRequest{DeviceID string; PublicKey string; Address netip.Addr; Endpoint string; AllowedIPs []netip.Prefix; KeepaliveSeconds int}`；`Profile(ctx context.Context,request ProfileRequest) (string,error)`。
 - `PeerStatus{DeviceID string; LastHandshake time.Time; ReceiveBytes,TransmitBytes uint64}`；`Peers(ctx context.Context) ([]PeerStatus,error)`。只读公开观测，不返回私钥。
-- 本机路由固定为 `POST/DELETE /wireguard/keys/{id}`、`POST /wireguard/profile`、`GET /wireguard/peers`；新增 `runtimewg.Client{Socket *gateway.Client}`，提供与 Runtime 同签名的 EnsureKey/RemoveKey/Profile/Peers，通过已有 Client.Do 调用。Apply/Verify 只由发布协调器调用，不另开可绕过发布的 HTTP 接口。
+- 本机路由固定为 `POST/DELETE /wireguard/keys/{id}`、`POST /wireguard/profile`、`GET /wireguard/peers`；新增 `wireguard.Client{Socket *gateway.Client}`，提供与 Runtime 同签名的 EnsureKey/RemoveKey/Profile/Peers，通过已有 Client.Do 调用。Apply/Verify 只由发布协调器调用，不另开可绕过发布的 HTTP 接口。
 
 - [x] **先写失败测试** `TestWireGuardKeyLifecycle`、`TestWireGuardProfileRoutes`、`TestWireGuardRuntimeValidation`：重复 EnsureKey 不换 key，0600 文件/0700 目录，拒绝路径穿越和软链接；部分写入重开不生成第二身份；拒绝错误 key、换行注入、IPv6、默认路由及端点落入 AllowedIPs。
   ```go
@@ -111,19 +111,19 @@
   if strings.Contains(profile, "DNS") || strings.Contains(profile, "PostUp") { t.Fatal("unexpected client side effect") }
   if strings.Contains(profile, "Address = 10.90.0.0/24") { t.Fatal("pool route exported") } // 测试地址，不作生产默认值。
   ```
-- [x] **观察失败：** `go test ./internal/runtimewg -count=1`，预期运行时/导出功能缺失。
+- [x] **观察失败：** `go test ./internal/runtime/wireguard -count=1`，预期运行时/导出功能缺失。
 - [x] **实现受限运行时：** 使用标准库 crypto/ecdh 的 X25519、crypto/rand 和 Base64 生成密钥，服务端密钥单独持久化，重启及停用/启用不得重生。利用 `exec.CommandContext` 固定参数调用 ip/wg；配置经 0600 临时文件交付 syncconf，成功或失败均清理，不将密钥拼到 argv。按期望集清理遗留 peer，显式管理接口地址和站点路由；同名接口不是本项目创建时拒绝接管。验证只读公开字段，不打印含私钥 dump。网关实际接口地址参与地址池冲突检查；站点导出包含已配置的用户池，排除本站 LAN，keepalive 为 25 秒。
-- [x] **验证：** `go test ./internal/runtimewg`；断言实际生成的用户配置 `Address = <分配地址>/32`、仅资源路由，站点配置可承载 OpenVPN/WireGuard 两种用户池。设置默认路由资源时明确失败；域名端点不能假定永不变化，部署检查单独保留。任务 8 以真实 wg 验证 key 和配置兼容性。
+- [x] **验证：** `go test ./internal/runtime/wireguard`；断言实际生成的用户配置 `Address = <分配地址>/32`、仅资源路由，站点配置可承载 OpenVPN/WireGuard 两种用户池。设置默认路由资源时明确失败；域名端点不能假定永不变化，部署检查单独保留。任务 8 以真实 wg 验证 key 和配置兼容性。
 - [x] **提交：** `feat: manage WireGuard keys peers and profiles`。
 
 ### Task 4：统一发布、失败隔离与启动恢复
 
-**Files:** 新增 `internal/runtimegateway/{coordinator,coordinator_test}.go`；修改 `internal/gateway/{policy,socket}.go`、`internal/runtimevpn/{sites,sites_test}.go`、`internal/publish/{publish,publish_test}.go`、`cmd/openvpn-gateway/main.go`。
+**Files:** 新增 `internal/runtime/gateway/{coordinator,coordinator_test}.go`；修改 `internal/gateway/{policy,socket}.go`、`internal/runtime/vpn/{sites,sites_test}.go`、`internal/publish/{publish,publish_test}.go`、`cmd/openvpn-gateway/main.go`。
 
 **Interfaces:**
 
 - `gateway.RuntimeStatus{Version uint64; Digest string; Pending bool}`；`PolicyStatus.Runtime *RuntimeStatus` 为可选新字段。WireGuard 快照必须确认 runtime 的版本/摘要匹配且 Pending=false，旧网关缺此字段不得报告 WG 已生效。
-- `runtimegateway.Open(root string,vpn *runtimevpn.Runtime,wg *runtimewg.Runtime,barrier func(context.Context,bool) error) (*Coordinator,error)`；`Prepare(ctx context.Context,snapshot domain.Snapshot) (bool,error)`、`Complete(ctx context.Context) error`、`Status(ctx context.Context) (gateway.RuntimeStatus,error)`。
+- `gatewayruntime` 为 `internal/runtime/gateway` 的导入别名，用于和现有 `internal/gateway` 区分。`gatewayruntime.Open(root string,openVPN *vpn.Runtime,wg *wireguard.Runtime,barrier func(context.Context,bool) error) (*Coordinator,error)`；`Prepare(ctx context.Context,snapshot domain.Snapshot) (bool,error)`、`Complete(ctx context.Context) error`、`Status(ctx context.Context) (gateway.RuntimeStatus,error)`。
 - Firewall 的 PrepareSites/CompleteSites 替换为同签名 PrepareRuntime/CompleteRuntime，并新增 `ReadRuntime func(context.Context) (RuntimeStatus,error)`；沿用 ApplyPolicy/ReadPolicy/Isolate 与 publish.Gateway，不新增第二个发布器。
 
 - [x] **先写失败测试** `TestWireGuardPublishStages`、`TestWireGuardLostAcknowledgement`、`TestWireGuardRecovery`：单元测试覆盖持久化、peer、读回失败与进程重开；路由、nft 和屏障命令的真实故障注入在任务 8 执行；模拟同版本重试、旧版本请求、nft 成功但 peer 不匹配。
@@ -131,10 +131,10 @@
   if result.State == "applied" && (actual.Runtime == nil || actual.Runtime.Pending) { t.Fatal("false confirmation") }
   if staleApplied || revokedPeerRestored { t.Fatal("revocation rolled back") }
   ```
-- [x] **观察失败：** `go test ./internal/runtimegateway ./internal/publish ./internal/gateway -run 'TestWireGuard' -count=1`，预期新状态确认/恢复能力缺失。
-- [x] **实现阶段协调：** 网关受限目录持久化完整无私钥期望快照及阶段：待准备→已准备→已核验→已完成。现有 Firewall 锁内先开启屏障，再调用两个运行时准备，再替换 nft，读回两协议配置/路由和摘要后解除屏障。调用 runtimevpn.PrepareSites/CompleteSites 时，内部只允许保持屏障，最终解除由协调器负责；禁止回调重新获取 Firewall 锁。ReadPolicy 实时结合 runtime 核验，不能只返回旧成功收据；任何失败保留阶段供幂等重试。Publisher 的成功条件必须同时要求 Blocked=false、ConfigPaused=false、无隔离及 runtime 确认，不能用 ApplyPolicy 未返回错误来豁免屏障检查。
+- [x] **观察失败：** `go test ./internal/runtime/gateway ./internal/publish ./internal/gateway -run 'TestWireGuard' -count=1`，预期新状态确认/恢复能力缺失。
+- [x] **实现阶段协调：** 网关受限目录持久化完整无私钥期望快照及阶段：待准备→已准备→已核验→已完成。现有 Firewall 锁内先开启屏障，再调用两个运行时准备，再替换 nft，读回两协议配置/路由和摘要后解除屏障。调用 vpn.PrepareSites/CompleteSites 时，内部只允许保持屏障，最终解除由协调器负责；禁止回调重新获取 Firewall 锁。ReadPolicy 实时结合 runtime 核验，不能只返回旧成功收据；任何失败保留阶段供幂等重试。Publisher 的成功条件必须同时要求 Blocked=false、ConfigPaused=false、无隔离及 runtime 确认，不能用 ApplyPolicy 未返回错误来豁免屏障检查。
 - [x] **补齐恢复行为：** 启动先封锁两接口，再恢复阶段并等待控制面最新期望；不自动打开旧快照流量。权限失败隔离按两协议所有失权地址执行；纯授权变更无需改 peer 或重启 OpenVPN。WG-only 启动不要求配置 OpenVPN；已有 OpenVPN 站点配置流程保持受统一屏障保护。配置回退沿用旧监听设置时，重新套用当前 peer/授权，禁止简单恢复包含旧 key 的整份文件。
-- [x] **验证：** `go test ./internal/runtimegateway ./internal/runtimevpn ./internal/publish ./internal/gateway`，以及这些包的 `go test -race`；测试屏障已存在但只覆盖旧接口时必须补齐另一接口，不能按“表存在”跳过升级。
+- [x] **验证：** `go test ./internal/runtime/gateway ./internal/runtime/vpn ./internal/publish ./internal/gateway`，以及这些包的 `go test -race`；测试屏障已存在但只覆盖旧接口时必须补齐另一接口，不能按“表存在”跳过升级。
 - [x] **提交：** `feat: coordinate dual VPN publication and recovery`。
 
 ### Task 5：用户/站点签发、重复下载与吊销

@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/wireguard"
 	"sort"
 	"time"
 )
@@ -34,7 +34,7 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	wgAvailable := false
-	wgPeers := map[string]runtimewg.PeerStatus{}
+	wgPeers := map[string]wireguard.PeerStatus{}
 	if a.options.WireGuardPeers != nil {
 		peers, e := a.options.WireGuardPeers(r.Context())
 		wgAvailable = e == nil

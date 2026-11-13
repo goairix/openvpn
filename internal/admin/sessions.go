@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtimevpn"
+	"openvpn-management/internal/runtime/vpn"
 )
 
 func (a *app) disconnectSession(w http.ResponseWriter, r *http.Request) {
-	var target runtimevpn.SessionTarget
+	var target vpn.SessionTarget
 	if !decode(w, r, &target) {
 		return
 	}
@@ -81,7 +81,7 @@ func (a *app) sessionsStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	type row struct {
-		runtimevpn.Session
+		vpn.Session
 		UserID      string
 		Username    string
 		DisplayName string

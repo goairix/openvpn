@@ -8,15 +8,15 @@
 
 ## 1. 资源名称与在线会话
 
-**涉及文件**　`internal/policy/`、`internal/admin/identity.go`、`internal/admin/routes.go`、`internal/runtimevpn/`、`cmd/openvpn-admin/main.go`。
+**涉及文件**　`internal/policy/`、`internal/admin/identity.go`、`internal/admin/routes.go`、`internal/runtime/vpn/`、`cmd/openvpn-admin/main.go`。
 
 - [x] 用测试覆盖重叠 CIDR、同名资源、同一资源多来源授权、父部门继承和撤销后的结果。将匹配授权主体的逻辑用于资源 ID 列表和网关地址并集，确保两者一致。`GET /api/me` 返回具备 ID、名称及地址的资源列表。
 - [x] 解析 OpenVPN `status 3` 的表头和会话行。测试空会话、截断响应、额外字段和无法关联的证书。网关只开放固定的会话查询操作。`GET /api/sessions` 限管理员读取，返回账号、来源地址、隧道地址、连接时间、接收和发送字节数。
-- [x] 运行 `go test ./internal/policy ./internal/admin ./internal/runtimevpn`。用已连接的 OpenVPN 客户端对照后台记录，再断开并确认会话消失。
+- [x] 运行 `go test ./internal/policy ./internal/admin ./internal/runtime/vpn`。用已连接的 OpenVPN 客户端对照后台记录，再断开并确认会话消失。
 
 ## 2. VPN 设置与配置发布
 
-**涉及文件**　`internal/domain/state.go`、`internal/instance/`、`internal/runtimevpn/`、`internal/credential/`、`internal/gateway/`、`internal/application/`、`internal/admin/`。
+**涉及文件**　`internal/domain/state.go`、`internal/instance/`、`internal/runtime/vpn/`、`internal/credential/`、`internal/gateway/`、`internal/application/`、`internal/admin/`。
 
 - [x] 为历史配置缺省值、完整候选配置、非法字段和客户端导出新增测试。扩展配置模型和服务端渲染，客户端凭证按生效地址、端口和协议生成。客户端导出测试覆盖 UDP 和 TCP。
 - [x] 在策略快照内保存转发模式，缺省路由模式保持历史快照摘要兼容。增加只覆盖已授权目的地的 IPv4 源地址转换规则。在隔离 Linux 环境确认未授权流量在两种模式下均被拒绝，撤权后已有流量也被拦截。

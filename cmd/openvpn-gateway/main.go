@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/runtimegateway"
-	"openvpn-management/internal/runtimevpn"
-	"openvpn-management/internal/runtimewg"
+	gatewayruntime "openvpn-management/internal/runtime/gateway"
+	"openvpn-management/internal/runtime/vpn"
+	"openvpn-management/internal/runtime/wireguard"
 )
 
 func main() {
@@ -51,15 +51,15 @@ func run(args []string) error {
 		if err := firewall.BlockOnStart(bootCtx); err != nil {
 			return err
 		}
-		runtime, err := runtimevpn.Open(args[3], args[4])
+		runtime, err := vpn.Open(args[3], args[4])
 		if err != nil {
 			return err
 		}
-		wg, err := runtimewg.Open(args[3])
+		wg, err := wireguard.Open(args[3])
 		if err != nil {
 			return err
 		}
-		coordinator, err := runtimegateway.Open(args[3], runtime, wg, firewall.ConfigBarrier)
+		coordinator, err := gatewayruntime.Open(args[3], runtime, wg, firewall.ConfigBarrier)
 		if err != nil {
 			return err
 		}

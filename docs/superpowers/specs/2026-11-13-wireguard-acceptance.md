@@ -6,7 +6,7 @@
 
 | 范围 | 实际检查与结果 |
 |---|---|
-| Go | `go test ./...`、`go vet ./...`、两个入口 build 通过；admin、credential、application、runtimewg、runtimegateway、runtimevpn、gateway、publish、policy 的 race 通过 |
+| Go | `go test ./...`、`go vet ./...`、两个入口 build 通过；admin、credential、application、runtime/wireguard、runtime/gateway、runtime/vpn、gateway、publish、policy 的 race 通过 |
 | 仓储 | SQLite 和专用 PostgreSQL 16 容器的 `TestRepositoryContract`、`TestWireGuardRepository` 通过，PostgreSQL 实际运行，未跳过 |
 | 前端 | npm ci（隔离缓存）和 build 通过；wireguard、sites、portal、disconnect 四个浏览器流程通过；窄屏检查、键盘协议选择、下载文件名、个人/管理端与模块限制覆盖。构建仍有大包提示 |
 | 密钥与运行时 | 真 Linux `TestWireGuardRuntimeLinux` 通过：生成 key 被 wg 接受；实际 syncconf、接口/路由/peer 读回、站点配置导出、路由丢失检测及修复、重开/撤销/停用；仅修改公网端点、元数据写盘失败后重试、新端点配置下载通过 |
@@ -29,7 +29,7 @@ sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 OPENVPN_INTEGRATION=1 \
   go test -count=1 -v ./internal/gateway \
   -run 'Test(WireGuard|SiteOpenVPNRevocation|OpenVPNOnlineRevocation|ApplyPolicyLinux|SitePublicationBarrierCallbacks)'
 sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 \
-  go test -count=1 -v ./internal/runtimewg -run TestWireGuardRuntimeLinux
+  go test -count=1 -v ./internal/runtime/wireguard -run TestWireGuardRuntimeLinux
 sudo python3 deploy/linux/tests/wireguard-systemd.py prepare
 # 只重启专用 VM；源码/脚本放在持久目录，不放 /tmp。
 sudo reboot
@@ -53,6 +53,6 @@ sudo python3 deploy/linux/tests/wireguard-systemd.py verify
 
 ## 独立审查
 
-完整分支审查发现一项 Important：仅修改 WireGuard 公网端点时，内核状态不变，原核验跳过了导出所依赖的持久化元数据，导致新配置下载失败。现将端点和 peer 身份绑定元数据纳入生效核验；真实 Linux 测试先复现失败，再验证端点更新、元数据写入故障与重试恢复。修复后全量 Go 测试、vet、两个入口 build 及 runtimewg/runtimegateway race 通过。没有延期处理的 Minor 项。
+完整分支审查发现一项 Important：仅修改 WireGuard 公网端点时，内核状态不变，原核验跳过了导出所依赖的持久化元数据，导致新配置下载失败。现将端点和 peer 身份绑定元数据纳入生效核验；真实 Linux 测试先复现失败，再验证端点更新、元数据写入故障与重试恢复。修复后全量 Go 测试、vet、两个入口 build 及 `runtime/wireguard` 与 `runtime/gateway` 的 race 通过。没有延期处理的 Minor 项。
 
 实施决策：沿用当前功能分支；技能脚本不可执行时手工记录验证；OpenVPN 区分下发路由与本机站点路由，避免跨协议出口冲突；内核故障验收集中在隔离 Linux；导出范围记录复用现有事务及确认发布，避免增加仓储接口；Windows 接口重建后由 SYSTEM 定时任务重设转发。前述选择分别需要保持工作区不混入无关改动、保留验收记录、验证跨协议选路、区分隔离与实机证据、确保发布幂等，以及在 Windows 实机核验任务与接口行为。

@@ -9,7 +9,7 @@ import (
 	"net/netip"
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/policy"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/wireguard"
 	"reflect"
 	"slices"
 	"strconv"
@@ -19,7 +19,7 @@ import (
 type WireGuardGateway interface {
 	EnsureKey(context.Context, string) (string, error)
 	RemoveKey(context.Context, string) error
-	Profile(context.Context, runtimewg.ProfileRequest) (string, error)
+	Profile(context.Context, wireguard.ProfileRequest) (string, error)
 }
 
 func (s *Service) DownloadForProtocol(ctx context.Context, userID string, protocol domain.VPNProtocol) (Delivery, error) {
@@ -60,10 +60,10 @@ func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Pre
 	}
 	return routes, nil
 }
-func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (runtimewg.ProfileRequest, error) {
+func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (wireguard.ProfileRequest, error) {
 	routes, err := wireGuardRoutes(st, userID, actor, siteID)
 	if err != nil {
-		return runtimewg.ProfileRequest{}, err
+		return wireguard.ProfileRequest{}, err
 	}
 	for _, d := range st.Devices {
 		if d.ID == id && d.Protocol == domain.ProtocolWireGuard && d.Enabled && !d.Pending && !d.Revoked && d.UserID == userID && d.SiteID == siteID {
@@ -71,10 +71,10 @@ func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (runtim
 			if siteID != "" {
 				keepalive = 25
 			}
-			return runtimewg.ProfileRequest{DeviceID: id, PublicKey: d.PublicKey, Address: d.TunnelIP, Endpoint: net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(st.WireGuard.Port))), AllowedIPs: routes, KeepaliveSeconds: keepalive}, nil
+			return wireguard.ProfileRequest{DeviceID: id, PublicKey: d.PublicKey, Address: d.TunnelIP, Endpoint: net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(st.WireGuard.Port))), AllowedIPs: routes, KeepaliveSeconds: keepalive}, nil
 		}
 	}
-	return runtimewg.ProfileRequest{}, fmt.Errorf("WireGuard 凭证状态已变更")
+	return wireguard.ProfileRequest{}, fmt.Errorf("WireGuard 凭证状态已变更")
 }
 func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, siteID string) (Delivery, error) {
 	if s.WireGuard == nil {

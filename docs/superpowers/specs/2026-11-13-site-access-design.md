@@ -37,7 +37,7 @@
 - domain：站点身份、生命周期、站点路由、资源接入位置、站点管理模块；沿用 Repository 契约和状态事务。
 - application：站点增删改、网段冲突校验、资源归属校验、停用/吊销状态机与审计；授权/期望策略/站点期望状态一起持久化。
 - store：SQLite/PostgreSQL 均读写扩展状态，旧数据默认无站点，旧资源维持原行为。
-- credential/runtimevpn：独立站点凭证、CCD 中 iroute、固定隧道地址、客户端配置、断开与吊销；普通账号不能提交站点网段。
+- `credential` 与 `runtime/vpn`：独立站点凭证、CCD 中 iroute、固定隧道地址、客户端配置、断开与吊销；普通账号不能提交站点网段。
 - instance/gateway：主配置 route、客户端推送路由、learn-address 来源绑定、nftables 同接口授权转发、发布/回滚/重启恢复。
 - admin/web：站点模块接口、权限裁剪、站点页面、资源接入位置、连接和发布状态、中文审计。
 - deploy/docs：Windows Server 服务与路由说明、VyOS 回程路由说明、检查与恢复步骤。

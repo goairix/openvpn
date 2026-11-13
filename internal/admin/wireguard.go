@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/wireguard"
 )
 
 func (a *app) readWireGuard(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +91,7 @@ func (a *app) wireGuardPeers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type row struct {
-		runtimewg.PeerStatus
+		wireguard.PeerStatus
 		Name, Username, SiteID, TunnelIP string
 	}
 	rows := []row{}

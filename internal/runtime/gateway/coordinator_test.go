@@ -1,4 +1,4 @@
-package runtimegateway
+package gateway
 
 import (
 	"context"

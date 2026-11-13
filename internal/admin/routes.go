@@ -28,8 +28,8 @@ import (
 	"openvpn-management/internal/instance"
 	"openvpn-management/internal/policy"
 	"openvpn-management/internal/publish"
-	"openvpn-management/internal/runtimevpn"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/vpn"
+	"openvpn-management/internal/runtime/wireguard"
 )
 
 // ManagementStore is the application contract used by the administrator API.
@@ -60,9 +60,9 @@ type Options struct {
 	ConfigBarrier  func(context.Context, bool) error
 	ConfigReady    func(context.Context) error
 	PublishConfig  func(context.Context, instance.Config) error
-	WireGuardPeers func(context.Context) ([]runtimewg.PeerStatus, error)
-	Sessions       func(context.Context) ([]runtimevpn.Session, error)
-	Disconnect     func(context.Context, runtimevpn.SessionTarget) error
+	WireGuardPeers func(context.Context) ([]wireguard.PeerStatus, error)
+	Sessions       func(context.Context) ([]vpn.Session, error)
+	Disconnect     func(context.Context, vpn.SessionTarget) error
 	ReadConfig     func(context.Context) (*instance.Config, error)
 	StaticDir      string
 	SecureCookie   bool

@@ -12,7 +12,7 @@ import (
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/publish"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/wireguard"
 	"openvpn-management/internal/store"
 	"path/filepath"
 	"strings"
@@ -29,11 +29,11 @@ func (g *wgAPIGateway) ApplyPolicy(ctx context.Context, s gateway.Snapshot) (gat
 }
 
 type wgAPIKeys struct {
-	*runtimewg.Runtime
+	*wireguard.Runtime
 	owner string
 }
 
-func (k *wgAPIKeys) Profile(_ context.Context, r runtimewg.ProfileRequest) (string, error) {
+func (k *wgAPIKeys) Profile(_ context.Context, r wireguard.ProfileRequest) (string, error) {
 	k.owner = r.DeviceID
 	return "[Interface]\nPrivateKey = test-secret\n", nil
 }
@@ -84,7 +84,7 @@ func TestWireGuardProfileRealm(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := runtimewg.Open(t.TempDir())
+	runtime, err := wireguard.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestWireGuardProfileRealm(t *testing.T) {
 	gw := &wgAPIGateway{}
 	pub := publish.New(svc, gw)
 	devices := &credential.Service{DB: svc, WireGuard: keys, Publish: func(ctx context.Context) error { r := pub.PublishLatest(ctx); return r.Err }}
-	app := New(Options{DB: svc, Publisher: pub, Devices: devices, WireGuardPeers: func(context.Context) ([]runtimewg.PeerStatus, error) {
+	app := New(Options{DB: svc, Publisher: pub, Devices: devices, WireGuardPeers: func(context.Context) ([]wireguard.PeerStatus, error) {
 		return nil, errors.New("socket path private diagnostic")
 	}})
 	call := func(method, path, realm, user, body string, code int) *httptest.ResponseRecorder {

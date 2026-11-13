@@ -16,7 +16,7 @@
 | 范围 | 结果 |
 |---|---|
 | Go 全量 | `go test ./...`、`go vet ./...`、两个命令入口 build 通过 |
-| 并发 | admin/application/credential/gateway/runtimevpn/publish 的 race 检查通过 |
+| 并发 | admin、application、credential、gateway、runtime/vpn、publish 的 race 检查通过 |
 | 数据库 | SQLite 和独立 PostgreSQL 16 数据库仓储契约通过；站点与资源归属往返、事务边界与旧数据兼容 |
 | 边界与生命周期 | 前缀重叠、隧道冲突、资源越界、删除依赖、停用、凭证复用/吊销后换新、模块权限测试通过 |
 | 文件与重试 | 标记文件写入失败、服务重启失败后保持暂停；网关重新打开状态后重试成功；相同站点发布幂等 |

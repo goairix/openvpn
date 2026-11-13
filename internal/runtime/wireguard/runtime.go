@@ -1,5 +1,5 @@
-// Package runtimewg manages one WireGuard interface behind the privileged gateway socket.
-package runtimewg
+// Package wireguard manages one WireGuard interface behind the privileged gateway socket.
+package wireguard
 
 import (
 	"context"

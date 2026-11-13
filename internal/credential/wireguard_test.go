@@ -7,24 +7,24 @@ import (
 	"openvpn-management/internal/application"
 	"openvpn-management/internal/directory"
 	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/wireguard"
 	"openvpn-management/internal/store"
 	"path/filepath"
 	"testing"
 )
 
 type wgStub struct {
-	keys          *runtimewg.Runtime
+	keys          *wireguard.Runtime
 	removeErr     error
 	duringProfile func()
-	last          runtimewg.ProfileRequest
+	last          wireguard.ProfileRequest
 }
 
 func (w *wgStub) EnsureKey(ctx context.Context, id string) (string, error) {
 	return w.keys.EnsureKey(ctx, id)
 }
 func (w *wgStub) RemoveKey(context.Context, string) error { return w.removeErr }
-func (w *wgStub) Profile(_ context.Context, q runtimewg.ProfileRequest) (string, error) {
+func (w *wgStub) Profile(_ context.Context, q wireguard.ProfileRequest) (string, error) {
 	w.last = q
 	if w.duringProfile != nil {
 		w.duringProfile()
@@ -55,7 +55,7 @@ func wgService(t *testing.T) (*Service, *application.Service, *wgStub) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	keys, err := runtimewg.Open(t.TempDir())
+	keys, err := wireguard.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,8 +20,8 @@ import (
 	"openvpn-management/internal/directory"
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/publish"
-	"openvpn-management/internal/runtimevpn"
-	"openvpn-management/internal/runtimewg"
+	"openvpn-management/internal/runtime/vpn"
+	"openvpn-management/internal/runtime/wireguard"
 	"openvpn-management/internal/store"
 )
 
@@ -74,8 +74,8 @@ func run() error {
 	}
 	gw := gateway.NewClient(*socket)
 	publisher := publish.New(management, gw)
-	vpn := runtimevpn.Client{Gateway: gw}
-	devices := &credential.Service{DB: management, VPN: vpn, WireGuard: runtimewg.Client{Socket: gw}, Publish: func(ctx context.Context) error {
+	vpnClient := vpn.Client{Gateway: gw}
+	devices := &credential.Service{DB: management, VPN: vpnClient, WireGuard: wireguard.Client{Socket: gw}, Publish: func(ctx context.Context) error {
 		result := publisher.PublishLatest(ctx)
 		if result.State != "applied" {
 			return fmt.Errorf("gateway state %s: %v", result.State, result.Err)
@@ -121,7 +121,7 @@ func run() error {
 		}
 	}
 	handler := admin.New(admin.Options{
-		DB: management, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig, Sessions: vpn.Sessions, WireGuardPeers: (runtimewg.Client{Socket: gw}).Peers, Disconnect: vpn.Disconnect, ConfigBarrier: gw.ConfigBarrier, ConfigReady: vpn.Ready,
+		DB: management, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpnClient.PublishConfig, ReadConfig: vpnClient.ReadConfig, Sessions: vpnClient.Sessions, WireGuardPeers: (wireguard.Client{Socket: gw}).Peers, Disconnect: vpnClient.Disconnect, ConfigBarrier: gw.ConfigBarrier, ConfigReady: vpnClient.Ready,
 		StaticDir: *static, SecureCookie: *cert != "",
 	})
 	reconcileDone := make(chan struct{})

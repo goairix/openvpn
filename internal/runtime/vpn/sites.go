@@ -1,4 +1,4 @@
-package runtimevpn
+package vpn
 
 import (
 	"context"

@@ -41,7 +41,7 @@
 
 ## 任务 2：站点凭证、路由与来源绑定
 
-**文件：** `internal/credential/pki.go`、新增 `internal/credential/sites.go`；`internal/gateway/source.go`、`internal/gateway/openvpn.go`；`internal/runtimevpn/runtime.go`、新增 `internal/runtimevpn/sites.go`；`internal/instance/config.go` 及对应测试。
+**文件：** `internal/credential/pki.go`、新增 `internal/credential/sites.go`；`internal/gateway/source.go`、`internal/gateway/openvpn.go`；`internal/runtime/vpn/runtime.go`、新增 `internal/runtime/vpn/sites.go`；`internal/instance/config.go` 及对应测试。
 
 - [x] 将站点凭证命名与普通用户凭证区分；下载、重置、吊销复用现有证书存储与 CRL，校验服务端传入的站点身份和网段。
 - [x] 为站点 CCD 写固定地址与 iroute；主配置写对应 route，客户端推送不回送本站 LAN 前缀。生成账号配置行为保持原样。
