@@ -11,8 +11,12 @@ type User struct {
 	ID          string
 	Username    string
 	DisplayName string
-	// Admin grants access to management operations. The account also has ordinary VPN permissions.
+	// Admin identifies an administrator; module grants determine ordinary administrator access.
 	Admin bool
+	// SuperAdmin bypasses module grants and exclusively controls administrator roles.
+	SuperAdmin bool
+	// Modules contains explicitly granted management capabilities.
+	Modules []Module
 	// Source and ExternalID are empty for locally managed accounts.
 	Source     string
 	ExternalID string
@@ -26,6 +30,8 @@ type User struct {
 
 // State is the consistent business view used to build the next policy snapshot.
 type State struct {
+	// AccessVersion marks the one-time migration from unrestricted administrators.
+	AccessVersion     int
 	Users             []User
 	Devices           []Device
 	DepartmentParents map[string]string

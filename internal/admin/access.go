@@ -1,0 +1,81 @@
+package admin
+
+import (
+	"net/http"
+	"openvpn-management/internal/domain"
+)
+
+// Explicit route mapping defaults to deny so new endpoints cannot silently inherit full admin access.
+func permitted(user domain.User, pattern string) bool {
+	switch pattern {
+	case "GET /api/session", "DELETE /api/session", "GET /api/me", "POST /api/me/profile":
+		return true
+	case "GET /api/state":
+		return user.Admin
+	case "PUT /api/users/{id}/modules":
+		return user.IsSuperAdmin()
+	case "GET /api/sessions":
+		return user.Can(domain.ModuleSessions)
+	case "POST /api/users", "PATCH /api/users/{id}", "GET /api/users/{id}", "DELETE /api/users/{id}", "PUT /api/users/{id}/password":
+		return user.Can(domain.ModuleAccounts)
+	case "PUT /api/users/{id}/resources":
+		return user.Can(domain.ModuleAccounts) && user.Can(domain.ModuleResources)
+	case "POST /api/resources", "PUT /api/resources/{id}", "DELETE /api/resources/{id}", "POST /api/grants", "DELETE /api/grants":
+		return user.Can(domain.ModuleResources)
+	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":
+		return user.Can(domain.ModuleDirectory)
+	case "POST /api/config/preview", "PUT /api/config":
+		return user.Can(domain.ModuleVPN)
+	case "POST /api/publish":
+		return user.Can(domain.ModuleResources) || user.Can(domain.ModuleAccounts) || user.Can(domain.ModuleDirectory) || user.Can(domain.ModuleVPN)
+	default:
+		return false
+	}
+}
+func (a *app) adminModules(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Modules []domain.Module }
+	if !decode(w, r, &input) {
+		return
+	}
+	if err := a.options.DB.SetAdminModules(r.Context(), principal(r).ID, r.PathValue("id"), input.Modules); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	write(w, 200, struct{}{})
+}
+
+// managementView only exposes data required by granted modules. Resource selectors need names,
+// not account status, administrator permissions, credential bindings or authentication details.
+func managementView(state domain.State, user domain.User) map[string]any {
+	data := make(map[string]any)
+	if user.Can(domain.ModuleAccounts) {
+		users := make([]domain.User, 0)
+		for _, u := range state.Users {
+			if !u.Deleted {
+				users = append(users, u)
+			}
+		}
+		data["Users"] = users
+	} else if user.Can(domain.ModuleResources) {
+		users := make([]map[string]string, 0)
+		for _, u := range state.Users {
+			if !u.Deleted {
+				users = append(users, map[string]string{"ID": u.ID, "Username": u.Username, "DisplayName": u.DisplayName})
+			}
+		}
+		data["Users"] = users
+	}
+	if user.Can(domain.ModuleAccounts) || user.Can(domain.ModuleResources) {
+		data["DepartmentParents"], data["DepartmentNames"], data["Groups"] = state.DepartmentParents, state.DepartmentNames, state.Groups
+	}
+	if user.Can(domain.ModuleResources) {
+		data["Resources"], data["ResourceNames"], data["Grants"] = state.Resources, state.ResourceNames, state.Grants
+	}
+	if user.Can(domain.ModuleVPN) {
+		data["Instance"] = state.Instance
+	}
+	if user.IsSuperAdmin() {
+		data["Devices"] = state.Devices
+	}
+	return data
+}

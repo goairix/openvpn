@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -132,6 +133,14 @@ func (a *app) saveLDAP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.options.DB.Update(r.Context(), principal(r).ID, "directory.configure", func(s *domain.State) error {
+		// Changing the login authority could let a delegated operator impersonate LDAP administrators.
+		if !s.User(principal(r).ID).IsSuperAdmin() {
+			for _, user := range s.Users {
+				if user.Source == config.ID && user.Admin && !user.Deleted {
+					return fmt.Errorf("%w：身份源包含管理员账号，请由超级管理员修改配置", domain.ErrForbidden)
+				}
+			}
+		}
 		s.LDAPConfiguration = body
 		return nil
 	})

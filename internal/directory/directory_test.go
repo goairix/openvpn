@@ -5,6 +5,7 @@ import (
 	"errors"
 	"openvpn-management/internal/application"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/go-ldap/ldap/v3"
@@ -36,7 +37,7 @@ func TestDirectorySync(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err := db.State(ctx)
-	if err != nil || len(state.Users) != 2 || state.Users[0] != local || state.Users[1].ID == local.ID {
+	if err != nil || len(state.Users) != 2 || !reflect.DeepEqual(state.Users[0], local) || state.Users[1].ID == local.ID {
 		t.Fatalf("%+v, %v", state, err)
 	}
 	if err := Sync(ctx, application.New(db), sourceStub{err: errors.New("read interrupted")}, "test"); err == nil {
@@ -47,7 +48,7 @@ func TestDirectorySync(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err = db.State(ctx)
-	if err != nil || state.Users[0] != local || !state.Users[1].Enabled || !state.Users[1].NeedsReview {
+	if err != nil || !reflect.DeepEqual(state.Users[0], local) || !state.Users[1].Enabled || !state.Users[1].NeedsReview {
 		t.Fatalf("%+v, %v", state, err)
 	}
 }

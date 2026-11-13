@@ -39,13 +39,15 @@ func (s *Service) DeleteUser(ctx context.Context, actor, id string) error {
 			return fmt.Errorf("账号不存在")
 		}
 		user := &state.Users[index]
-		if user.Admin && user.Enabled && user.Source == "" &&
-			!slices.ContainsFunc(state.Users, func(other domain.User) bool {
-				return other.ID != id && !other.Deleted && other.Admin && other.Enabled && other.Source == "" && state.PasswordHashes[other.ID] != ""
-			}) {
-			return fmt.Errorf("至少保留一个已启用的本地管理员")
+		if err := state.CanManageAccount(actor, *user); err != nil {
+			return err
 		}
-		user.Deleted, user.Enabled, user.Admin = true, false, false
+		if err := state.PreserveSuperAdmin(*user); err != nil {
+			return err
+		}
+
+		user.Deleted, user.Enabled, user.Admin, user.SuperAdmin = true, false, false, false
+		user.Modules = nil
 		delete(state.PasswordHashes, id)
 		delete(state.Memberships, id)
 		state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool { return g.Kind == domain.UserSubject && g.SubjectID == id })

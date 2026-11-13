@@ -28,7 +28,7 @@ func TestUserRemovalAndDirectGrants(t *testing.T) {
 	if err := app.BootstrapAdmin(ctx, "admin", "test-password"); err != nil {
 		t.Fatal(err)
 	}
-	user, err := app.CreateAccount(ctx, "admin", "alice", "Alice", "test-password")
+	user, err := app.CreateAccount(ctx, "local:admin", "alice", "Alice", "test-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,20 +41,20 @@ func TestUserRemovalAndDirectGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SetUserResources(ctx, "admin", user.ID, []string{"a", "b", "b"}); err != nil {
+	if err := app.SetUserResources(ctx, "local:admin", user.ID, []string{"a", "b", "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SetUserResources(ctx, "admin", user.ID, []string{"missing"}); err == nil {
+	if err := app.SetUserResources(ctx, "local:admin", user.ID, []string{"missing"}); err == nil {
 		t.Fatal("accepted unknown resource")
 	}
 	state, _ := app.State(ctx)
 	if len(state.Grants) != 3 {
 		t.Fatal(state.Grants)
 	}
-	if err := app.DeleteUser(ctx, "admin", "local:admin"); err == nil {
+	if err := app.DeleteUser(ctx, "local:admin", "local:admin"); err == nil {
 		t.Fatal("deleted last admin")
 	}
-	if err := app.DeleteUser(ctx, "admin", user.ID); err != nil {
+	if err := app.DeleteUser(ctx, "local:admin", user.ID); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = app.State(ctx)
@@ -64,13 +64,13 @@ func TestUserRemovalAndDirectGrants(t *testing.T) {
 	if _, err := app.AuthenticateLocal(ctx, "alice", "test-password"); err == nil {
 		t.Fatal("deleted account authenticated")
 	}
-	if _, err := app.CreateAccount(ctx, "admin", "alice", "New Alice", "test-password"); err == nil {
+	if _, err := app.CreateAccount(ctx, "local:admin", "alice", "New Alice", "test-password"); err == nil {
 		t.Fatal("reused identity with outstanding revocation")
 	}
 	if err := app.Update(ctx, "test", "revoked", func(s *domain.State) error { s.Devices[0].Revoked = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.CreateAccount(ctx, "admin", "alice", "New Alice", "test-password"); err != nil {
+	if _, err := app.CreateAccount(ctx, "local:admin", "alice", "New Alice", "test-password"); err != nil {
 		t.Fatal(err)
 	}
 	if err := directory.Sync(ctx, app, deletedSource{}, "test"); err != nil {
@@ -78,7 +78,7 @@ func TestUserRemovalAndDirectGrants(t *testing.T) {
 	}
 	state, _ = app.State(ctx)
 	external := state.Users[len(state.Users)-1]
-	if err := app.DeleteUser(ctx, "admin", external.ID); err != nil {
+	if err := app.DeleteUser(ctx, "local:admin", external.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := directory.Sync(ctx, app, deletedSource{}, "test"); err != nil {

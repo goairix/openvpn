@@ -22,6 +22,10 @@ func (a *app) userDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := state.Users[index]
+	if !principal(r).Can(domain.ModuleResources) {
+		write(w, 200, map[string]any{"User": user, "Membership": state.Memberships[id]})
+		return
+	}
 	resources, err := policy.UserResources(state, user)
 	if err != nil {
 		fail(w, 500, err)

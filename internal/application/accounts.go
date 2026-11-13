@@ -53,9 +53,31 @@ func (s *Service) BootstrapAdmin(ctx context.Context, username, password string)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.Admin }) {
+	if state.AccessVersion >= 1 {
 		return nil
 	}
+	if len(state.Users) > 0 && slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.Admin }) {
+		return s.Update(ctx, "system", "access.migrate", func(state *domain.State) error {
+			if state.AccessVersion >= 1 {
+				return nil
+			}
+			id := "local:" + strings.ToLower(username)
+			index := slices.IndexFunc(state.Users, func(u domain.User) bool {
+				return u.ID == id && u.Admin && u.Enabled && !u.Deleted && u.Source == "" && state.PasswordHashes[id] != ""
+			})
+			if index < 0 {
+				return errors.New("权限升级需要有效的本地 admin 管理员，请先恢复该账号")
+			}
+			for i := range state.Users {
+				state.Users[i].SuperAdmin = false
+				state.Users[i].Modules = nil
+			}
+			state.Users[index].SuperAdmin = true
+			state.AccessVersion = 1
+			return nil
+		})
+	}
+
 	user, err := localAccount(username, "管理员")
 	if err != nil {
 		return err
@@ -64,9 +86,9 @@ func (s *Service) BootstrapAdmin(ctx context.Context, username, password string)
 	if err != nil {
 		return err
 	}
-	user.Admin = true
+	user.Admin, user.SuperAdmin = true, true
 	return s.Update(ctx, "system", "local-user.bootstrap "+user.ID, func(state *domain.State) error {
-		if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.Admin }) {
+		if state.AccessVersion >= 1 {
 			return nil
 		}
 		index := slices.IndexFunc(state.Users, func(u domain.User) bool { return u.ID == user.ID })
@@ -75,11 +97,13 @@ func (s *Service) BootstrapAdmin(ctx context.Context, username, password string)
 				return fmt.Errorf("初始化管理员账号名与已有账号冲突")
 			}
 			state.Users[index].Admin = true
+			state.Users[index].SuperAdmin = true
 			state.Users[index].Enabled = true
 		} else {
 			state.Users = append(state.Users, user)
 		}
 		setHash(state, user.ID, hash)
+		state.AccessVersion = 1
 		return nil
 	})
 }
@@ -138,6 +162,9 @@ func (s *Service) ResetPassword(ctx context.Context, actor, id, password string)
 		return err
 	}
 	return s.Update(ctx, actor, "local-user.password "+id, func(state *domain.State) error {
+		if err := state.CanManageAccount(actor, state.User(id)); err != nil {
+			return err
+		}
 		if !slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == id && u.Source == "" && !u.Deleted }) {
 			return fmt.Errorf("本地账号不存在")
 		}

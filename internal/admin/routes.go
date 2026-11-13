@@ -33,6 +33,8 @@ import (
 
 // ManagementStore is the application contract used by the administrator API.
 type ManagementStore interface {
+	UpdateAccount(context.Context, string, string, *bool, *bool) error
+	SetAdminModules(context.Context, string, string, []domain.Module) error
 	SetUserResources(context.Context, string, string, []string) error
 	DeleteUser(context.Context, string, string) error
 	State(context.Context) (domain.State, error)
@@ -105,6 +107,7 @@ func New(options Options) *app {
 	a.route("POST /api/users", a.createUser)
 	a.route("PATCH /api/users/{id}", a.updateUser)
 	a.route("GET /api/users/{id}", a.userDetail)
+	a.route("PUT /api/users/{id}/modules", a.adminModules)
 	a.route("PUT /api/users/{id}/resources", a.userResources)
 	a.route("DELETE /api/users/{id}", a.deleteUser)
 	a.route("POST /api/resources", a.createResource)
@@ -151,8 +154,8 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			return
 		}
 		user := state.Users[index]
-		if !user.Admin && r.URL.Path != "/api/session" && r.URL.Path != "/api/me" && !strings.HasPrefix(r.URL.Path, "/api/me/") {
-			fail(w, 403, errors.New("需要管理员权限"))
+		if !permitted(user, pattern) {
+			fail(w, 403, domain.ErrForbidden)
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), principalKey{}, user))
@@ -283,11 +286,29 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	events, err := a.options.DB.Audit(r.Context())
-	if err != nil {
-		fail(w, 500, err)
+	user := principal(r)
+	response := map[string]any{"Data": managementView(state, user)}
+	if user.Can(domain.ModuleAudit) {
+		events, err := a.options.DB.Audit(r.Context())
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		response["Audit"] = events
+	}
+	if user.Can(domain.ModuleDirectory) {
+		configured, err := a.ldapSettings(r.Context())
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		response["DirectoryConfigured"] = configured.URL != ""
+	}
+	if !permitted(user, "POST /api/publish") {
+		write(w, 200, response)
 		return
 	}
+
 	desired, err := a.options.DB.Latest(r.Context())
 	if err != nil {
 		fail(w, 500, err)
@@ -321,13 +342,12 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		last.State = "config-paused"
 		message = "VPN 转发已暂停。请前往 OpenVPN 配置预览并重新发布。"
 	}
-	configured, _ := a.ldapSettings(r.Context())
-	state.Users = slices.DeleteFunc(state.Users, func(user domain.User) bool { return user.Deleted })
-	state.PasswordHashes = nil
-	state.LDAPConfiguration = nil
-	write(w, 200, map[string]any{"Data": state, "Audit": events, "Policy": map[string]any{
-		"State": last.State, "Active": last.Active, "DesiredVersion": last.DesiredVersion, "Error": message,
-	}, "DirectoryConfigured": configured.URL != ""})
+	var activeView any = map[string]any{"Version": last.Active.Version}
+	if user.IsSuperAdmin() {
+		activeView = last.Active
+	}
+	response["Policy"] = map[string]any{"State": last.State, "Active": activeView, "DesiredVersion": last.DesiredVersion, "Error": message}
+	write(w, 200, response)
 }
 
 func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
@@ -352,55 +372,27 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	var disabled []string
-	if err := a.options.DB.Update(r.Context(), principal(r).ID, "user.update "+id, func(state *domain.State) error {
-		for i := range state.Users {
-			user := &state.Users[i]
-			if user.ID != id || user.Deleted {
-				continue
-			}
-			enabled, admin := user.Enabled, user.Admin
-			if input.Enabled != nil {
-				enabled = *input.Enabled
-			}
-			if input.Admin != nil {
-				admin = *input.Admin
-			}
-			if enabled && user.SourceDisabled {
-				return errors.New("目录账号已停用")
-			}
-			if user.Admin && user.Enabled && user.Source == "" && (!admin || !enabled) &&
-				!slices.ContainsFunc(state.Users, func(other domain.User) bool {
-					return other.ID != id && other.Admin && other.Enabled && other.Source == "" && state.PasswordHashes[other.ID] != ""
-				}) {
-				return errors.New("至少保留一个已启用的本地管理员")
-			}
-			user.Admin, user.Enabled = admin, enabled
-			if !user.Enabled {
-				for j := range state.Devices {
-					device := &state.Devices[j]
-					if device.UserID == id && !device.Revoked {
-						device.Enabled, device.Pending = false, false
-						disabled = append(disabled, device.ID)
-					}
-				}
-			}
-			return nil
-		}
-		return errors.New("账号不存在")
-	}); err != nil {
+	if err := a.options.DB.UpdateAccount(r.Context(), principal(r).ID, id, input.Enabled, input.Admin); err != nil {
 		fail(w, 400, err)
 		return
 	}
 	if !a.apply(w, r) {
 		return
 	}
-	for _, device := range disabled {
-		if err := a.options.Devices.Revoke(r.Context(), device, principal(r).ID); err != nil {
-			fail(w, 502, err)
-			return
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	for _, device := range state.Devices {
+		if device.UserID == id && !device.Enabled && !device.Revoked {
+			if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
+				fail(w, 502, err)
+				return
+			}
 		}
 	}
+
 	write(w, 200, struct{}{})
 }
 
@@ -596,6 +588,9 @@ func write(w http.ResponseWriter, status int, value any) {
 }
 
 func fail(w http.ResponseWriter, status int, err error) {
+	if errors.Is(err, domain.ErrForbidden) {
+		status = http.StatusForbidden
+	}
 	write(w, status, map[string]string{"Error": err.Error()})
 }
 

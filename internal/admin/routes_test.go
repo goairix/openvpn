@@ -140,7 +140,7 @@ func TestAdminAccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if response := send("GET", "/api/directory", "", aliceCookie, ""); response.Code != 200 {
+	if response := send("GET", "/api/directory", "", aliceCookie, ""); response.Code != 403 {
 		t.Fatal(response.Code)
 	}
 	config := `{"ID":"ldap","URL":"ldaps://localhost:636","BindDN":"cn=reader,dc=test","BaseDN":"dc=test","Password":"test-bind-secret"}`

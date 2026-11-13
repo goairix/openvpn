@@ -7,6 +7,7 @@ import (
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/store"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -35,7 +36,7 @@ func TestCreateLocalUser(t *testing.T) {
 	}
 	defer db.Close()
 	state, err := db.State(ctx)
-	if err != nil || len(state.Users) != 1 || state.Users[0] != user {
+	if err != nil || len(state.Users) != 1 || !reflect.DeepEqual(state.Users[0], user) {
 		t.Fatalf("persisted state %+v: %v", state, err)
 	}
 }
