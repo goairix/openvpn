@@ -1,0 +1,29 @@
+# Run as SYSTEM on the dedicated home node. Reapply after WireGuard recreates its adapter.
+param(
+    [Parameter(Mandatory=$true)][string]$TunnelAddress,
+    [string]$LanAddress = '192.168.10.10',
+    [string]$TunnelAlias = 'home-site'
+)
+$ErrorActionPreference = 'Stop'
+foreach ($address in @($TunnelAddress, $LanAddress)) {
+    if ([System.Net.IPAddress]::Parse($address).AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
+        throw 'Only IPv4 addresses are supported'
+    }
+}
+$lan = @(Get-NetIPAddress -AddressFamily IPv4 -IPAddress $LanAddress -ErrorAction SilentlyContinue)
+$tun = @(Get-NetIPAddress -AddressFamily IPv4 -IPAddress $TunnelAddress -ErrorAction SilentlyContinue |
+    Where-Object InterfaceAlias -EQ $TunnelAlias)
+# The scheduled retry waits for the service; it must never select another VPN or interface by index.
+if ($tun.Count -eq 0) { exit 0 }
+if ($lan.Count -ne 1 -or $tun.Count -ne 1 -or $lan[0].InterfaceIndex -eq $tun[0].InterfaceIndex) {
+    throw 'Expected unique and separate LAN and WireGuard interfaces'
+}
+foreach ($index in @($lan[0].InterfaceIndex, $tun[0].InterfaceIndex)) {
+    $current = Get-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4
+    if ($current.Forwarding -ne 'Enabled') {
+        Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -Forwarding Enabled
+    }
+}
+# Needed only on the tunnel to reach this node through its LAN address.
+Set-NetIPInterface -InterfaceIndex $tun[0].InterfaceIndex -AddressFamily IPv4 `
+    -WeakHostReceive Enabled -WeakHostSend Enabled

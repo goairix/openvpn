@@ -1,6 +1,6 @@
 # WireGuard 与公司 OpenVPN 并行接入设计
 
-状态：用户已确认方案，尚未实现；下一步见[实施计划](../plans/2026-11-13-wireguard.md)。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
+状态：开发实现及隔离 Linux 验收已完成；公网/家庭部署与 macOS 公司 VPN 共存仍待实机验收。见[验收记录](2026-11-13-wireguard-acceptance.md)、[部署文档](../../operations/wireguard.md)和[实施计划](../plans/2026-11-13-wireguard.md)。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
 
 ## 目标和不可破坏的行为
 

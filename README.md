@@ -84,3 +84,5 @@ API 通过 `X-Session-Realm: personal` 或 `admin` 选择对应 Cookie（`openvp
 ## 家庭或分支站点
 
 通过公网 OpenVPN 和独立站点节点访问远端 IPv4 LAN。在“网络配置 → 站点接入”配置节点，在资源上选择所属站点并授权。Windows Server 2025 + VyOS 步骤见[站点部署与维护](docs/operations/site-windows-server.md)，实际验证范围见[站点验收记录](docs/superpowers/specs/2026-11-13-site-access-acceptance.md)。
+
+WireGuard 与公司 VPN 并行使用：[设计](docs/superpowers/specs/2026-11-13-wireguard-design.md) · [部署与运维](docs/operations/wireguard.md) · [验收记录](docs/superpowers/specs/2026-11-13-wireguard-acceptance.md)。

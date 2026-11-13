@@ -88,3 +88,7 @@
 ## 远端站点扩展
 
 单公网实例可通过独立站点凭证承载家庭或分支网络。站点不是登录用户；资源显式选择公网网关或一个站点，站点内地址仍按原用户/部门/组授权。Linux 内核检查同 TUN 接口转发，禁止站点主动访问用户或其他站点；站点离线时禁止沿其他出口泄漏。详见[站点设计](2026-11-13-site-access-design.md)、[验收记录](2026-11-13-site-access-acceptance.md)及[Windows/VyOS 操作手册](../../operations/site-windows-server.md)。
+
+## WireGuard 扩展
+
+保留首版 OpenVPN 能力，增加独立 WireGuard 接口与密钥身份，共用账号、资源授权和发布屏障。跨协议站点转发、恢复和验收边界详见 [WireGuard 设计](2026-11-13-wireguard-design.md)，真实环境部署见 [补充手册](../../operations/wireguard.md)。

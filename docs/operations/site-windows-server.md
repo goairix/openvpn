@@ -2,6 +2,8 @@
 
 本指南用于已运行的公网 Linux 服务器与家庭 Windows Server，**当前两端尚未部署本项目 VPN**。先完成软件交付和下列步骤，再进行家庭实机验收。Linux 隔离测试不代替 Windows/VyOS 验收。
 
+本文保留 OpenVPN 站点方式；公司 OpenVPN Connect 必须同时保持连接的家庭场景，请使用 [WireGuard 方案](wireguard.md)。
+
 ## 1. 网络与准备
 
 ```text
