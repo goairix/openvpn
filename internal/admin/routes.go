@@ -312,7 +312,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, err)
 			return
 		}
-		response["Audit"] = events
+		response["Audit"] = auditEntries(events, state)
 	}
 	if user.Can(domain.ModuleDirectory) {
 		configured, err := a.ldapSettings(r.Context())
@@ -439,7 +439,7 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	a.change(w, r, "resource.save "+id, func(state *domain.State) error {
+	a.change(w, r, fmt.Sprintf("resource.save %s name=%q", id, input.Name), func(state *domain.State) error {
 		if r.Method == http.MethodPut {
 			if _, ok := state.Resources[id]; !ok {
 				return errors.New("资源不存在")
@@ -472,7 +472,7 @@ func (a *app) grant(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	a.change(w, r, "grant.add "+input.ResourceID, func(state *domain.State) error {
+	a.change(w, r, fmt.Sprintf("grant.add %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID), func(state *domain.State) error {
 		if _, ok := state.Resources[input.ResourceID]; !ok {
 			return errors.New("资源不存在")
 		}
@@ -500,7 +500,7 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	a.change(w, r, "grant.remove "+input.ResourceID, func(state *domain.State) error {
+	a.change(w, r, fmt.Sprintf("grant.remove %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID), func(state *domain.State) error {
 		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant == input })
 		return nil
 	})

@@ -62,6 +62,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid #9db9fa; outline-offs
 .status-dot:before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .status-dot.success { color: #2d8861; }.status-dot.warning { color: #ad781f; }
 .muted { font-size: 12px; color: #8b97a8; }
+.audit-operation strong { font-weight: 500; }
+.audit-operation p { margin: 6px 0 0; color: #78869a; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.audit-person { overflow-wrap: anywhere; }
+.audit-details .ant-descriptions-item-content { overflow-wrap: anywhere; }
+.audit-explanation { font-size: 12px; color: #78869a; line-height: 1.8; margin: 16px 0; }
+.audit-details h3 { margin: 28px 0 8px; font-size: 14px; }
+.audit-raw { padding: 16px; border: 1px solid #e6eaf0; border-radius: 8px; background: #f8f9fc; font-size: 12px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ant-tag { font-size: 11px; border: 0; margin-inline-end: 0; }
 .address-list { display: flex; flex-wrap: wrap; gap: 5px; max-width: 560px; }
 .address-list .ant-typography code { margin: 0; font-size: 12px; }

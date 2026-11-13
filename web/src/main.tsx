@@ -11,11 +11,12 @@ import { Icon, Status, UserIdentity } from './ui'
 import { Navigation, pageInfo, visiblePages, type Page } from './navigation'
 import { UserDetails, type User, type Resource } from './users'
 import { PersonalPortal, type MyVPN } from './portal'
+import { AuditLog, type AuditEvent } from './audit'
 
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type State = {
   Data: { Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
-  Audit: { At: string; Actor: string; Action: string }[] | null
+  Audit: AuditEvent[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
 type Session = { ClientID: string; CommonName: string; UserID: string; Username: string; DisplayName: string; RemoteAddress: string; TunnelIP: string; ConnectedAt: string; BytesReceived: number; BytesSent: number }
@@ -306,9 +307,7 @@ function App() {
           </Card>}
           {can(me?.User,'vpn') && data && page==='VPN配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
           {can(me?.User,'directory') && page==='身份集成' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
-          {can(me?.User,'audit') && page==='操作审计' && <Card className="table-card" title="管理记录">{toolbar('搜索操作者或操作')}
-            <GridTable headings={['时间','操作者','操作']} rows={[...(data?.Audit || [])].reverse().filter(event=>matches(event.Actor,event.Action)).map((event,index)=>({id:event.At+index,cells:[date(event.At),event.Actor,event.Action]}))}/>
-          </Card>}
+          {can(me?.User,'audit') && page==='操作审计' && <AuditLog events={data?.Audit||[]}/>}
         </div>
       </Layout.Content>
     </Layout>

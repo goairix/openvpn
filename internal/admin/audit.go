@@ -1,0 +1,203 @@
+package admin
+
+import (
+	"encoding/json"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"openvpn-management/internal/domain"
+)
+
+// auditEntry is a read-only presentation; original identifiers/actions remain available as evidence.
+type auditEntry struct {
+	domain.Event
+	ActorName string
+	Operation string
+	Target    string
+	Detail    string
+	Result    string // recorded is a persisted change, not proof of gateway enforcement.
+}
+
+var auditParameter = regexp.MustCompile(`([a-z_]+)=("(?:\\.|[^"\\])*"|[^\s]+)`)
+
+func auditEntries(events []domain.Event, state domain.State) []auditEntry {
+	users := make(map[string]string, len(state.Users))
+	for _, user := range state.Users {
+		name := user.Username
+		if user.DisplayName != "" && user.DisplayName != name {
+			name = user.DisplayName + "（" + name + "）"
+		}
+		users[user.ID] = name
+	}
+	userName := func(id string) string {
+		if id == "system" {
+			return "系统"
+		}
+		if name := users[id]; name != "" {
+			return name
+		}
+		if strings.HasPrefix(id, "local:") {
+			return strings.TrimPrefix(id, "local:")
+		}
+		if id == "admin" {
+			return "管理员"
+		}
+		return "用户（名称未留存）"
+	}
+	resources := make(map[string]string, len(state.ResourceNames))
+	for id, name := range state.ResourceNames {
+		resources[id] = name
+	}
+	resourceName := func(id string) string {
+		if name := resources[id]; name != "" {
+			return name
+		}
+		return "资源（名称未留存）"
+	}
+	credentialOwner := func(id string) string {
+		for _, device := range state.Devices {
+			if device.ID == id {
+				return userName(device.UserID)
+			}
+		}
+		return "VPN 凭证（账号未留存）"
+	}
+	moduleNames := map[string]string{"accounts": "用户管理", "resources": "资源授权", "sessions": "在线会话", "vpn": "VPN 配置", "directory": "身份集成", "audit": "操作审计"}
+	result := make([]auditEntry, 0, len(events))
+	for _, event := range events {
+		entry := auditEntry{Event: event, ActorName: userName(event.Actor), Operation: "其他操作", Target: "—", Result: "recorded"}
+		fields := strings.Fields(event.Action)
+		code, id := "", ""
+		if len(fields) > 0 {
+			code = fields[0]
+		}
+		if len(fields) > 1 {
+			id = fields[1]
+		}
+		params := make(map[string]string)
+		for _, match := range auditParameter.FindAllStringSubmatch(event.Action, -1) {
+			value := match[2]
+			if strings.HasPrefix(value, `"`) {
+				decoded, err := strconv.Unquote(value)
+				if err != nil {
+					continue
+				}
+				value = decoded
+			}
+			params[match[1]] = value
+		}
+		switch code {
+		case "local-user.bootstrap", "local-user.create", "local-user.password", "user.delete":
+			entry.Operation = map[string]string{"local-user.bootstrap": "初始化本地管理员", "local-user.create": "创建本地账号", "local-user.password": "重置登录密码", "user.delete": "删除用户"}[code]
+			entry.Target = userName(id)
+		case "user.update":
+			changes := []string{}
+			if params["enabled"] == "true" {
+				changes = append(changes, "启用账号")
+			} else if params["enabled"] == "false" {
+				changes = append(changes, "停用账号")
+			}
+			if params["admin"] == "true" {
+				changes = append(changes, "设为普通管理员")
+			} else if params["admin"] == "false" {
+				changes = append(changes, "设为普通用户")
+			}
+			entry.Operation, entry.Target = "更新账号", userName(id)
+			if len(changes) > 0 {
+				entry.Operation = strings.Join(changes, "、")
+			}
+		case "user.modules":
+			entry.Operation, entry.Target = "调整管理权限", userName(id)
+			modules := []string{}
+			if len(fields) > 2 {
+				for _, module := range strings.Fields(strings.Trim(strings.Join(fields[2:], " "), "[]")) {
+					name := moduleNames[module]
+					if name == "" {
+						name = "未识别模块"
+					}
+					modules = append(modules, name)
+				}
+			}
+			entry.Detail = "清空管理模块权限"
+			if len(fields) < 3 {
+				entry.Detail = "原记录未保存模块清单"
+			} else if len(modules) > 0 {
+				entry.Detail = "管理模块：" + strings.Join(modules, "、")
+			}
+		case "user.resources":
+			entry.Operation, entry.Target, entry.Detail = "调整资源授权", userName(id), "原记录未保存具体资源清单"
+			var ids []string
+			if raw, ok := params["resources"]; ok && json.Unmarshal([]byte(raw), &ids) == nil {
+				names := make([]string, 0, len(ids))
+				for _, resource := range ids {
+					names = append(names, resourceName(resource))
+				}
+				entry.Detail = "清空直接授权；部门和目录组继承授权不变"
+				if len(names) > 0 {
+					entry.Detail = "直接授权：" + strings.Join(names, "、") + "；继承授权不变"
+				}
+			}
+		case "resource.save", "resource.remove":
+			// Walk in commit order so a newly recorded resource name survives later deletion/renaming.
+			if code == "resource.save" && params["name"] != "" {
+				resources[id] = params["name"]
+			}
+			entry.Operation = map[string]string{"resource.save": "保存资源", "resource.remove": "删除资源"}[code]
+			entry.Target = resourceName(id)
+		case "grant.add", "grant.remove":
+			entry.Operation = map[string]string{"grant.add": "授予资源访问", "grant.remove": "撤销资源访问"}[code]
+			entry.Target, entry.Detail = resourceName(id), "原记录未保存授权对象"
+			subject := params["subject"]
+			if subject != "" {
+				switch params["kind"] {
+				case "user":
+					entry.Detail = "授权对象：用户「" + userName(subject) + "」"
+				case "department":
+					name := state.DepartmentNames[subject]
+					if name == "" {
+						name = "名称未留存"
+					}
+					entry.Detail = "授权对象：部门「" + name + "」（包含子部门）"
+				case "group":
+					name := state.Groups[subject]
+					if name == "" {
+						name = "名称未留存"
+					}
+					entry.Detail = "授权对象：目录组「" + name + "」"
+				}
+			}
+		case "directory.configure", "directory.sync":
+			entry.Operation = map[string]string{"directory.configure": "更新 LDAP 设置", "directory.sync": "同步目录用户"}[code]
+			entry.Target = "身份集成"
+		case "openvpn.configure", "openvpn.rollback", "openvpn.reconcile":
+			entry.Operation = map[string]string{"openvpn.configure": "保存 VPN 配置", "openvpn.rollback": "回滚 VPN 配置", "openvpn.reconcile": "同步网关配置"}[code]
+			entry.Target, entry.Detail = "VPN 配置", "此记录不代表网关最终生效状态，请以当前 VPN 状态为准"
+		case "access.migrate":
+			entry.Operation, entry.Target = "升级管理员权限规则", "系统"
+		case "profile.issue", "profile.activate", "profile.download", "device.revoke", "device.revoked":
+			entry.Operation = map[string]string{"profile.issue": "申请 VPN 凭证", "profile.activate": "启用 VPN 凭证", "profile.download": "下载 VPN 配置", "device.revoke": "请求吊销 VPN 凭证", "device.revoked": "完成吊销 VPN 凭证"}[code]
+			entry.Target = credentialOwner(id)
+		case "session.disconnect.requested", "session.disconnect.succeeded", "session.disconnect.unconfirmed":
+			entry.Operation = "断开连接"
+			entry.Target = params["remote"]
+			if entry.Target == "" {
+				entry.Target = "VPN 会话"
+			}
+			entry.Detail = "会话 " + params["client"]
+			switch code {
+			case "session.disconnect.requested":
+				entry.Operation, entry.Result = "请求断开连接", "requested"
+			case "session.disconnect.succeeded":
+				entry.Result = "succeeded"
+			case "session.disconnect.unconfirmed":
+				entry.Result = "unconfirmed"
+				entry.Detail += "；请查看当前在线会话，确认是否已断开"
+			}
+		default:
+			entry.Result, entry.Detail = "unknown", "暂未识别此事件，请查看原始记录"
+		}
+		result = append(result, entry)
+	}
+	return result
+}

@@ -121,11 +121,16 @@ func TestModuleAccessAndRoleBoundaries(t *testing.T) {
 	w = call("GET", "state", "", operator, "", 200)
 	var audit struct {
 		Data  map[string]any
-		Audit []domain.Event
+		Audit []auditEntry
 	}
 	json.Unmarshal(w.Body.Bytes(), &audit)
 	if len(audit.Data) != 0 || len(audit.Audit) == 0 {
 		t.Fatalf("incorrect audit view: %s", w.Body)
+	}
+	for _, event := range audit.Audit {
+		if event.ActorName == "" || event.Operation == "" || event.Action == "" {
+			t.Fatal("audit-only administrator did not receive readable audit entries")
+		}
 	}
 	// A directory operator must not replace another administrator's authentication authority.
 	call("PUT", "users/local:operator/modules", `{"Modules":["directory"]}`, root, rootCSRF, 200)

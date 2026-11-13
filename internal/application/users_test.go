@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"openvpn-management/internal/application"
@@ -46,6 +47,13 @@ func TestUserRemovalAndDirectGrants(t *testing.T) {
 	}
 	if err := app.SetUserResources(ctx, "local:admin", user.ID, []string{"missing"}); err == nil {
 		t.Fatal("accepted unknown resource")
+	}
+	events, err := app.Audit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action := events[len(events)-1].Action; !strings.Contains(action, `resources=["a","b","b"]`) || strings.Contains(action, "missing") {
+		t.Fatalf("direct grants were not audited atomically: %s", action)
 	}
 	state, _ := app.State(ctx)
 	if len(state.Grants) != 3 {

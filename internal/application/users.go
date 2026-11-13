@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -10,7 +11,12 @@ import (
 
 // SetUserResources atomically replaces direct grants while preserving inherited grants.
 func (s *Service) SetUserResources(ctx context.Context, actor, id string, resources []string) error {
-	return s.Update(ctx, actor, "user.resources "+id, func(state *domain.State) error {
+	// Preserve the requested direct grants; inherited grants are deliberately unchanged.
+	resourceIDs, err := json.Marshal(resources)
+	if err != nil {
+		return err
+	}
+	return s.Update(ctx, actor, "user.resources "+id+" resources="+string(resourceIDs), func(state *domain.State) error {
 		if !slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == id && !u.Deleted }) {
 			return fmt.Errorf("账号不存在")
 		}
