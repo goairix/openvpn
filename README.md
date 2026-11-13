@@ -26,7 +26,7 @@ OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
 3. 安装 [systemd 单元](deploy/linux/)，启用 IPv4 转发。选择路由转发时，业务网络需要返回 VPN 网段的路由。VPN 转发路径需经过 nftables 策略，避免对该路径启用 flowtable。启用三个单元后，访问管理端的 HTTPS 8443 端口。首次启动使用口令文件初始化本地账号 `admin`，以后用该账号及其密码登录。
 4. 在管理端发布 OpenVPN 配置，创建本地账号，添加 IPv4 资源并授权。用户用账号和密码登录，在「我的连接」直接下载自己的 `.ovpn`。同一账号重复下载复用账号凭证。撤销资源授权后，网关立即拦截对应流量。停用账号时，系统吊销其凭证并断开会话。
 
-「VPN配置 → 隧道配置」提供 UDP/TCP 监听、IPv4 分流、路由/NAT、DNS、TLS、数据加密、会话和 MTU 设置。预览可查看生效值与候选值的差异。发布会重启 OpenVPN 并断开在线会话。客户端连接地址、端口、协议或 MTU 变更后，请重新下载凭证。发布失败会尝试恢复上一版，转发仍处于暂停状态时可从配置页重新发布。
+「网络配置 → VPN配置」提供 UDP/TCP 监听、IPv4 分流、路由/NAT、DNS、TLS、数据加密、会话和 MTU 设置。预览可查看生效值与候选值的差异。发布会重启 OpenVPN 并断开在线会话。客户端连接地址、端口、协议或 MTU 变更后，请重新下载凭证。发布失败会尝试恢复上一版，转发仍处于暂停状态时可从配置页重新发布。
 
 账号角色分为超级管理员、普通管理员和普通用户。默认本地 `admin` 是超级管理员；在「用户管理」列表的更多操作中将用户提升为普通管理员后，点击「模块权限」分配在线会话、用户管理、资源授权、VPN配置、身份集成或操作审计权限。普通管理员初始没有管理模块权限，不能升降角色或分配管理权限，也不能重置管理员密码、停用和删除管理员。个人 VPN 资源授权与管理权限独立。
 
@@ -40,7 +40,7 @@ DNS 服务器地址需要包含在业务路由内，并作为资源授权给使�
 
 LDAP 为可选配置。管理员可在「身份集成」保存 LDAP 连接和字段映射，测试后同步用户。LDAP 用户在登录页选择 LDAP 并使用目录密码。部署也可在 `/etc/openvpn-management/directory.env` 设置 `OPENVPN_LDAP_URL`（`ldaps://`）、`OPENVPN_LDAP_BIND_DN`、`OPENVPN_LDAP_BASE_DN` 和 `OPENVPN_LDAP_PASSWORD_FILE`。LDAP 证书由系统信任库验证。通过界面保存的服务绑定密码保存在管理数据库中，需限制数据库及备份的读取权限。默认读取 `inetOrgPerson`、`organizationalUnit` 和 `groupOfNames`，使用 `entryUUID` 关联稳定 ID。可用 `OPENVPN_LDAP_USER_FILTER`、`OPENVPN_LDAP_DEPARTMENT_FILTER` 和 `OPENVPN_LDAP_GROUP_FILTER` 覆盖筛选条件。
 
-管理台按运行监控、访问管理、系统配置组织导航；「VPN配置」下包含「隧道配置」，个人入口「我的连接」固定在侧栏底部。桌面使用紧凑表格、详情抽屉与分组设置页，窄屏下收起侧栏并在表格内横向滚动。详见[界面改版验收与浏览器检查方式](docs/superpowers/specs/2026-11-13-console-redesign-acceptance.md)。
+管理台按运行监控、访问管理、网络配置、系统配置组织导航；「网络配置」下是「VPN配置」，「系统配置」下是「身份集成」，个人入口「我的连接」固定在侧栏底部。桌面使用紧凑表格、详情抽屉与分组设置页，窄屏下收起侧栏并在表格内横向滚动。详见[界面改版验收与浏览器检查方式](docs/superpowers/specs/2026-11-13-console-redesign-acceptance.md)。
 
 ## 数据库
 

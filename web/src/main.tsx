@@ -196,7 +196,7 @@ function App() {
     </Layout.Sider>
     <Layout className="workspace">
       <Layout.Header className="topbar">
-        <Breadcrumb items={[{title:<Icon name="home"/>},{title:pageInfo[page].group},...(page==='隧道配置'?[{title:'VPN配置'}]:[]),{title:page}]}/>
+        <Breadcrumb items={[{title:<Icon name="home"/>},{title:pageInfo[page].group},{title:page}]}/>
         <Space size="middle">
           {policy&&<Tag className="policy-tag" color={policy.State==='applied'?'success':'warning'} title={'策略版本 '+policy.Active.Version+' / '+policy.DesiredVersion}>{policyLabels[policy.State]||'待发布'}</Tag>}
           <Dropdown trigger={['click']} menu={{items:[{key:'logout',label:'退出登录',onClick:()=>void act(async()=>{await send('session','DELETE');setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);changePage('我的连接')})}]}}>
@@ -278,7 +278,7 @@ function App() {
               </>},
             ]}/>
           </Card>}
-          {can(me?.User,'vpn') && data && page==='隧道配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
+          {can(me?.User,'vpn') && data && page==='VPN配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
           {can(me?.User,'directory') && page==='身份集成' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
           {can(me?.User,'audit') && page==='操作审计' && <Card className="table-card" title="管理记录">{toolbar('搜索操作者或操作')}
             <GridTable headings={['时间','操作者','操作']} rows={[...(data?.Audit || [])].reverse().filter(event=>matches(event.Actor,event.Action)).map((event,index)=>({id:event.At+index,cells:[date(event.At),event.Actor,event.Action]}))}/>

@@ -21,8 +21,11 @@ async function main() {
       await page.getByRole('menuitem', { name, exact: true }).click()
       await page.getByRole('heading', { name, exact: true }).waitFor()
     }
-    await page.getByRole('menuitem', { name: 'VPN配置', exact: true }).waitFor()
-    await go('隧道配置')
+    for (const [group, name] of [['网络配置', 'VPN配置'], ['系统配置', '身份集成']]) {
+      const section = page.locator('.ant-menu-item-group').filter({ has: page.getByText(group, { exact: true }) })
+      assert.deepEqual(await section.getByRole('menuitem').allTextContents(), [name])
+    }
+    await go('VPN配置')
     const host = page.getByLabel('客户端连接地址', { exact: true })
     const original = await host.inputValue()
     await host.fill('preview.example.com')
@@ -65,7 +68,7 @@ async function main() {
     await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'))
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No document overflow on mobile')
     await page.locator('.ant-layout-sider-zero-width-trigger').click()
-    await go('隧道配置')
+    await go('VPN配置')
     await page.locator('.ant-layout-sider-zero-width-trigger').click()
     await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().width === 0)
     await page.getByRole('tab', { name: '地址路由', exact: true }).click()
