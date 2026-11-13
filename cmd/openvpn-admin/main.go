@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"openvpn-management/internal/admin"
+	"openvpn-management/internal/application"
 	"openvpn-management/internal/credential"
 	"openvpn-management/internal/directory"
 	"openvpn-management/internal/gateway"
@@ -29,7 +31,9 @@ func main() {
 
 func run() error {
 	listen := flag.String("listen", "127.0.0.1:8080", "management HTTP address")
-	database := flag.String("db", "openvpn.db", "SQLite database")
+	database := flag.String("db", "openvpn.db", "SQLite database path")
+	driver := flag.String("db-driver", "sqlite", "repository backend: sqlite or postgres")
+	dsnFile := flag.String("db-dsn-file", "", "PostgreSQL connection string file")
 	socket := flag.String("gateway", "/run/openvpn-management/gateway.sock", "gateway Unix socket")
 	static := flag.String("web", "web/dist", "React build directory")
 	passwordFile := flag.String("password-file", "", "administrator password file")
@@ -45,15 +49,28 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	db, err := store.Open(ctx, *database)
+	var db *store.Store
+	switch *driver {
+	case "sqlite":
+		db, err = store.Open(ctx, *database)
+	case "postgres":
+		dsn, readErr := os.ReadFile(*dsnFile)
+		if readErr != nil {
+			return fmt.Errorf("read PostgreSQL DSN file: %w", readErr)
+		}
+		db, err = store.OpenPostgres(ctx, strings.TrimSpace(string(dsn)))
+	default:
+		return fmt.Errorf("unsupported repository backend %q", *driver)
+	}
 	if err != nil {
 		return err
 	}
 	defer db.Close()
+	management := application.New(db)
 	gw := gateway.NewClient(*socket)
-	publisher := publish.New(db, gw)
+	publisher := publish.New(management, gw)
 	vpn := runtimevpn.Client{Gateway: gw}
-	devices := &credential.Service{DB: db, VPN: vpn, Publish: func(ctx context.Context) error {
+	devices := &credential.Service{DB: management, VPN: vpn, Publish: func(ctx context.Context) error {
 		result := publisher.PublishLatest(ctx)
 		if result.State != "applied" {
 			return fmt.Errorf("gateway state %s: %v", result.State, result.Err)
@@ -75,7 +92,7 @@ func run() error {
 		}
 	}
 	handler := admin.New(admin.Options{
-		DB: db, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig,
+		DB: management, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig,
 		Password: password, StaticDir: *static, SecureCookie: *cert != "",
 	})
 	reconcileDone := make(chan struct{})

@@ -1,6 +1,6 @@
 # OpenVPN 管理系统
 
-管理单个 OpenVPN Community Edition 实例。管理端使用 React，后台使用 Go 和 SQLite，网关以 nftables 执行 IPv4 资源授权。管理员可直接创建本地 VPN 用户，也可接入只读 LDAP。
+管理单个 OpenVPN Community Edition 实例。管理端使用 React，后台使用 Go，仓储支持 SQLite 和 PostgreSQL，网关以 nftables 执行 IPv4 资源授权。管理员可直接创建本地 VPN 用户，也可接入只读 LDAP。
 
 ## 构建与检查
 
@@ -27,3 +27,9 @@ OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
 4. 在管理端发布 OpenVPN 配置，创建本地账号并授予领证资格，添加 IPv4 资源与授权，再为设备签发和下载 `.ovpn`。吊销设备会移除网络访问权限、更新 CRL 并断开会话。
 
 LDAP 为可选配置。在 `/etc/openvpn-management/directory.env` 设置 `OPENVPN_LDAP_URL`（`ldaps://`）、`OPENVPN_LDAP_BIND_DN`、`OPENVPN_LDAP_BASE_DN` 和 `OPENVPN_LDAP_PASSWORD_FILE`。LDAP 证书由系统信任库验证。默认读取 `inetOrgPerson`、`organizationalUnit` 和 `groupOfNames`，使用 `entryUUID` 关联稳定 ID。可用 `OPENVPN_LDAP_USER_FILTER`、`OPENVPN_LDAP_DEPARTMENT_FILTER` 和 `OPENVPN_LDAP_GROUP_FILTER` 覆盖筛选条件。
+
+## 数据库
+
+默认使用 SQLite，继续通过 `-db` 指定现有数据库文件。使用 PostgreSQL 时，创建专用数据库，给应用账号授予该库中创建和读写表的权限，启动管理服务时传入 `-db-driver postgres -db-dsn-file /etc/openvpn-management/postgres-dsn`。该文件包含 PostgreSQL 连接串，权限应限制为仅管理服务可读。远程数据库应使用 TLS 并校验服务器身份。切换配置后使用目标数据库中的数据，现有 SQLite 数据迁移需要单独执行。
+
+仓储契约测试默认运行 SQLite。设置 `OPENVPN_TEST_POSTGRES_DSN` 指向专用空测试数据库时，同一套测试也会运行 PostgreSQL。

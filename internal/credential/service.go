@@ -10,10 +10,16 @@ import (
 	"sync"
 	"time"
 
+	"openvpn-management/internal/domain"
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/policy"
-	"openvpn-management/internal/store"
 )
+
+// ManagementStore reads and updates device lifecycle state.
+type ManagementStore interface {
+	State(context.Context) (domain.State, error)
+	Update(context.Context, string, string, func(*domain.State) error) error
+}
 
 // DeviceGateway installs certificate bindings and revokes identities.
 type DeviceGateway interface {
@@ -29,7 +35,7 @@ type Delivery struct {
 
 // Service coordinates device addresses, gateway state and certificate operations.
 type Service struct {
-	DB      *store.Store
+	DB      ManagementStore
 	VPN     DeviceGateway
 	Network netip.Prefix
 	Publish func(context.Context) error
@@ -50,7 +56,7 @@ func (s *Service) Issue(ctx context.Context, userID, name, actor string) (Delive
 	}
 	id := "dev-" + hex.EncodeToString(random[:])
 	var device policy.Device
-	if err := s.DB.Update(ctx, actor, "device.issue "+id, func(state *store.State) error {
+	if err := s.DB.Update(ctx, actor, "device.issue "+id, func(state *domain.State) error {
 		for _, user := range state.Users {
 			if user.ID == userID && user.Enabled && user.Eligible && !user.SourceDisabled {
 				ip, err := allocate(s.Network, state.Devices)
@@ -80,7 +86,7 @@ func (s *Service) Issue(ctx context.Context, userID, name, actor string) (Delive
 func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.DB.Update(ctx, actor, "device.revoke "+deviceID, func(state *store.State) error {
+	if err := s.DB.Update(ctx, actor, "device.revoke "+deviceID, func(state *domain.State) error {
 		for i := range state.Devices {
 			if state.Devices[i].ID == deviceID {
 				state.Devices[i].Enabled = false
@@ -98,7 +104,7 @@ func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 	if err := s.VPN.RevokeDevice(ctx, deviceID); err != nil {
 		return err
 	}
-	return s.DB.Update(ctx, actor, "device.revoked "+deviceID, func(state *store.State) error {
+	return s.DB.Update(ctx, actor, "device.revoked "+deviceID, func(state *domain.State) error {
 		for i := range state.Devices {
 			if state.Devices[i].ID == deviceID {
 				state.Devices[i].Revoked = true
@@ -163,7 +169,7 @@ func (s *Service) Download(ctx context.Context, deviceID string) (Delivery, erro
 }
 
 func (s *Service) activate(ctx context.Context, deviceID, actor string) error {
-	if err := s.DB.Update(ctx, actor, "device.activate "+deviceID, func(state *store.State) error {
+	if err := s.DB.Update(ctx, actor, "device.activate "+deviceID, func(state *domain.State) error {
 		for i := range state.Devices {
 			device := &state.Devices[i]
 			if device.ID != deviceID || !device.Pending {

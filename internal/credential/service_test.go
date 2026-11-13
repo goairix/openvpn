@@ -3,6 +3,8 @@ package credential
 import (
 	"context"
 	"net/netip"
+	"openvpn-management/internal/application"
+	"openvpn-management/internal/domain"
 	"path/filepath"
 	"testing"
 	"time"
@@ -26,16 +28,16 @@ func TestServiceIssuesOnlyToEligibleLocalUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	user, err := db.CreateLocalUser(ctx, "alice", "Alice")
+	user, err := application.New(db).CreateLocalUser(ctx, "alice", "Alice")
 	if err != nil {
 		t.Fatal(err)
 	}
 	vpn := new(vpnStub)
-	service := Service{DB: db, VPN: vpn, Network: netip.MustParsePrefix("10.8.0.0/29"), Publish: func(context.Context) error { return nil }}
+	service := Service{DB: application.New(db), VPN: vpn, Network: netip.MustParsePrefix("10.8.0.0/29"), Publish: func(context.Context) error { return nil }}
 	if _, err := service.Issue(ctx, user.ID, "Laptop", "tester"); err == nil {
 		t.Fatal("issued to ineligible user")
 	}
-	if err := db.Update(ctx, "tester", "eligible", func(state *store.State) error { state.Users[0].Eligible = true; return nil }); err != nil {
+	if err := application.New(db).Update(ctx, "tester", "eligible", func(state *domain.State) error { state.Users[0].Eligible = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	delivery, err := service.Issue(ctx, user.ID, "Laptop", "tester")
@@ -45,7 +47,7 @@ func TestServiceIssuesOnlyToEligibleLocalUser(t *testing.T) {
 	if _, err := service.Download(ctx, delivery.DeviceID); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Update(ctx, "tester", "device.expire", func(state *store.State) error {
+	if err := application.New(db).Update(ctx, "tester", "device.expire", func(state *domain.State) error {
 		state.Devices[0].DeliveryUntil = time.Now().Add(-time.Second)
 		return nil
 	}); err != nil {

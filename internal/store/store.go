@@ -1,4 +1,4 @@
-// Package store persists business state and policy versions in SQLite.
+// Package store implements the SQL management repository.
 package store
 
 import (
@@ -8,70 +8,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
 	"net/url"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
 
+	"openvpn-management/internal/domain"
 	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/instance"
-	"openvpn-management/internal/policy"
 )
 
 //go:embed migrations/001_initial.sql
 var initialSchema string
 
-var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,64}$`)
-
-// User has a stable internal ID independent of usernames and directory identifiers.
-type User struct {
-	ID          string
-	Username    string
-	DisplayName string
-	// Source and ExternalID are empty for locally managed accounts.
-	Source     string
-	ExternalID string
-	Enabled    bool
-	Eligible   bool
-	// SourceDisabled holds the last explicit upstream account lock.
-	SourceDisabled bool
-	NeedsReview    bool
-}
-
-// State is the consistent business view used to build the next policy snapshot.
-type State struct {
-	Users             []User
-	Devices           []policy.Device
-	DepartmentParents map[string]string
-	DepartmentNames   map[string]string
-	Groups            map[string]string
-	Memberships       map[string]Membership
-	Resources         map[string]netip.Prefix
-	Grants            []policy.Grant
-	ResourceNames     map[string]string
-	Instance          *instance.Config
-}
-
-// Membership holds internal IDs for one user's directory memberships.
-type Membership struct {
-	Departments []string
-	Groups      []string
-}
-
-// Event records an administrative action without storing credentials.
-type Event struct {
-	At     string
-	Actor  string
-	Action string
-}
-
-// Store owns the SQLite connection pool.
+// Store owns the SQL connection pool and transaction dialect.
 type Store struct {
-	db *sql.DB
+	db       *sql.DB
+	postgres bool
 }
 
 // Open initializes the database and applies the initial schema.
@@ -81,7 +34,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	dsn := url.URL{Scheme: "file", Path: absolute}
-	dsn.RawQuery = "_pragma=busy_timeout%285000%29"
+	dsn.RawQuery = "_pragma=busy_timeout%285000%29&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err
@@ -100,12 +53,12 @@ func (s *Store) Close() error {
 }
 
 // State reads the current business state.
-func (s *Store) State(ctx context.Context) (State, error) {
+func (s *Store) State(ctx context.Context) (domain.State, error) {
 	return readState(s.db.QueryRowContext(ctx, "SELECT body FROM state WHERE id = 1"))
 }
 
-func readState(row *sql.Row) (State, error) {
-	var state State
+func readState(row *sql.Row) (domain.State, error) {
+	var state domain.State
 	var body []byte
 	err := row.Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -132,15 +85,15 @@ func (s *Store) Latest(ctx context.Context) (gateway.Snapshot, error) {
 }
 
 // Audit returns events in commit order.
-func (s *Store) Audit(ctx context.Context) ([]Event, error) {
+func (s *Store) Audit(ctx context.Context) ([]domain.Event, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT created_at, actor, action FROM audit ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var events []Event
+	var events []domain.Event
 	for rows.Next() {
-		var event Event
+		var event domain.Event
 		if err := rows.Scan(&event.At, &event.Actor, &event.Action); err != nil {
 			return nil, err
 		}
@@ -149,33 +102,27 @@ func (s *Store) Audit(ctx context.Context) ([]Event, error) {
 	return events, rows.Err()
 }
 
-// Update commits business state, the new desired policy and its audit event together.
-func (s *Store) Update(ctx context.Context, actor, action string, mutate func(*State) error) error {
+// Commit persists business state, the new desired policy and its audit event together.
+func (s *Store) Commit(ctx context.Context, actor, action string, change func(*domain.State, uint64) (gateway.Snapshot, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	state, err := readState(tx.QueryRowContext(ctx, "SELECT body FROM state WHERE id = 1"))
-	if err != nil {
-		return err
+	query := "SELECT body FROM state WHERE id = 1"
+	if s.postgres {
+		// Lock the singleton before reading the state or assigning a policy version.
+		query += " FOR UPDATE"
 	}
-	if err := mutate(&state); err != nil {
+	state, err := readState(tx.QueryRowContext(ctx, query))
+	if err != nil {
 		return err
 	}
 	var version uint64
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) + 1 FROM desired_policies").Scan(&version); err != nil {
 		return err
 	}
-	users := make([]policy.User, 0, len(state.Users))
-	for _, user := range state.Users {
-		membership := state.Memberships[user.ID]
-		users = append(users, policy.User{ID: user.ID, Enabled: user.Enabled, Departments: membership.Departments, Groups: membership.Groups})
-	}
-	snapshot, err := policy.BuildSnapshot(version, policy.State{
-		Users: users, Devices: state.Devices, DepartmentParents: state.DepartmentParents,
-		Resources: state.Resources, Grants: state.Grants,
-	})
+	snapshot, err := change(&state, version)
 	if err != nil {
 		return err
 	}
@@ -183,42 +130,20 @@ func (s *Store) Update(ctx context.Context, actor, action string, mutate func(*S
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body", body); err != nil {
+	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body"), body); err != nil {
 		return err
 	}
 	body, err = json.Marshal(snapshot)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO desired_policies VALUES (?, ?)", version, body); err != nil {
+	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO desired_policies VALUES (?, ?)"), version, body); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)", time.Now().UTC().Format(time.RFC3339Nano), actor, action); err != nil {
+	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), time.Now().UTC().Format(time.RFC3339Nano), actor, action); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-// CreateLocalUser saves an enabled local account with no initial eligibility.
-func (s *Store) CreateLocalUser(ctx context.Context, username, displayName string) (User, error) {
-	username, displayName = strings.TrimSpace(username), strings.TrimSpace(displayName)
-	if !usernamePattern.MatchString(username) || displayName == "" || len(displayName) > 256 {
-		return User{}, fmt.Errorf("invalid username or display name")
-	}
-	user := User{ID: "local:" + strings.ToLower(username), Username: username, DisplayName: displayName, Enabled: true}
-	err := s.Update(ctx, "admin", "local-user.create "+user.ID, func(state *State) error {
-		for _, existing := range state.Users {
-			if existing.ID == user.ID {
-				return fmt.Errorf("local username already exists")
-			}
-		}
-		state.Users = append(state.Users, user)
-		return nil
-	})
-	if err != nil {
-		return User{}, err
-	}
-	return user, nil
 }
 
 // Policy reads a previously generated snapshot for recovery and revocation comparisons.
@@ -228,7 +153,7 @@ func (s *Store) Policy(ctx context.Context, version uint64) (gateway.Snapshot, e
 		return snapshot, nil
 	}
 	var body []byte
-	if err := s.db.QueryRowContext(ctx, "SELECT body FROM desired_policies WHERE version = ?", version).Scan(&body); err != nil {
+	if err := s.db.QueryRowContext(ctx, s.bind("SELECT body FROM desired_policies WHERE version = ?"), version).Scan(&body); err != nil {
 		return snapshot, err
 	}
 	return snapshot, json.Unmarshal(body, &snapshot)
@@ -236,6 +161,6 @@ func (s *Store) Policy(ctx context.Context, version uint64) (gateway.Snapshot, e
 
 // Record appends an audit event for a read-side operation such as profile delivery.
 func (s *Store) Record(ctx context.Context, actor, action string) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)", time.Now().UTC().Format(time.RFC3339Nano), actor, action)
+	_, err := s.db.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), time.Now().UTC().Format(time.RFC3339Nano), actor, action)
 	return err
 }

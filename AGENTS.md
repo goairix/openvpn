@@ -4,13 +4,13 @@
 
 ## 首版范围
 
-- 后端使用 Go 和 SQLite，管理端使用 React、TypeScript 和 Vite。网关使用 OpenVPN Community Edition 和 nftables，部署基线为单台 Linux 网关、单个 OpenVPN 实例。
+- 后端使用 Go，数据仓储支持 SQLite 和 PostgreSQL，管理端使用 React、TypeScript 和 Vite。网关使用 OpenVPN Community Edition 和 nftables，部署基线为单台 Linux 网关、单个 OpenVPN 实例。
 - 管理员可以直接创建、授权和停用本地 VPN 账号，并签发设备证书。本地账号的完整流程可以在企业目录未配置或不可用时运行。目录同步使用来源实例和外部稳定 ID 识别用户，保护本地账号及其授权和设备。
 - VPN 使用独立设备证书连接。资源支持单个 IPv4 地址或 IPv4 CIDR，授权覆盖目标地址上的端口和协议。按用户、部门和目录组授权，部门授权包含所有下级部门，有效权限取并集。
 
 ## 实现约束
 
-- 入口放在 `cmd/openvpn-admin` 和 `cmd/openvpn-gateway`，业务逻辑放在 `internal/`，Linux 部署文件放在 `deploy/linux/`。以 `go.mod` 为工具链和依赖的依据，优先复用已有代码和标准库。
+- 入口放在 `cmd/openvpn-admin` 和 `cmd/openvpn-gateway`，业务逻辑放在 `internal/`，Linux 部署文件放在 `deploy/linux/`。业务状态放在 `internal/domain`，用例和仓储契约放在 `internal/application`，SQL 实现在 `internal/store`。以 `go.mod` 为工具链和依赖的依据，优先复用已有代码和标准库。
 - 管理端源码放在 `web/`，通过同源 `/api/` 调用 Go 后端。会话、权限及请求校验由后端执行。提交前端依赖锁文件，构建产物随部署交付。
 - 遵守 Go 代码规范和仓库现有风格。重要的字段、变量、常量和枚举项应注明其业务含义、单位、取值或约束。复杂逻辑应说明设计原因、关键顺序和边界条件。修改行为时同步更新相关注释。
 - 管理后台以普通账号运行。网关执行进程通过权限受限的本机 Unix Socket 接收结构化请求，只执行预定义操作。校验请求中的实例、地址和版本，禁止将外部输入拼接为 Shell 命令。

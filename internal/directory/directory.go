@@ -8,10 +8,15 @@ import (
 	"regexp"
 	"strings"
 
-	"openvpn-management/internal/store"
+	"openvpn-management/internal/domain"
 )
 
 var sourceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,48}$`)
+
+// ManagementStore commits a directory snapshot through the application.
+type ManagementStore interface {
+	Update(context.Context, string, string, func(*domain.State) error) error
+}
 
 // Source returns a complete, validated directory snapshot or an error.
 type Source interface {
@@ -38,7 +43,7 @@ type Snapshot struct {
 }
 
 // Sync replaces the visible memberships of one source, preserving local users.
-func Sync(ctx context.Context, db *store.Store, source Source, actor string) error {
+func Sync(ctx context.Context, db ManagementStore, source Source, actor string) error {
 	snapshot, err := source.Fetch(ctx)
 	if err != nil {
 		return err
@@ -49,7 +54,7 @@ func Sync(ctx context.Context, db *store.Store, source Source, actor string) err
 	key := func(id string) string {
 		return "directory:" + snapshot.Source + ":" + base64.RawURLEncoding.EncodeToString([]byte(id))
 	}
-	return db.Update(ctx, actor, "directory.sync "+snapshot.Source, func(state *store.State) error {
+	return db.Update(ctx, actor, "directory.sync "+snapshot.Source, func(state *domain.State) error {
 		if state.DepartmentParents == nil {
 			state.DepartmentParents = make(map[string]string)
 		}
@@ -60,7 +65,7 @@ func Sync(ctx context.Context, db *store.Store, source Source, actor string) err
 			state.Groups = make(map[string]string)
 		}
 		if state.Memberships == nil {
-			state.Memberships = make(map[string]store.Membership)
+			state.Memberships = make(map[string]domain.Membership)
 		}
 		// A missing previously known organization can indicate a narrowed read scope.
 		// Preserve the last complete snapshot until that condition can be resolved.
@@ -117,7 +122,7 @@ func Sync(ctx context.Context, db *store.Store, source Source, actor string) err
 			}
 			seen[entry.ID] = true
 			id := key(entry.ID)
-			user := store.User{ID: id, Source: snapshot.Source, ExternalID: entry.ID, Enabled: !entry.Disabled}
+			user := domain.User{ID: id, Source: snapshot.Source, ExternalID: entry.ID, Enabled: !entry.Disabled}
 			if index, ok := existing[id]; ok {
 				user = state.Users[index]
 			}
@@ -136,7 +141,7 @@ func Sync(ctx context.Context, db *store.Store, source Source, actor string) err
 			} else {
 				state.Users = append(state.Users, user)
 			}
-			membership := store.Membership{}
+			membership := domain.Membership{}
 			for _, department := range entry.Departments {
 				if !hasDepartment(snapshot, department) {
 					return fmt.Errorf("directory user references an unknown department")

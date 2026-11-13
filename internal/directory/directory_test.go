@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"errors"
+	"openvpn-management/internal/application"
 	"path/filepath"
 	"slices"
 
@@ -26,23 +27,23 @@ func TestDirectorySync(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	local, err := db.CreateLocalUser(ctx, "alice", "Alice Local")
+	local, err := application.New(db).CreateLocalUser(ctx, "alice", "Alice Local")
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot := Snapshot{Source: "ldap", Users: []User{{ID: "42", Username: "alice", DisplayName: "Alice"}}}
-	if err := Sync(ctx, db, sourceStub{snapshot: snapshot}, "test"); err != nil {
+	if err := Sync(ctx, application.New(db), sourceStub{snapshot: snapshot}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	state, err := db.State(ctx)
 	if err != nil || len(state.Users) != 2 || state.Users[0] != local || state.Users[1].ID == local.ID {
 		t.Fatalf("%+v, %v", state, err)
 	}
-	if err := Sync(ctx, db, sourceStub{err: errors.New("read interrupted")}, "test"); err == nil {
+	if err := Sync(ctx, application.New(db), sourceStub{err: errors.New("read interrupted")}, "test"); err == nil {
 		t.Fatal("sync unexpectedly succeeded")
 	}
 	snapshot.Users = nil
-	if err := Sync(ctx, db, sourceStub{snapshot: snapshot}, "test"); err != nil {
+	if err := Sync(ctx, application.New(db), sourceStub{snapshot: snapshot}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	state, err = db.State(ctx)

@@ -24,16 +24,26 @@ import (
 
 	"openvpn-management/internal/credential"
 	"openvpn-management/internal/directory"
+	"openvpn-management/internal/domain"
 	"openvpn-management/internal/gateway"
 	"openvpn-management/internal/instance"
 	"openvpn-management/internal/policy"
 	"openvpn-management/internal/publish"
-	"openvpn-management/internal/store"
 )
+
+// ManagementStore is the application contract used by the administrator API.
+type ManagementStore interface {
+	State(context.Context) (domain.State, error)
+	Latest(context.Context) (gateway.Snapshot, error)
+	Audit(context.Context) ([]domain.Event, error)
+	Record(context.Context, string, string) error
+	Update(context.Context, string, string, func(*domain.State) error) error
+	CreateLocalUser(context.Context, string, string) (domain.User, error)
+}
 
 // Options provides administration dependencies and deployment settings.
 type Options struct {
-	DB            *store.Store
+	DB            ManagementStore
 	Publisher     *publish.Publisher
 	Devices       *credential.Service
 	Directory     directory.Source
@@ -255,7 +265,7 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var disabled []string
-	if err := a.options.DB.Update(r.Context(), "admin", "user.update "+id, func(state *store.State) error {
+	if err := a.options.DB.Update(r.Context(), "admin", "user.update "+id, func(state *domain.State) error {
 		for i := range state.Users {
 			user := &state.Users[i]
 			if user.ID != id {
@@ -309,7 +319,7 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	a.change(w, r, "resource.create "+id, func(state *store.State) error {
+	a.change(w, r, "resource.create "+id, func(state *domain.State) error {
 		if state.Resources == nil {
 			state.Resources = make(map[string]netip.Prefix)
 			state.ResourceNames = make(map[string]string)
@@ -324,7 +334,7 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) removeResource(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	a.change(w, r, "resource.remove "+id, func(state *store.State) error {
+	a.change(w, r, "resource.remove "+id, func(state *domain.State) error {
 		delete(state.Resources, id)
 		delete(state.ResourceNames, id)
 		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant.ResourceID == id })
@@ -337,14 +347,14 @@ func (a *app) grant(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	a.change(w, r, "grant.add "+input.ResourceID, func(state *store.State) error {
+	a.change(w, r, "grant.add "+input.ResourceID, func(state *domain.State) error {
 		if _, ok := state.Resources[input.ResourceID]; !ok {
 			return errors.New("资源不存在")
 		}
 		known := false
 		switch input.Kind {
 		case policy.UserSubject:
-			known = slices.ContainsFunc(state.Users, func(user store.User) bool { return user.ID == input.SubjectID })
+			known = slices.ContainsFunc(state.Users, func(user domain.User) bool { return user.ID == input.SubjectID })
 		case policy.DepartmentSubject:
 			_, known = state.DepartmentParents[input.SubjectID]
 		case policy.GroupSubject:
@@ -365,7 +375,7 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	a.change(w, r, "grant.remove "+input.ResourceID, func(state *store.State) error {
+	a.change(w, r, "grant.remove "+input.ResourceID, func(state *domain.State) error {
 		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant == input })
 		return nil
 	})
@@ -449,10 +459,10 @@ func (a *app) config(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, err)
 		return
 	}
-	a.change(w, r, "openvpn.configure", func(state *store.State) error { state.Instance = &config; return nil })
+	a.change(w, r, "openvpn.configure", func(state *domain.State) error { state.Instance = &config; return nil })
 }
 
-func (a *app) change(w http.ResponseWriter, r *http.Request, action string, change func(*store.State) error) {
+func (a *app) change(w http.ResponseWriter, r *http.Request, action string, change func(*domain.State) error) {
 	if err := a.options.DB.Update(r.Context(), "admin", action, change); err != nil {
 		fail(w, 400, err)
 		return
@@ -558,7 +568,7 @@ func (a *app) Reconcile(ctx context.Context) error {
 		if err != nil {
 			failures = append(failures, fmt.Errorf("read applied OpenVPN config: %w", err))
 		} else if !reflect.DeepEqual(state.Instance, actual) {
-			err := a.options.DB.Update(ctx, "system", "openvpn.reconcile", func(state *store.State) error {
+			err := a.options.DB.Update(ctx, "system", "openvpn.reconcile", func(state *domain.State) error {
 				state.Instance = actual
 				return nil
 			})

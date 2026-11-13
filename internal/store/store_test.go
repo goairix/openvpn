@@ -1,8 +1,11 @@
-package store
+package store_test
 
 import (
 	"context"
 	"errors"
+	"openvpn-management/internal/application"
+	"openvpn-management/internal/domain"
+	"openvpn-management/internal/store"
 	"path/filepath"
 	"testing"
 )
@@ -10,23 +13,23 @@ import (
 func TestCreateLocalUser(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "vpn.db")
-	db, err := Open(ctx, path)
+	db, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := db.CreateLocalUser(ctx, "alice", "Alice")
+	user, err := application.New(db).CreateLocalUser(ctx, "alice", "Alice")
 	if err != nil || user.ID == "" || !user.Enabled || user.Eligible {
 		t.Fatalf("create returned %+v, %v", user, err)
 	}
 	for _, username := range []string{"", " alice ", "ALICE"} {
-		if _, err := db.CreateLocalUser(ctx, username, "Duplicate"); err == nil {
+		if _, err := application.New(db).CreateLocalUser(ctx, username, "Duplicate"); err == nil {
 			t.Fatalf("accepted %q", username)
 		}
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = Open(ctx, path)
+	db, err = store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +42,7 @@ func TestCreateLocalUser(t *testing.T) {
 
 func TestMutationAtomicity(t *testing.T) {
 	ctx := context.Background()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "vpn.db"))
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "vpn.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +52,8 @@ func TestMutationAtomicity(t *testing.T) {
 		t.Fatal(err)
 	}
 	invalid := errors.New("mutation rejected")
-	if err := db.Update(ctx, "test", "users.change", func(state *State) error {
-		state.Users = append(state.Users, User{ID: "should-not-exist"})
+	if err := application.New(db).Update(ctx, "test", "users.change", func(state *domain.State) error {
+		state.Users = append(state.Users, domain.User{ID: "should-not-exist"})
 		return invalid
 	}); !errors.Is(err, invalid) {
 		t.Fatalf("update: %v", err)
