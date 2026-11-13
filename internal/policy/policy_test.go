@@ -2,6 +2,7 @@ package policy
 
 import (
 	"net/netip"
+	"openvpn-management/internal/domain"
 	"reflect"
 	"testing"
 )
@@ -72,5 +73,23 @@ func TestInvalidDepartmentTree(t *testing.T) {
 		if _, err := BuildSnapshot(1, State{DepartmentParents: parents}); err == nil {
 			t.Fatalf("accepted invalid department hierarchy: %v", parents)
 		}
+	}
+}
+
+func TestUserResourcesKeepIdentity(t *testing.T) {
+	state := domain.State{
+		Resources:         map[string]netip.Prefix{"range": netip.MustParsePrefix("10.0.0.0/24"), "host": netip.MustParsePrefix("10.0.0.1/32")},
+		ResourceNames:     map[string]string{"range": "Office", "host": "Office"},
+		DepartmentParents: map[string]string{"parent": "", "child": "parent"},
+		Memberships:       map[string]domain.Membership{"u": {Departments: []string{"child"}}},
+		Grants: []domain.Grant{
+			{Kind: domain.UserSubject, SubjectID: "u", ResourceID: "host"},
+			{Kind: domain.DepartmentSubject, SubjectID: "parent", ResourceID: "host"},
+			{Kind: domain.DepartmentSubject, SubjectID: "parent", ResourceID: "range"},
+		},
+	}
+	resources, err := UserResources(state, domain.User{ID: "u", Enabled: true})
+	if err != nil || len(resources) != 2 || resources[0].ID != "host" || resources[1].ID != "range" || resources[0].Name != "Office" {
+		t.Fatalf("%+v %v", resources, err)
 	}
 }

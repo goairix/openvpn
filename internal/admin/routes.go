@@ -29,6 +29,7 @@ import (
 	"openvpn-management/internal/instance"
 	"openvpn-management/internal/policy"
 	"openvpn-management/internal/publish"
+	"openvpn-management/internal/runtimevpn"
 )
 
 // ManagementStore is the application contract used by the administrator API.
@@ -50,6 +51,7 @@ type Options struct {
 	Devices       *credential.Service
 	Directory     directory.LDAP
 	PublishConfig func(context.Context, instance.Config) error
+	Sessions      func(context.Context) ([]runtimevpn.Session, error)
 	ReadConfig    func(context.Context) (*instance.Config, error)
 	StaticDir     string
 	SecureCookie  bool
@@ -96,6 +98,7 @@ func New(options Options) *app {
 	a.route("POST /api/directory/test", a.testLDAP)
 	a.route("PUT /api/users/{id}/password", a.resetPassword)
 	a.route("GET /api/state", a.state)
+	a.route("GET /api/sessions", a.sessionsStatus)
 	a.route("POST /api/users", a.createUser)
 	a.route("PATCH /api/users/{id}", a.updateUser)
 	a.route("POST /api/resources", a.createResource)

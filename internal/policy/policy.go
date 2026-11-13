@@ -53,47 +53,66 @@ func NormalizeResource(value string) (netip.Prefix, error) {
 	return netip.Prefix{}, fmt.Errorf("invalid IPv4 resource %q", value)
 }
 
-// BuildSnapshot evaluates direct and inherited grants for every enabled device.
-func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
+type subject struct {
+	kind SubjectKind
+	id   string
+}
+
+func indexGrants(state State) (map[subject][]string, error) {
 	for department := range state.DepartmentParents {
 		if err := walkDepartments(state.DepartmentParents, department, func(string) {}); err != nil {
-			return gateway.Snapshot{}, err
+			return nil, err
 		}
 	}
-	type subject struct {
-		kind SubjectKind
-		id   string
-	}
-	granted := make(map[subject][]netip.Prefix)
+	granted := make(map[subject][]string)
 	for _, grant := range state.Grants {
 		prefix, ok := state.Resources[grant.ResourceID]
 		if !ok || !prefix.IsValid() || !prefix.Addr().Is4() {
-			return gateway.Snapshot{}, fmt.Errorf("invalid resource %q", grant.ResourceID)
+			return nil, fmt.Errorf("invalid resource %q", grant.ResourceID)
 		}
 		switch grant.Kind {
 		case UserSubject, DepartmentSubject, GroupSubject:
 		default:
-			return gateway.Snapshot{}, fmt.Errorf("invalid subject kind %q", grant.Kind)
+			return nil, fmt.Errorf("invalid subject kind %q", grant.Kind)
 		}
 		key := subject{grant.Kind, grant.SubjectID}
-		granted[key] = append(granted[key], prefix.Masked())
+		granted[key] = append(granted[key], grant.ResourceID)
+	}
+	return granted, nil
+}
+
+func resourceIDs(granted map[subject][]string, parents map[string]string, user User) ([]string, error) {
+	ids := slices.Clone(granted[subject{UserSubject, user.ID}])
+	for _, group := range user.Groups {
+		ids = append(ids, granted[subject{GroupSubject, group}]...)
+	}
+	for _, department := range user.Departments {
+		if err := walkDepartments(parents, department, func(id string) { ids = append(ids, granted[subject{DepartmentSubject, id}]...) }); err != nil {
+			return nil, err
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
+}
+
+// BuildSnapshot evaluates direct and inherited grants for every enabled credential.
+func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
+	granted, err := indexGrants(state)
+	if err != nil {
+		return gateway.Snapshot{}, err
 	}
 	userAccess := make(map[string][]netip.Prefix)
 	for _, user := range state.Users {
 		if !user.Enabled {
 			continue
 		}
-		destinations := slices.Clone(granted[subject{UserSubject, user.ID}])
-		for _, group := range user.Groups {
-			destinations = append(destinations, granted[subject{GroupSubject, group}]...)
+		ids, err := resourceIDs(granted, state.DepartmentParents, user)
+		if err != nil {
+			return gateway.Snapshot{}, err
 		}
-		for _, department := range user.Departments {
-			err := walkDepartments(state.DepartmentParents, department, func(ancestor string) {
-				destinations = append(destinations, granted[subject{DepartmentSubject, ancestor}]...)
-			})
-			if err != nil {
-				return gateway.Snapshot{}, err
-			}
+		destinations := make([]netip.Prefix, 0, len(ids))
+		for _, id := range ids {
+			destinations = append(destinations, state.Resources[id].Masked())
 		}
 		userAccess[user.ID] = compactPrefixes(destinations)
 	}
@@ -137,19 +156,48 @@ func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {
 	return compacted
 }
 
-// UserDestinations returns the effective IPv4 grants for an enabled VPN account.
-func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
+// Resource carries the identity and display name of an authorized network resource.
+type Resource struct {
+	ID      string
+	Name    string
+	Address netip.Prefix
+}
+
+// UserResources returns authorized resources without merging distinct resource IDs.
+func UserResources(state domain.State, user domain.User) ([]Resource, error) {
+	resources := make([]Resource, 0)
 	if !user.Enabled || user.SourceDisabled {
-		return nil, nil
+		return resources, nil
 	}
-	membership := state.Memberships[user.ID]
-	snapshot, err := BuildSnapshot(1, State{
-		Users:             []User{{ID: user.ID, Enabled: true, Departments: membership.Departments, Groups: membership.Groups}},
-		Devices:           []Device{{UserID: user.ID, Enabled: true}},
-		DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants,
-	})
+	grants, err := indexGrants(State{DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants})
 	if err != nil {
 		return nil, err
 	}
-	return snapshot.Devices[0].Destinations, nil
+	membership := state.Memberships[user.ID]
+	ids, err := resourceIDs(grants, state.DepartmentParents, User{ID: user.ID, Departments: membership.Departments, Groups: membership.Groups})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		address := state.Resources[id].Masked()
+		name := state.ResourceNames[id]
+		if name == "" {
+			name = address.String()
+		}
+		resources = append(resources, Resource{ID: id, Name: name, Address: address})
+	}
+	return resources, nil
+}
+
+// UserDestinations returns the compacted address union for an account.
+func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
+	resources, err := UserResources(state, user)
+	if err != nil {
+		return nil, err
+	}
+	prefixes := make([]netip.Prefix, 0, len(resources))
+	for _, resource := range resources {
+		prefixes = append(prefixes, resource.Address)
+	}
+	return compactPrefixes(prefixes), nil
 }

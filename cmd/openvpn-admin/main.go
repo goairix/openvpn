@@ -110,7 +110,7 @@ func run() error {
 		}
 	}
 	handler := admin.New(admin.Options{
-		DB: management, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig,
+		DB: management, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig, Sessions: vpn.Sessions,
 		StaticDir: *static, SecureCookie: *cert != "",
 	})
 	reconcileDone := make(chan struct{})

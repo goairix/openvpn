@@ -31,7 +31,12 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	write(w, 200, map[string]any{"User": user, "Destinations": destinations, "VPNConfigured": state.Instance != nil})
+	resources, err := policy.UserResources(state, user)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	write(w, 200, map[string]any{"User": user, "Destinations": destinations, "Resources": resources, "VPNConfigured": state.Instance != nil})
 }
 
 func (a *app) ldapSettings(ctx context.Context) (directory.LDAP, error) {

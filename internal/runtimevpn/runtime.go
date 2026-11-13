@@ -118,6 +118,20 @@ func (r *Runtime) management(ctx context.Context, command string) (string, error
 
 // Register adds structured instance and device operations to the local gateway mux.
 func (r *Runtime) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /sessions", func(w http.ResponseWriter, request *http.Request) {
+		output, err := r.management(request.Context(), "status 3")
+		if err != nil {
+			http.Error(w, "OpenVPN status unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		sessions, err := parseSessions(output)
+		if err != nil {
+			http.Error(w, "OpenVPN status incomplete", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(response{Sessions: sessions})
+	})
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, request *http.Request) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -216,9 +230,10 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 }
 
 type response struct {
-	Config  *instance.Config
-	Profile string
-	Error   string
+	Sessions []Session `json:",omitempty"`
+	Config   *instance.Config
+	Profile  string
+	Error    string
 }
 
 func (r *Runtime) handle(w http.ResponseWriter, request *http.Request, input any, work func(context.Context) (response, error)) {
