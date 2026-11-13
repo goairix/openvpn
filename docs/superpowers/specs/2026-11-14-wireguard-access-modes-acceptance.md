@@ -1,0 +1,47 @@
+# 通用接入节点与双模式验收记录
+
+日期：2026-11-14。对应[设计](2026-11-14-wireguard-access-modes-design.md)、[实施计划](../plans/2026-11-14-wireguard-access-modes.md)与[部署说明](../../operations/wireguard.md)。
+
+## 已执行
+
+- Go 1.26.10 显式路径运行 `go test ./...`、`go vet ./...`、两个入口 `go build`；未改变本机 Go 1.25 工具链。
+- domain/application/credential 测试：旧模式兼容、幂等迁移、地址预约与耗尽、非法资源/用户池目标拒绝、轮换地址不变、删除发布确认失败保留预约、权限与 token 隔离。
+- SQLite 和独立 PostgreSQL 16 空测试库仓储测试；8 个并发节点创建的地址与部署标识互不重复。整套 PostgreSQL 测试修正了新用例对前序测试管理员账号的依赖。
+- application、credential、publish、runtime/gateway、runtime/wireguard 的 race 测试通过。
+- 前端 `npm ci`、`npm run build`；浏览器 sites、wireguard、portal 脚本通过，覆盖新建模式、只读节点资源地址、下载文件名、模块限制和个人资源详情。构建仍有已有的 bundle 大小提示。
+- PowerShell 在隔离 Linux 容器运行 Windows cmdlet 模拟：内网接口定位/恢复、隧道模式零转发改动、两个标识的包文件名、重复安装、安装中断重试、停止/外来身份拒绝、旧名称同凭证冲突、卸载与重复卸载保护；无默认业务防火墙规则。
+
+## 真实 Linux 网络验证
+
+使用本次创建的可丢弃特权容器和独立网络命名空间，未接触生产网关或 macOS VPN。安装实际 OpenVPN、WireGuard、iproute2、nftables，编译测试二进制后执行：
+
+```sh
+unshare -n sh -c 'ip link set lo up; WIREGUARD_INTEGRATION=1 OPENVPN_INTEGRATION=1 GATEWAY_TEST_BINARY=/tmp/gateway /tmp/gateway.test -test.v'
+unshare -n sh -c 'ip link set lo up; WIREGUARD_INTEGRATION=1 /tmp/wireguard.test -test.v'
+```
+
+网关全部用例通过；runtime 首次发现节点 ID 错用了 `dev-*` 密钥文件名校验，补充 `TestDedicatedNodeRoleValidation` 复现并修复后，runtime 真实 Linux 全部用例通过，无相关 SKIP。
+
+`TestWireGuardTunnelNodeRevocation` 的 WireGuard 和 OpenVPN 两条路径均通过：两个用户、一个隧道地址节点和一个内网节点，授权 TCP/UDP 可达；版本 2 确认后既有连接后续报文阻断，另一授权继续可达；用户互访、节点主动访问、源冒用和失效节点泄漏被拒绝。既有 LAN 同/跨协议、路由/NAT 撤权回归也通过。
+
+## systemd 恢复与故障
+
+使用既有测试镜像的新 QCOW2 覆盖层，独立 QEMU VM `openvpn-systemd-test`，仅更新测试机二进制。运行 `deploy/linux/tests/wireguard-systemd.py prepare`，通过：
+
+- 同时存在内网节点和隧道地址节点；peer、路由、nftables、屏障释放故障均保持两协议阻断，同版本重试恢复。
+- 丢弃发布响应后的确认恢复、节点密钥轮换及固定地址保持。
+- 删除失败后网关进程重启，再次删除完成；确认丢失期间地址保留另由 credential 单测直接断言。
+- 独立 systemd 服务证明 WireGuard-only 启动/重启不依赖 OpenVPN 配置。
+- 后台停止后重启网关先默认拒绝。
+
+真实 VM 重启后运行 `verify` 通过：启动前默认拒绝、服务恢复、两种节点策略/路由、公钥持久化、撤销密钥未复活，以及节点固定地址、部署标识和显式访问模式读回。OpenVPN 服务保持 active。
+
+## 待实机验证
+
+- 新包在真实 Windows Server 上两种模式的安装、服务启动、接口重建、无人登录重启、卸载恢复和目标服务连通。
+- 实际 LAN 路由器（含 VyOS）回程、其他内网设备防火墙，以及外网 macOS 保持公司 OpenVPN Connect 时的公司业务/DNS 与节点访问。
+- 历史 Windows LAN 地址 RDP 成功只作为旧行为现场证据，不替代本次新包或隧道地址模式验收。没有重启或重新配置用户当前客户端、Windows 或公网部署。
+
+## 实现判断
+
+保留内部 Site/API 标识，界面称“接入节点”，避免破坏已有调用；旧模式为空时按内网方式迁移。启动的一次性 NodeVersion 迁移也刷新没有节点的旧策略，使新增的授权路由元数据使用新版本，不发生同版本摘要冲突。旧服务及手工任务不自动删除；停止的旧同凭证服务需迁移时人工检查，避免后来重复启动。

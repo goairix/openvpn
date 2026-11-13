@@ -1,6 +1,6 @@
 # WireGuard 双访问模式与通用节点部署设计
 
-状态：用户已确认设计及“接入节点”命名；[实施计划](../plans/2026-11-14-wireguard-access-modes.md)待评审，功能尚未实现。本文扩展[WireGuard 设计](2026-11-13-wireguard-design.md)和[首版设计](2026-11-13-openvpn-management-design.md)，不代表已有版本具备以下能力。
+状态：功能已实现并通过单元、页面与隔离 Linux 验证，Windows/macOS 实机验收待执行，详见[验收记录](2026-11-14-wireguard-access-modes-acceptance.md)和[实施计划](../plans/2026-11-14-wireguard-access-modes.md)。本文扩展[WireGuard 设计](2026-11-13-wireguard-design.md)和[首版设计](2026-11-13-openvpn-management-design.md)，部署时须同时更新两个服务二进制与前端。
 
 ## 目标与明确边界
 
