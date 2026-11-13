@@ -34,6 +34,9 @@ type WireGuardConfig struct {
 
 // WireGuardPeer is the desired source binding, containing only public identity data.
 type WireGuardPeer struct {
+	SiteID              string         `json:",omitempty"` // Explicit dedicated node identity; empty means user.
+	AccessMode          SiteAccessMode `json:",omitempty"`
+	Destinations        []netip.Prefix `json:",omitempty"` // Authorized export routes, not peer source AllowedIPs.
 	DeviceID, PublicKey string
 	TunnelIP            netip.Addr
 	SitePrefixes        []netip.Prefix `json:",omitempty"`

@@ -135,7 +135,7 @@ func (r *Runtime) remoteSiteRoutes() ([]netip.Prefix, error) {
 	var routes []netip.Prefix
 	for _, s := range sites {
 		if s.Protocol == domain.ProtocolWireGuard {
-			routes = append(routes, s.Prefixes...)
+			routes = append(routes, s.Destinations()...)
 		}
 	}
 	return routes, err

@@ -64,8 +64,25 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() || p.Contains(endpointIP) {
 			return "", fmt.Errorf("客户端路由包含默认路由、无效地址或公网端点")
 		}
-		if len(peer.SitePrefixes) == 0 && p.Overlaps(desired.Config.TunnelNetwork) {
-			return "", fmt.Errorf("用户路由不得包含隧道地址池")
+		if peer.SiteID == "" && len(peer.SitePrefixes) == 0 {
+			authorized := false
+			for _, grant := range peer.Destinations {
+				if grant.Bits() <= p.Bits() && grant.Contains(p.Addr()) {
+					authorized = true
+					break
+				}
+			}
+			if !authorized {
+				return "", fmt.Errorf("请求路由超出当前用户授权")
+			}
+			if p.Overlaps(desired.Config.TunnelNetwork) {
+				node := slices.ContainsFunc(desired.Peers, func(n domain.WireGuardPeer) bool {
+					return n.SiteID != "" && n.AccessMode == domain.SiteAccessTunnel && p == netip.PrefixFrom(n.TunnelIP, 32)
+				})
+				if !node {
+					return "", fmt.Errorf("隧道目标必须为专用接入节点")
+				}
+			}
 		}
 		for _, lan := range peer.SitePrefixes {
 			if p.Overlaps(lan) {

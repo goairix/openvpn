@@ -118,7 +118,7 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
 			site := state.Sites[d.SiteID]
 			if site.Enabled && !site.Deleted {
-				activeSites[d.SiteID] = domain.SitePolicy{Protocol: d.Protocol, ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
+				activeSites[d.SiteID] = domain.SitePolicy{Protocol: d.Protocol, AccessMode: site.AccessMode, ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
 			}
 		}
 	}
@@ -171,8 +171,11 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 				if !ok {
 					continue
 				}
+				peer.SiteID = site.ID
+				peer.AccessMode = site.AccessMode
 				peer.SitePrefixes = site.Prefixes
 			} else {
+				peer.Destinations = slices.Clone(userAccess[d.UserID])
 				if _, enabled := userAccess[d.UserID]; !enabled {
 					continue
 				}

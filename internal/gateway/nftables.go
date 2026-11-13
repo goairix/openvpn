@@ -66,8 +66,8 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	if len(snapshot.Sites) > 0 {
 		var all []netip.Prefix
 		for n, site := range snapshot.Sites {
-			all = append(all, site.Prefixes...)
-			writePrefixSet(&rules, fmt.Sprintf("site_%d", n), site.Prefixes)
+			all = append(all, site.Destinations()...)
+			writePrefixSet(&rules, fmt.Sprintf("site_%d", n), site.Destinations())
 		}
 		writePrefixSet(&rules, "site_networks", all)
 		rules.WriteString(" chain site_forward {\n ip saddr @isolated drop\n ip daddr @isolated drop\n")

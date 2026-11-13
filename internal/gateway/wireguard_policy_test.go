@@ -41,3 +41,20 @@ func TestDualProtocolPolicy(t *testing.T) {
 		t.Fatal("peer mismatch accepted")
 	}
 }
+
+func TestTunnelNodeBindingValidation(t *testing.T) {
+	ip := netip.MustParseAddr("10.90.0.2")
+	target := netip.PrefixFrom(ip, 32)
+	s := Snapshot{Version: 1, Devices: []DevicePolicy{{TunnelIP: netip.MustParseAddr("10.8.0.2"), Destinations: []netip.Prefix{target}}}, Sites: []domain.SitePolicy{{ID: "node-test", DeviceID: "dev-node", Protocol: domain.ProtocolWireGuard, AccessMode: domain.SiteAccessTunnel, TunnelIP: ip}}, WireGuard: &domain.WireGuardPolicy{Config: domain.WireGuardConfig{Enabled: true, Port: 51820, PublicHost: "vpn.example.com", TunnelNetwork: netip.MustParsePrefix("10.90.0.0/24"), MTU: 1420}, Peers: []domain.WireGuardPeer{{DeviceID: "dev-node", PublicKey: "MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=", TunnelIP: ip}}}}
+	batch, _, err := PolicyBatch(Interfaces{OpenVPN: "tun-vpn", WireGuard: "wg-vpn"}, s, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(batch, "elements = { 10.90.0.2/32 }") {
+		t.Fatal("node missing target")
+	}
+	s.Sites = nil
+	if _, err = SnapshotDigest(s); err == nil {
+		t.Fatal("unbound node accepted")
+	}
+}

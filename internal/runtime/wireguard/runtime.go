@@ -110,6 +110,9 @@ func validateDesired(d *domain.WireGuardPolicy) error {
 		if !identityName.MatchString(p.DeviceID) || used[p.DeviceID] || !domain.ValidWireGuardKey(p.PublicKey) || keys[p.PublicKey] || !d.Config.TunnelNetwork.Contains(p.TunnelIP) || p.TunnelIP == d.Config.TunnelNetwork.Addr() || p.TunnelIP == d.Config.TunnelNetwork.Addr().Next() || !d.Config.TunnelNetwork.Contains(p.TunnelIP.Next()) {
 			return fmt.Errorf("invalid WireGuard peer")
 		}
+		if !p.AccessMode.Valid() || p.SiteID == "" && p.AccessMode != "" || p.SiteID != "" && (!identityName.MatchString(p.SiteID) || len(p.Destinations) > 0 || p.AccessMode == domain.SiteAccessTunnel && len(p.SitePrefixes) > 0 || p.AccessMode.Effective() == domain.SiteAccessLAN && len(p.SitePrefixes) == 0) {
+			return fmt.Errorf("invalid WireGuard node role")
+		}
 		used[p.DeviceID] = true
 		keys[p.PublicKey] = true
 		prefixes := append([]netip.Prefix{netip.PrefixFrom(p.TunnelIP, 32)}, p.SitePrefixes...)
@@ -316,7 +319,7 @@ func (r *Runtime) Verify(ctx context.Context, d *domain.WireGuardPolicy) error {
 		return nil
 	}
 	if applied == nil || d == nil || applied.Config != d.Config || !slices.EqualFunc(applied.Peers, d.Peers, func(a, b domain.WireGuardPeer) bool {
-		return a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && slices.Equal(a.SitePrefixes, b.SitePrefixes)
+		return a.SiteID == b.SiteID && a.AccessMode == b.AccessMode && slices.Equal(a.Destinations, b.Destinations) && a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && slices.Equal(a.SitePrefixes, b.SitePrefixes)
 	}) {
 		return fmt.Errorf("WireGuard public metadata mismatch")
 	}

@@ -217,7 +217,7 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		if site.Protocol.Effective() == domain.ProtocolOpenVPN {
 			site.Protocol = ""
 		}
-		if !certificateName.MatchString(site.ID) || !certificateName.MatchString(site.DeviceID) || siteIDs[site.ID] || credentialIDs[site.DeviceID] || seen[site.TunnelIP] || !site.TunnelIP.Is4() || site.TunnelIP.IsUnspecified() || site.TunnelIP.IsMulticast() || len(site.Prefixes) == 0 {
+		if !certificateName.MatchString(site.ID) || !certificateName.MatchString(site.DeviceID) || siteIDs[site.ID] || credentialIDs[site.DeviceID] || seen[site.TunnelIP] || !site.TunnelIP.Is4() || site.TunnelIP.IsUnspecified() || site.TunnelIP.IsMulticast() || !site.AccessMode.Valid() || (site.AccessMode.Effective() == domain.SiteAccessLAN && len(site.Prefixes) == 0) || (site.AccessMode == domain.SiteAccessTunnel && (site.Protocol != domain.ProtocolWireGuard || len(site.Prefixes) != 0)) {
 			return Snapshot{}, "", fmt.Errorf("invalid site binding")
 		}
 		siteIDs[site.ID] = true

@@ -10,11 +10,11 @@ import (
 
 // normalizeWireGuard cross-checks desired peers against firewall source and site ownership.
 func normalizeWireGuard(s *Snapshot) error {
-	users := map[netip.Addr]bool{}
+	users := map[netip.Addr]DevicePolicy{}
 	sites := map[netip.Addr]domain.SitePolicy{}
 	for _, d := range s.Devices {
 		if d.Protocol == domain.ProtocolWireGuard {
-			users[d.TunnelIP] = true
+			users[d.TunnelIP] = d
 		}
 	}
 	for _, site := range s.Sites {
@@ -49,18 +49,26 @@ func normalizeWireGuard(s *Snapshot) error {
 		ips[p.TunnelIP] = true
 		p.SitePrefixes = slices.Clone(p.SitePrefixes)
 		slices.SortFunc(p.SitePrefixes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
-		wg.Peers[n] = p
+
 		if site, ok := sites[p.TunnelIP]; ok {
-			if p.DeviceID != site.DeviceID || !slices.Equal(p.SitePrefixes, site.Prefixes) {
+			if p.DeviceID != site.DeviceID || !slices.Equal(p.SitePrefixes, site.Prefixes) || (p.SiteID != "" && p.SiteID != site.ID) || (p.AccessMode != "" && p.AccessMode.Effective() != site.AccessMode.Effective()) || len(p.Destinations) > 0 {
 				return fmt.Errorf("WireGuard site ownership mismatch")
 			}
+			p.SiteID = site.ID
+			p.AccessMode = site.AccessMode
 			delete(sites, p.TunnelIP)
 		} else {
-			if !users[p.TunnelIP] || len(p.SitePrefixes) > 0 {
+			user, ok := users[p.TunnelIP]
+			if !ok || len(p.SitePrefixes) > 0 || p.SiteID != "" || p.AccessMode != "" {
 				return fmt.Errorf("WireGuard user binding mismatch")
 			}
+			if len(p.Destinations) > 0 && !slices.Equal(p.Destinations, user.Destinations) {
+				return fmt.Errorf("WireGuard route authorization mismatch")
+			}
+			p.Destinations = slices.Clone(user.Destinations)
 			delete(users, p.TunnelIP)
 		}
+		wg.Peers[n] = p
 	}
 	if len(users)+len(sites) > 0 {
 		return fmt.Errorf("WireGuard source has no peer")
@@ -74,6 +82,21 @@ func normalizeWireGuard(s *Snapshot) error {
 		for _, p := range site.Prefixes {
 			if p.Overlaps(wg.Config.TunnelNetwork) {
 				return fmt.Errorf("WireGuard pool overlaps site")
+			}
+		}
+	}
+	for _, d := range s.Devices {
+		for _, p := range d.Destinations {
+			if p.Overlaps(wg.Config.TunnelNetwork) {
+				allowed := false
+				for _, node := range s.Sites {
+					if node.Protocol == domain.ProtocolWireGuard && node.AccessMode == domain.SiteAccessTunnel && p == netip.PrefixFrom(node.TunnelIP, 32) {
+						allowed = true
+					}
+				}
+				if !allowed {
+					return fmt.Errorf("tunnel destination is not a dedicated node")
+				}
 			}
 		}
 	}
