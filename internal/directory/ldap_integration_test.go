@@ -40,5 +40,19 @@ func TestLDAPLive(t *testing.T) {
 			t.Fatalf("unexpected custom LDAP snapshot: %+v", custom)
 		}
 	}
-
+	if password := os.Getenv("OPENVPN_TEST_LDAP_USER_PASSWORD"); password != "" {
+		id := snapshot.Users[0].ID
+		if customID := os.Getenv("OPENVPN_TEST_LDAP_CUSTOM_USER_ID"); customID != "" {
+			id = customID
+		}
+		if err := source.Authenticate(ctx, "alice", id, password); err != nil {
+			t.Fatal(err)
+		}
+		if err := source.Authenticate(ctx, "alice", "wrong-id", password); err == nil {
+			t.Fatal("LDAP login accepted a different stable identity")
+		}
+		if err := source.Authenticate(ctx, "alice", id, ""); err == nil {
+			t.Fatal("LDAP login accepted an empty password")
+		}
+	}
 }

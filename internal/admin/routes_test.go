@@ -1,35 +1,110 @@
 package admin
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"openvpn-management/internal/application"
+	"openvpn-management/internal/domain"
+	"openvpn-management/internal/store"
 )
 
 func TestAdminAccess(t *testing.T) {
-	app := New(Options{Password: "test-password"})
-	request := httptest.NewRequest("GET", "/api/state", nil)
-	response := httptest.NewRecorder()
-	app.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status %d", response.Code)
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "demo.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	request = httptest.NewRequest("POST", "/api/session", strings.NewReader(`{"Password":"test-password"}`))
-	response = httptest.NewRecorder()
-	app.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("login status %d: %s", response.Code, response.Body)
+	defer db.Close()
+	service := application.New(db)
+	if err := service.BootstrapAdmin(ctx, "admin", "test-password"); err != nil {
+		t.Fatal(err)
 	}
-	cookies := response.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly {
-		t.Fatal("missing protected cookie")
+	user, err := service.CreateAccount(ctx, "local:admin", "alice", "Alice", "alice-password")
+	if err != nil {
+		t.Fatal(err)
 	}
-	request = httptest.NewRequest("POST", "/api/users", strings.NewReader(`{}`))
-	request.AddCookie(cookies[0])
-	response = httptest.NewRecorder()
-	app.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden {
-		t.Fatalf("invalid CSRF status %d", response.Code)
+	if err := service.Update(ctx, "test", "device.seed", func(s *domain.State) error {
+		s.Devices = append(s.Devices, domain.Device{ID: "admin-device", UserID: "local:admin"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app := New(Options{DB: service})
+	send := func(method, path, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+		request.Header.Set("X-CSRF-Token", csrf)
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, request)
+		return response
+	}
+	if response := send("GET", "/api/state", "", nil, ""); response.Code != 401 {
+		t.Fatal(response.Code)
+	}
+	login := func(username, password string) (*http.Cookie, string) {
+		body, _ := json.Marshal(map[string]string{"Username": username, "Password": password})
+		response := send("POST", "/api/session", string(body), nil, "")
+		if response.Code != 200 {
+			t.Fatalf("%d %s", response.Code, response.Body)
+		}
+		var result struct{ CSRF string }
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		cookie := response.Result().Cookies()[0]
+		if !cookie.HttpOnly {
+			t.Fatal("unprotected cookie")
+		}
+		return cookie, result.CSRF
+	}
+	adminCookie, adminCSRF := login("admin", "test-password")
+	aliceCookie, aliceCSRF := login("alice", "alice-password")
+	for _, tc := range []struct {
+		method, path, body string
+		cookie             *http.Cookie
+		csrf               string
+		code               int
+	}{
+		{"POST", "/api/users", "{}", adminCookie, "", 403},
+		{"GET", "/api/directory", "", aliceCookie, "", 403},
+		{"POST", "/api/me/devices/admin-device/download", "", aliceCookie, aliceCSRF, 404},
+		{"GET", "/api/me", "", aliceCookie, "", 200},
+		{"PATCH", "/api/users/local:admin", `{"Admin":false}`, adminCookie, adminCSRF, 400},
+	} {
+		if response := send(tc.method, tc.path, tc.body, tc.cookie, tc.csrf); response.Code != tc.code {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, response.Code, response.Body)
+		}
+	}
+	if err := service.Update(ctx, "local:admin", "role.promote", func(state *domain.State) error {
+		state.Users[1].Admin = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if response := send("GET", "/api/directory", "", aliceCookie, ""); response.Code != 200 {
+		t.Fatal(response.Code)
+	}
+	config := `{"ID":"ldap","URL":"ldaps://localhost:636","BindDN":"cn=reader,dc=test","BaseDN":"dc=test","Password":"test-bind-secret"}`
+	for _, response := range []*httptest.ResponseRecorder{
+		send("PUT", "/api/directory", config, adminCookie, adminCSRF),
+		send("GET", "/api/directory", "", adminCookie, ""),
+	} {
+		if response.Code != 200 || strings.Contains(response.Body.String(), "test-bind-secret") || !strings.Contains(response.Body.String(), `"HasPassword":true`) {
+			t.Fatalf("%d %s", response.Code, response.Body)
+		}
+	}
+	if err := service.ResetPassword(ctx, "local:admin", user.ID, "updated-password"); err != nil {
+		t.Fatal(err)
+	}
+	if response := send("GET", "/api/me", "", aliceCookie, ""); response.Code != 401 {
+		t.Fatal(response.Code)
 	}
 }

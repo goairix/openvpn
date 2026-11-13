@@ -4,7 +4,6 @@ package admin
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -38,7 +37,9 @@ type ManagementStore interface {
 	Audit(context.Context) ([]domain.Event, error)
 	Record(context.Context, string, string) error
 	Update(context.Context, string, string, func(*domain.State) error) error
-	CreateLocalUser(context.Context, string, string) (domain.User, error)
+	CreateAccount(context.Context, string, string, string, string) (domain.User, error)
+	AuthenticateLocal(context.Context, string, string) (domain.User, error)
+	ResetPassword(context.Context, string, string, string) error
 }
 
 // Options provides administration dependencies and deployment settings.
@@ -46,17 +47,18 @@ type Options struct {
 	DB            ManagementStore
 	Publisher     *publish.Publisher
 	Devices       *credential.Service
-	Directory     directory.Source
+	Directory     directory.LDAP
 	PublishConfig func(context.Context, instance.Config) error
 	ReadConfig    func(context.Context) (*instance.Config, error)
-	Password      string
 	StaticDir     string
 	SecureCookie  bool
 }
 
 type session struct {
-	csrf    string
-	expires time.Time
+	userID       string
+	passwordHash string
+	csrf         string
+	expires      time.Time
 }
 
 type app struct {
@@ -67,6 +69,7 @@ type app struct {
 	sessions  map[string]session
 	last      publish.Result
 	nextLogin time.Time
+	loginMu   sync.Mutex
 }
 
 // New constructs the protected API and static asset handler.
@@ -75,7 +78,7 @@ func New(options Options) *app {
 	a.mux.HandleFunc("POST /api/session", a.login)
 	a.route("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, value := a.session(r)
-		write(w, 200, map[string]string{"CSRF": value.csrf})
+		write(w, 200, map[string]any{"CSRF": value.csrf, "User": principal(r)})
 	})
 	a.route("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		token, _ := a.session(r)
@@ -85,6 +88,14 @@ func New(options Options) *app {
 		http.SetCookie(w, &http.Cookie{Name: "openvpn_admin", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: options.SecureCookie, SameSite: http.SameSiteStrictMode})
 		write(w, 200, struct{}{})
 	})
+	a.route("GET /api/me", a.myVPN)
+	a.route("POST /api/me/devices", a.issue)
+	a.route("POST /api/me/devices/{id}/download", a.download)
+	a.route("DELETE /api/me/devices/{id}", a.revokeDevice)
+	a.route("GET /api/directory", a.readLDAP)
+	a.route("PUT /api/directory", a.saveLDAP)
+	a.route("POST /api/directory/test", a.testLDAP)
+	a.route("PUT /api/users/{id}/password", a.resetPassword)
 	a.route("GET /api/state", a.state)
 	a.route("POST /api/users", a.createUser)
 	a.route("PATCH /api/users/{id}", a.updateUser)
@@ -122,6 +133,22 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			a.mutation.Lock()
 			defer a.mutation.Unlock()
 		}
+		state, err := a.options.DB.State(r.Context())
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		index := slices.IndexFunc(state.Users, func(user domain.User) bool { return user.ID == value.userID })
+		if index < 0 || !state.Users[index].Enabled || state.Users[index].SourceDisabled || state.PasswordHashes[value.userID] != value.passwordHash {
+			fail(w, 401, errors.New("会话已失效"))
+			return
+		}
+		user := state.Users[index]
+		if !user.Admin && r.URL.Path != "/api/session" && r.URL.Path != "/api/me" && !strings.HasPrefix(r.URL.Path, "/api/me/") {
+			fail(w, 403, errors.New("需要管理员权限"))
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), principalKey{}, user))
 		handler(w, r)
 	})
 }
@@ -146,23 +173,66 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, errors.New("请求来源不匹配"))
 		return
 	}
-	var input struct{ Password string }
+	var input struct{ Username, Password, Source string }
 	if !decode(w, r, &input) {
 		return
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	if input.Source != "" && input.Source != "local" && input.Source != "ldap" {
+		fail(w, 400, errors.New("未知的登录来源"))
+		return
+	}
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
 	now := time.Now()
 	if now.Before(a.nextLogin) {
 		fail(w, 429, errors.New("请稍后重试"))
 		return
 	}
-	expected, actual := sha256.Sum256([]byte(a.options.Password)), sha256.Sum256([]byte(input.Password))
-	if a.options.Password == "" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
-		a.nextLogin = now.Add(time.Second)
-		fail(w, 401, errors.New("管理员口令错误"))
+	initial, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
 		return
 	}
+	var user domain.User
+	if input.Source == "ldap" {
+		config, configErr := a.ldapSettings(r.Context())
+		err = errors.New("LDAP 登录失败")
+		if configErr == nil && config.URL != "" {
+			for _, candidate := range initial.Users {
+				if candidate.Source == config.ID && candidate.Enabled && !candidate.SourceDisabled && strings.EqualFold(candidate.Username, strings.TrimSpace(input.Username)) {
+					ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+					err = config.Authenticate(ctx, candidate.Username, candidate.ExternalID, input.Password)
+					cancel()
+					if err == nil {
+						user = candidate
+					}
+					break
+				}
+			}
+		}
+	} else {
+		user, err = a.options.DB.AuthenticateLocal(r.Context(), input.Username, input.Password)
+	}
+	if err != nil {
+		a.nextLogin = time.Now().Add(time.Second)
+		fail(w, 401, errors.New("账号或密码错误"))
+		return
+	}
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	index := slices.IndexFunc(state.Users, func(current domain.User) bool {
+		return current.ID == user.ID && current.Enabled && !current.SourceDisabled
+	})
+	if index < 0 || state.PasswordHashes[user.ID] != initial.PasswordHashes[user.ID] {
+		fail(w, 401, errors.New("账号或密码错误"))
+		return
+	}
+	user = state.Users[index]
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	for key, value := range a.sessions {
 		if now.After(value.expires) {
 			delete(a.sessions, key)
@@ -182,10 +252,10 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	a.sessions[token] = session{csrf: csrf, expires: now.Add(8 * time.Hour)}
+	a.sessions[token] = session{userID: user.ID, passwordHash: state.PasswordHashes[user.ID], csrf: csrf, expires: now.Add(8 * time.Hour)}
 	http.SetCookie(w, &http.Cookie{Name: "openvpn_admin", Value: token, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
 	w.Header().Set("Cache-Control", "no-store")
-	write(w, 200, map[string]string{"CSRF": csrf})
+	write(w, 200, map[string]any{"CSRF": csrf, "User": user})
 }
 
 func (a *app) assets(w http.ResponseWriter, r *http.Request) {
@@ -240,17 +310,20 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 	if last.Err != nil {
 		message = last.Err.Error()
 	}
+	configured, _ := a.ldapSettings(r.Context())
+	state.PasswordHashes = nil
+	state.LDAPConfiguration = nil
 	write(w, 200, map[string]any{"Data": state, "Audit": events, "Policy": map[string]any{
 		"State": last.State, "Active": last.Active, "DesiredVersion": last.DesiredVersion, "Error": message,
-	}, "DirectoryConfigured": a.options.Directory != nil})
+	}, "DirectoryConfigured": configured.URL != ""})
 }
 
 func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Username, DisplayName string }
+	var input struct{ Username, DisplayName, Password string }
 	if !decode(w, r, &input) {
 		return
 	}
-	user, err := a.options.DB.CreateLocalUser(r.Context(), input.Username, input.DisplayName)
+	user, err := a.options.DB.CreateAccount(r.Context(), principal(r).ID, input.Username, input.DisplayName, input.Password)
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -259,22 +332,41 @@ func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Enabled, Eligible bool }
+	var input struct {
+		Enabled, Eligible *bool
+		Admin             *bool
+	}
 	if !decode(w, r, &input) {
 		return
 	}
 	id := r.PathValue("id")
 	var disabled []string
-	if err := a.options.DB.Update(r.Context(), "admin", "user.update "+id, func(state *domain.State) error {
+	if err := a.options.DB.Update(r.Context(), principal(r).ID, "user.update "+id, func(state *domain.State) error {
 		for i := range state.Users {
 			user := &state.Users[i]
 			if user.ID != id {
 				continue
 			}
-			if input.Enabled && user.SourceDisabled {
+			enabled, eligible, admin := user.Enabled, user.Eligible, user.Admin
+			if input.Enabled != nil {
+				enabled = *input.Enabled
+			}
+			if input.Eligible != nil {
+				eligible = *input.Eligible
+			}
+			if input.Admin != nil {
+				admin = *input.Admin
+			}
+			if enabled && user.SourceDisabled {
 				return errors.New("目录账号已停用")
 			}
-			user.Enabled, user.Eligible = input.Enabled, input.Enabled && input.Eligible
+			if user.Admin && user.Enabled && user.Source == "" && (!admin || !enabled) &&
+				!slices.ContainsFunc(state.Users, func(other domain.User) bool {
+					return other.ID != id && other.Admin && other.Enabled && other.Source == "" && state.PasswordHashes[other.ID] != ""
+				}) {
+				return errors.New("至少保留一个已启用的本地管理员")
+			}
+			user.Admin, user.Enabled, user.Eligible = admin, enabled, enabled && eligible
 			if !user.Enabled {
 				for j := range state.Devices {
 					device := &state.Devices[j]
@@ -295,7 +387,7 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, device := range disabled {
-		if err := a.options.Devices.Revoke(r.Context(), device, "admin"); err != nil {
+		if err := a.options.Devices.Revoke(r.Context(), device, principal(r).ID); err != nil {
 			fail(w, 502, err)
 			return
 		}
@@ -396,7 +488,10 @@ func (a *app) issue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.options.Devices.Network = state.Instance.TunnelNetwork
-	delivery, err := a.options.Devices.Issue(r.Context(), input.UserID, input.Name, "admin")
+	if strings.HasPrefix(r.URL.Path, "/api/me/") {
+		input.UserID = principal(r).ID
+	}
+	delivery, err := a.options.Devices.Issue(r.Context(), input.UserID, input.Name, principal(r).ID)
 	if err != nil {
 		fail(w, 409, err)
 		return
@@ -405,7 +500,7 @@ func (a *app) issue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) sendProfile(w http.ResponseWriter, r *http.Request, delivery credential.Delivery) {
-	if err := a.options.DB.Record(r.Context(), "admin", "device.download "+delivery.DeviceID); err != nil {
+	if err := a.options.DB.Record(r.Context(), principal(r).ID, "device.download "+delivery.DeviceID); err != nil {
 		fail(w, 500, err)
 		return
 	}
@@ -415,7 +510,10 @@ func (a *app) sendProfile(w http.ResponseWriter, r *http.Request, delivery crede
 }
 
 func (a *app) revokeDevice(w http.ResponseWriter, r *http.Request) {
-	if err := a.options.Devices.Revoke(r.Context(), r.PathValue("id"), "admin"); err != nil {
+	if !a.ownsDevice(w, r) {
+		return
+	}
+	if err := a.options.Devices.Revoke(r.Context(), r.PathValue("id"), principal(r).ID); err != nil {
 		fail(w, 502, err)
 		return
 	}
@@ -423,11 +521,16 @@ func (a *app) revokeDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) sync(w http.ResponseWriter, r *http.Request) {
-	if a.options.Directory == nil {
+	config, err := a.ldapSettings(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	if config.URL == "" {
 		fail(w, 409, errors.New("未配置企业目录"))
 		return
 	}
-	if err := directory.Sync(r.Context(), a.options.DB, a.options.Directory, "admin"); err != nil {
+	if err := directory.Sync(r.Context(), a.options.DB, config, principal(r).ID); err != nil {
 		fail(w, 502, err)
 		return
 	}
@@ -441,7 +544,7 @@ func (a *app) sync(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, device := range state.Devices {
 		if !device.Enabled && !device.Revoked && !device.Pending {
-			if err := a.options.Devices.Revoke(r.Context(), device.ID, "admin"); err != nil {
+			if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
 				fail(w, 502, err)
 				return
 			}
@@ -463,7 +566,7 @@ func (a *app) config(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) change(w http.ResponseWriter, r *http.Request, action string, change func(*domain.State) error) {
-	if err := a.options.DB.Update(r.Context(), "admin", action, change); err != nil {
+	if err := a.options.DB.Update(r.Context(), principal(r).ID, action, change); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -588,10 +691,25 @@ func (a *app) Reconcile(ctx context.Context) error {
 }
 
 func (a *app) download(w http.ResponseWriter, r *http.Request) {
+	if !a.ownsDevice(w, r) {
+		return
+	}
 	delivery, err := a.options.Devices.Download(r.Context(), r.PathValue("id"))
 	if err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}
 	a.sendProfile(w, r, delivery)
+}
+
+func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Password string }
+	if !decode(w, r, &input) {
+		return
+	}
+	if err := a.options.DB.ResetPassword(r.Context(), principal(r).ID, r.PathValue("id"), input.Password); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	write(w, 200, struct{}{})
 }

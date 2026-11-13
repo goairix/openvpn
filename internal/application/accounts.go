@@ -1,0 +1,138 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"openvpn-management/internal/domain"
+)
+
+// ErrLogin is shared by unknown, disabled and incorrectly authenticated accounts.
+var ErrLogin = errors.New("账号或密码错误")
+
+// dummyHash keeps an unknown username on the same bcrypt comparison path.
+const dummyHash = "$2a$10$C6UzMDM.H6dfI/f/IKcEe.5UjXN3tiKqLuFt7Xa3F5SjDLqLMnRSe"
+
+func localAccount(username, displayName string) (domain.User, error) {
+	username, displayName = strings.TrimSpace(username), strings.TrimSpace(displayName)
+	if !usernamePattern.MatchString(username) || displayName == "" || len(displayName) > 256 {
+		return domain.User{}, fmt.Errorf("账号名或显示名称无效")
+	}
+	return domain.User{ID: "local:" + strings.ToLower(username), Username: username, DisplayName: displayName, Enabled: true}, nil
+}
+
+func passwordHash(password string) (string, error) {
+	if len(password) < 12 || len(password) > 72 {
+		return "", fmt.Errorf("本地密码长度须为 12 到 72 字节")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(hash), err
+}
+
+// BootstrapAdmin creates the first local administrator, or initializes a legacy local account.
+func (s *Service) BootstrapAdmin(ctx context.Context, username, password string) error {
+	state, err := s.State(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.Admin }) {
+		return nil
+	}
+	user, err := localAccount(username, "管理员")
+	if err != nil {
+		return err
+	}
+	hash, err := passwordHash(password)
+	if err != nil {
+		return err
+	}
+	user.Admin, user.Eligible = true, true
+	return s.Update(ctx, "system", "local-user.bootstrap "+user.ID, func(state *domain.State) error {
+		if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.Admin }) {
+			return nil
+		}
+		index := slices.IndexFunc(state.Users, func(u domain.User) bool { return u.ID == user.ID })
+		if index >= 0 {
+			if state.PasswordHashes[user.ID] != "" {
+				return fmt.Errorf("初始化管理员账号名与已有账号冲突")
+			}
+			state.Users[index].Admin = true
+			state.Users[index].Enabled = true
+			state.Users[index].Eligible = true
+		} else {
+			state.Users = append(state.Users, user)
+		}
+		setHash(state, user.ID, hash)
+		return nil
+	})
+}
+
+// CreateAccount creates a local VPN account and its login credentials in one transaction.
+func (s *Service) CreateAccount(ctx context.Context, actor, username, displayName, password string) (domain.User, error) {
+	user, err := localAccount(username, displayName)
+	if err != nil {
+		return domain.User{}, err
+	}
+	hash, err := passwordHash(password)
+	if err != nil {
+		return domain.User{}, err
+	}
+	err = s.Update(ctx, actor, "local-user.create "+user.ID, func(state *domain.State) error {
+		if slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == user.ID }) {
+			return fmt.Errorf("本地账号已存在")
+		}
+		state.Users = append(state.Users, user)
+		setHash(state, user.ID, hash)
+		return nil
+	})
+	return user, err
+}
+
+// AuthenticateLocal verifies a local account password and checks its current status.
+func (s *Service) AuthenticateLocal(ctx context.Context, username, password string) (domain.User, error) {
+	state, err := s.State(ctx)
+	if err != nil {
+		return domain.User{}, err
+	}
+	id := "local:" + strings.ToLower(strings.TrimSpace(username))
+	hash := state.PasswordHashes[id]
+	if hash == "" {
+		hash = dummyHash
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		return domain.User{}, ErrLogin
+	}
+	for _, user := range state.Users {
+		if user.ID == id && user.Source == "" && user.Enabled && state.PasswordHashes[id] != "" {
+			return user, nil
+		}
+	}
+	return domain.User{}, ErrLogin
+}
+
+// ResetPassword replaces a local password and invalidates sessions holding the previous hash.
+func (s *Service) ResetPassword(ctx context.Context, actor, id, password string) error {
+	hash, err := passwordHash(password)
+	if err != nil {
+		return err
+	}
+	return s.Update(ctx, actor, "local-user.password "+id, func(state *domain.State) error {
+		if !slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == id && u.Source == "" }) {
+			return fmt.Errorf("本地账号不存在")
+		}
+		setHash(state, id, hash)
+		return nil
+	})
+}
+
+func setHash(state *domain.State, id, hash string) {
+	if state.PasswordHashes == nil {
+		state.PasswordHashes = make(map[string]string)
+	}
+	state.PasswordHashes[id] = hash
+}

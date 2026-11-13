@@ -11,6 +11,8 @@ type User struct {
 	ID          string
 	Username    string
 	DisplayName string
+	// Admin grants access to management operations. The account also has ordinary VPN permissions.
+	Admin bool
 	// Source and ExternalID are empty for locally managed accounts.
 	Source     string
 	ExternalID string
@@ -33,6 +35,10 @@ type State struct {
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
+	// PasswordHashes stores salted local credentials keyed by internal user ID.
+	PasswordHashes map[string]string `json:",omitempty"`
+	// LDAPConfiguration is the stored LDAP settings, including the service bind credential.
+	LDAPConfiguration []byte `json:",omitempty"`
 }
 
 // Membership holds internal IDs for one user's directory memberships.

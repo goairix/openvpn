@@ -67,6 +67,9 @@ func run() error {
 	}
 	defer db.Close()
 	management := application.New(db)
+	if err := management.BootstrapAdmin(ctx, "admin", password); err != nil {
+		return err
+	}
 	gw := gateway.NewClient(*socket)
 	publisher := publish.New(management, gw)
 	vpn := runtimevpn.Client{Gateway: gw}
@@ -77,7 +80,7 @@ func run() error {
 		}
 		return nil
 	}}
-	var source directory.Source
+	var source directory.LDAP
 	if endpoint := os.Getenv("OPENVPN_LDAP_URL"); endpoint != "" {
 		id := os.Getenv("OPENVPN_LDAP_SOURCE_ID")
 		if id == "" {
@@ -108,7 +111,7 @@ func run() error {
 	}
 	handler := admin.New(admin.Options{
 		DB: management, Publisher: publisher, Devices: devices, Directory: source, PublishConfig: vpn.PublishConfig, ReadConfig: vpn.ReadConfig,
-		Password: password, StaticDir: *static, SecureCookie: *cert != "",
+		StaticDir: *static, SecureCookie: *cert != "",
 	})
 	reconcileDone := make(chan struct{})
 	go func() {

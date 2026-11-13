@@ -39,3 +39,7 @@ th { font-size: .85rem; color: #52645a; }
   nav { display: flex; flex-wrap: wrap; }
   .content { padding-top: 1rem; }
 }
+.ldap-form { display: grid; align-items: start; gap: 1.25rem; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: .9rem; }
+.ldap-form details .form-grid { margin-top: 1rem; }
+summary { cursor: pointer; color: #245640; padding: .5rem 0; }
