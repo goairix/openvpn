@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { Alert, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Typography } from 'antd'
+
+export type Config = {
+  ListenIP: string; Port: number; TunnelNetwork: string; Routes: string[] | null; DNS: string[] | null
+  Protocol: string; PublicHost: string; Forwarding: string; DNSSearch: string[] | null
+  TLSMinimum: string; DataCiphers: string[] | null; KeepaliveInterval: number; KeepaliveTimeout: number
+  SessionTimeout: number; MaxClients: number; MTU: number
+}
+
+type Preview = { Current: Config | null; Candidate: Config; Revision: string; Redownload: boolean }
+const defaults: Config = {
+  ListenIP: '0.0.0.0', Port: 1194, TunnelNetwork: '10.8.0.0/24', Routes: [], DNS: [],
+  Protocol: 'udp', PublicHost: '', Forwarding: 'route', DNSSearch: [], TLSMinimum: '', DataCiphers: [],
+  KeepaliveInterval: 10, KeepaliveTimeout: 60, SessionTimeout: 0, MaxClients: 0, MTU: 0,
+}
+const names: Record<keyof Config, string> = {
+  ListenIP: '监听 IPv4', Port: '监听端口', TunnelNetwork: '隧道网段', Routes: '业务路由', DNS: 'DNS 服务器',
+  Protocol: '传输协议', PublicHost: '客户端连接地址', Forwarding: '转发模式', DNSSearch: 'DNS 搜索域',
+  TLSMinimum: '最低 TLS 版本', DataCiphers: '数据通道算法', KeepaliveInterval: '保活间隔',
+  KeepaliveTimeout: '保活超时', SessionTimeout: '最长会话时间', MaxClients: '连接上限', MTU: '隧道 MTU',
+}
+type Section = 'listener' | 'routes' | 'dns' | 'security'
+const sections: Record<Section, (keyof Config)[]> = {
+  listener: ['PublicHost','ListenIP','Protocol','Port'], routes: ['TunnelNetwork','Forwarding','Routes'],
+  dns: ['DNS','DNSSearch'], security: ['TLSMinimum','DataCiphers','KeepaliveInterval','KeepaliveTimeout','SessionTimeout','MaxClients','MTU'],
+}
+function initial(config?: Config | null): Config {
+  if (!config) return defaults
+  return { ...defaults, ...config, Protocol: config.Protocol || 'udp', Forwarding: config.Forwarding || 'route',
+    KeepaliveInterval: config.KeepaliveInterval || 10, KeepaliveTimeout: config.KeepaliveTimeout || 60 }
+}
+
+export function VPNSettings({ config, paused, send, onStatusChange }: {
+  config?: Config | null
+  paused: boolean
+  send: (path: string, method: string, body: unknown, headers?: Record<string, string>) => Promise<Response>
+  onStatusChange: () => Promise<void>
+}) {
+  const [form] = Form.useForm<Config>()
+  const [tab, setTab] = useState<Section>('listener')
+  const [preview, setPreview] = useState<Preview>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [published, setPublished] = useState(false)
+  const handleError = (failure: unknown) => {
+    const message = failure instanceof Error ? failure.message : '操作失败'
+    const field = message.split(':')[0] as keyof Config
+    const section = (Object.keys(sections) as Section[]).find(key => sections[key].includes(field))
+    if (section) {
+      setTab(section)
+      form.setFields([{ name: field, errors: [message.slice(field.length+1).trim()] }])
+    }
+    setError(message)
+  }
+  const previewChanges = async () => {
+    setBusy(true); setError(''); setPublished(false)
+    try {
+      const values = form.getFieldsValue(true)
+      setPreview(await (await send('config/preview','POST',values)).json())
+    } catch (error) { handleError(error) }
+    finally { setBusy(false) }
+  }
+  const publish = async () => {
+    if (!preview) return
+    setBusy(true); setError('')
+    try {
+      await send('config','PUT',preview.Candidate,{'X-Config-Revision':preview.Revision})
+      setPreview(undefined)
+      setPublished(true)
+    } catch (failure) { setPreview(undefined); handleError(failure) }
+    finally { setBusy(false); await onStatusChange().catch(()=>{}) }
+  }
+  const input = (name: keyof Config, placeholder?: string) => <Form.Item name={name} label={names[name]}><Input placeholder={placeholder}/></Form.Item>
+  const select = (name: keyof Config, options: { value: string; label: string }[]) => <Form.Item name={name} label={names[name]}><Select options={options}/></Form.Item>
+  const list = (name: keyof Config, placeholder: string) => <Form.Item name={name} label={names[name]}><Select mode="tags" tokenSeparators={[',',' ']} open={false} placeholder={placeholder}/></Form.Item>
+  const number = (name: keyof Config, max: number, suffix?: string) => <Form.Item name={name} label={names[name]}><InputNumber min={0} max={max} precision={0} suffix={suffix} style={{width:'100%'}}/></Form.Item>
+  const show = (value: Config[keyof Config]) => Array.isArray(value) ? value.join('、') || '—' : value === '' || value == null ? '—' : String(value)
+  const previous = initial(preview?.Current)
+  const changed = preview ? (Object.keys(names) as (keyof Config)[]).filter(key => !preview.Current || show(previous[key]) !== show(preview.Candidate[key])) : []
+
+  return <Card title="实例设置">
+    <Space orientation="vertical" size="middle" style={{width:'100%'}}>
+      {error && <Alert type="error" showIcon title={error}/>}
+      {published && <Alert type="success" showIcon title="配置已生效"/>}
+      <Form form={form} layout="vertical" initialValues={initial(config)}>
+        <Tabs activeKey={tab} onChange={key => setTab(key as Section)} items={[
+          {key:'listener', label:'监听与协议', forceRender:true, children:<div className="settings-grid">
+            {input('PublicHost','留空使用部署地址')}{input('ListenIP')}
+            {select('Protocol',[{value:'udp',label:'UDP'},{value:'tcp',label:'TCP'}])}{number('Port',65535)}
+          </div>},
+          {key:'routes', label:'地址与路由', forceRender:true, children:<><div className="settings-grid">
+            {input('TunnelNetwork')}{select('Forwarding',[{value:'route',label:'路由转发'},{value:'nat',label:'源地址转换（NAT）'}])}
+            {list('Routes','输入 IPv4 CIDR 后按 Enter')}
+          </div><Typography.Text type="secondary">路由转发需要业务网络配置回程路由。两种模式均执行资源访问策略。</Typography.Text></>},
+          {key:'dns', label:'DNS', forceRender:true, children:<div className="settings-grid">
+            {list('DNS','输入 IPv4 后按 Enter')}{list('DNSSearch','输入域名后按 Enter')}
+          </div>},
+          {key:'security', label:'加密与会话', forceRender:true, children:<div className="settings-grid">
+            {select('TLSMinimum',[{value:'',label:'OpenVPN 默认'},{value:'1.2',label:'TLS 1.2'},{value:'1.3',label:'TLS 1.3'}])}
+            <Form.Item name="DataCiphers" label={names.DataCiphers}><Select mode="multiple" placeholder="留空使用 OpenVPN 默认" options={['AES-256-GCM','AES-128-GCM','CHACHA20-POLY1305'].map(value=>({value}))}/></Form.Item>
+            {number('KeepaliveInterval',3600,'秒')}{number('KeepaliveTimeout',86400,'秒')}
+            {number('SessionTimeout',604800,'秒')}{number('MaxClients',65535)}{number('MTU',9000,'字节')}
+          </div>},
+        ]}/>
+        <Button type="primary" loading={busy && !preview} onClick={() => void previewChanges()}>预览变更</Button>
+      </Form>
+    </Space>
+    <Modal title="确认发布 VPN 配置" open={Boolean(preview)} width={680} onCancel={() => setPreview(undefined)}
+      okText="发布配置" cancelText="返回编辑" confirmLoading={busy} okButtonProps={{disabled: changed.length===0 && !paused}} onOk={() => void publish()}>
+      <Space orientation="vertical" size="middle" style={{width:'100%'}}>
+        <Alert type="warning" showIcon title="发布将重启 OpenVPN，在线会话会断开。"/>
+        {preview?.Redownload && <Alert type="info" showIcon title="连接地址、端口、协议或 MTU 有变更，用户需要重新下载 .ovpn。"/>}
+        <Table size="small" rowKey="field" pagination={false} dataSource={changed.map(field=>({field,label:names[field],before:preview?.Current ? show(previous[field]) : '—',after:preview ? show(preview.Candidate[field]) : '—'}))}
+          columns={[{title:'字段',dataIndex:'label'},{title:'当前值',dataIndex:'before'},{title:'候选值',dataIndex:'after'}]}/>
+      </Space>
+    </Modal>
+  </Card>
+}

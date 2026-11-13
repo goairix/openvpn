@@ -1,192 +1,275 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Alert, Button, Card, ConfigProvider, Empty, Form, Input, Layout, Menu, Modal, Popconfirm, Select, Space, Spin, Statistic, Table, Tag, Typography } from 'antd'
+import zhCN from 'antd/locale/zh_CN'
+import 'antd/dist/reset.css'
 import './style.css'
 import { LDAPSettings } from './ldap'
+import { VPNSettings, type Config } from './vpn'
 
 type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; Enabled: boolean; NeedsReview: boolean }
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
-type Config = { ListenIP: string; Port: number; TunnelNetwork: string; Routes: string[]; DNS: string[] }
+type Resource = { ID: string; Name: string; Address: string }
 type State = {
   Data: { Users: User[] | null; Resources: Record<string, string> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
   Audit: { At: string; Actor: string; Action: string }[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
-  DirectoryConfigured: boolean
 }
+type MyVPN = { User: User; Resources: Resource[]; VPNConfigured: boolean }
+type Session = { CommonName: string; UserID: string; Username: string; DisplayName: string; RemoteAddress: string; TunnelIP: string; ConnectedAt: string; BytesReceived: number; BytesSent: number }
+type Sessions = { Available: boolean; ObservedAt: string; Sessions?: Session[]; OnlineUsers?: number }
+const pages = ['在线会话','账号','资源与授权','OpenVPN 配置','身份源','审计','我的 VPN'] as const
+type Page = typeof pages[number]
+const policyLabels: Record<string,string> = {pending:'发布中',applied:'已生效',isolated:'已隔离','revocation-failed':'撤权未生效',failed:'发布失败',unavailable:'网关不可用','config-paused':'转发已暂停'}
+const subjectLabels = {user:'用户',department:'部门',group:'目录组'}
 
-const pages = ['我的 VPN', '账号', '资源与授权', 'OpenVPN 配置', '身份源', '审计'] as const
-type MyVPN = { User: User; Destinations: string[] | null; VPNConfigured: boolean }
-const policyLabels: Record<string, string> = { pending: '发布中', applied: '已生效', isolated: '已隔离', 'revocation-failed': '撤权未生效', failed: '发布失败', unavailable: '网关不可用' }
-const subjectLabels = { user: '用户', department: '部门', group: '目录组' }
-
-async function request(path: string, method = 'GET', body?: unknown, csrf?: string) {
+async function request(path: string, method = 'GET', body?: unknown, csrf?: string, headers?: Record<string,string>) {
   const response = await fetch('/api/' + path, {
-    method,
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
+    method, headers: { ...(body === undefined ? {} : {'Content-Type':'application/json'}), ...(csrf ? {'X-CSRF-Token':csrf} : {}), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
-    const result = await response.json().catch(() => null)
-    throw new Error(result?.Error || '请求失败（' + response.status + '）')
+    const result = await response.json().catch(()=>null)
+    throw new Error(result?.Error || '请求失败（'+response.status+'）')
   }
   return response
 }
+const required = [{required:true,message:'请填写此项'}]
+const passwordRules = [{validator: (_: unknown, value?: string) => [...(value || '')].length >= 8 ? Promise.resolve() : Promise.reject(new Error('密码至少需要 8 个字符'))}]
+const date = (value: string) => value ? new Date(value).toLocaleString() : '—'
+const bytes = (value: number) => value < 1024 ? value + ' B' : value < 1024**2 ? (value/1024).toFixed(1)+' KiB' : (value/1024**2).toFixed(1)+' MiB'
 
-function Field({ name, label, value = '', type = 'text', required = true }: { name: string; label: string; value?: string | number; type?: string; required?: boolean }) {
-  return <label>{label}<input name={name} type={type} defaultValue={value} required={required} /></label>
-}
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <section><h2>{title}</h2>{children}</section>
-}
-
-function Table({ headings, rows }: { headings: string[]; rows: ReactNode[][] }) {
-  return rows.length ? <div className="table-wrap"><table><thead><tr>{headings.map(value => <th key={value}>{value}</th>)}</tr></thead>
-    <tbody>{rows.map((row, i) => <tr key={i}>{row.map((value, j) => <td key={j}>{value}</td>)}</tr>)}</tbody></table></div> : <p className="empty">暂无记录</p>
+function GridTable({ headings, rows, empty = '暂无记录' }: { headings: string[]; rows: {id: string; cells: ReactNode[]}[]; empty?: string }) {
+  return <Table rowKey="id" size="middle" scroll={{x:'max-content'}} dataSource={rows} pagination={{pageSize:10,hideOnSinglePage:true}}
+    locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty}/>}}
+    columns={headings.map((title,index)=>({title,key:String(index),render:(_:unknown,row:{cells:ReactNode[]})=>row.cells[index]}))}/>
 }
 
 function App() {
-  const [csrf, setCSRF] = useState<string | null>(null)
-  const [data, setData] = useState<State | null>(null)
-  const [page, setPage] = useState<(typeof pages)[number]>('我的 VPN')
-  const [me, setMe] = useState<MyVPN | null>(null)
-  const [kind, setKind] = useState<Grant['Kind']>('user')
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
-  const [error, setError] = useState('')
-  const refresh = async () => {
+  const [csrf,setCSRF] = useState('')
+  const [me,setMe] = useState<MyVPN>()
+  const [data,setData] = useState<State>()
+  const [sessions,setSessions] = useState<Sessions>()
+  const [page,setPage] = useState<Page>('我的 VPN')
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const [notice,setNotice] = useState('')
+  const [search,setSearch] = useState('')
+  const [modal,setModal] = useState<'account'|'resource'|'grant'|User>()
+  const [kind,setKind] = useState<Grant['Kind']>('user')
+  const [form] = Form.useForm()
+  const admin = Boolean(me?.User.Admin)
+
+  async function refresh() {
     const own = await (await request('me')).json() as MyVPN
     setMe(own)
-    setData(own.User.Admin ? await (await request('state')).json() as State : null)
+    setData(own.User.Admin ? await (await request('state')).json() : undefined)
     if (!own.User.Admin) setPage('我的 VPN')
+    return own
   }
   useEffect(() => {
-    request('session').then(response => response.json()).then(result => {
+    request('session').then(response=>response.json()).then(async result=>{
       setCSRF(result.CSRF)
-      return refresh()
-    }).catch(() => {})
-  }, [])
-
-  async function act(action: () => Promise<void>, message?: string) {
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      await action()
-      if (message) setNotice(message)
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '操作失败')
-    } finally {
-      setBusy(false)
+      const own = await refresh()
+      if (own.User.Admin) setPage('在线会话')
+    }).catch(()=>{})
+  },[])
+  useEffect(() => {
+    if (!admin || (page!=='在线会话' && page!=='账号')) return
+    let active = true
+    let pending = false
+    const poll = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const next = await (await request('sessions')).json() as Sessions
+        if (active) setSessions(next)
+      } catch {
+        if (active) setSessions({Available:false,ObservedAt:''})
+      } finally { pending = false }
     }
-  }
+    void poll()
+    const timer = setInterval(poll,10000)
+    return () => { active=false; clearInterval(timer) }
+  },[admin,page])
 
-  async function mutate(path: string, method: string, body?: unknown) {
+  async function act(work: () => Promise<unknown>, message?: string) {
+    setBusy(true); setError(''); setNotice('')
+    try { await work(); if (message) setNotice(message) }
+    catch(failure) { setError(failure instanceof Error ? failure.message : '操作失败') }
+    finally { setBusy(false) }
+  }
+  const send = (path:string,method:string,body?:unknown,headers?:Record<string,string>) => request(path,method,body,csrf,headers)
+  async function mutate(path:string,method:string,body?:unknown) {
     try {
-      const response = await request(path, method, body, csrf || undefined)
+      const response = await send(path,method,body)
       if (response.headers.get('Content-Type')?.includes('application/x-openvpn-profile')) {
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
-        link.href = url
-        link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'client.ovpn'
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        link.href=url; link.download='client.ovpn'; link.click()
+        setTimeout(()=>URL.revokeObjectURL(url),1000)
       }
-    } finally {
-      await refresh().catch(() => {})
-    }
+    } finally { await refresh().catch(()=>{}) }
   }
-
-  function submit(event: FormEvent<HTMLFormElement>, action: (form: FormData) => Promise<void>, reset = true) {
-    event.preventDefault()
-    const form = event.currentTarget
-    void act(async () => {
-      await action(new FormData(form))
-      if (reset) form.reset()
-    }, '操作完成')
+  function changePage(next:Page) { setPage(next); setSearch(''); setError(''); setNotice('') }
+  function showModal(next:'account'|'resource'|'grant'|User) {
+    form.resetFields(); setKind('user'); setModal(next)
   }
-
-  if (!csrf) return <main className="login"><Panel title="OpenVPN 管理台">
-    <form onSubmit={event => submit(event, async form => {
-      const response = await request('session', 'POST', { Username: form.get('username'), Password: form.get('password'), Source: form.get('source') })
-      const result = await response.json()
+  async function submitModal() {
+    const values = await form.validateFields().catch(()=>null)
+    if (!values || !modal) return
+    await act(async()=>{
+      if (modal==='account') await mutate('users','POST',values)
+      else if (modal==='resource') await mutate('resources','POST',values)
+      else if (modal==='grant') await mutate('grants','POST', {...values,Kind:kind})
+      else await mutate('users/'+encodeURIComponent(modal.ID)+'/password','PUT',values)
+      setModal(undefined)
+    },'已保存')
+  }
+  if (!csrf) return <main className="login"><Card className="login-card">
+    <div className="product-mark" aria-hidden="true">VPN</div>
+    <Typography.Title level={1}>OpenVPN 管理台</Typography.Title>
+    {error && <Alert className="login-error" type="error" showIcon title={error}/>}
+    <Form layout="vertical" initialValues={{Source:'local'}} onFinish={values=>void act(async()=>{
+      const result=await (await request('session','POST',values)).json()
       setCSRF(result.CSRF)
-      await refresh()
-    })}><Field name="username" label="账号名" />
-      <Field name="password" label="密码" type="password" />
-      <label>账号来源<select name="source"><option value="local">本地账号</option><option value="ldap">LDAP</option></select></label><button disabled={busy}>登录</button></form>
-    {error && <p role="alert" className="error">{error}</p>}
-  </Panel></main>
+      const own=await refresh()
+      setPage(own.User.Admin?'在线会话':'我的 VPN')
+    })}>
+      <Form.Item name="Username" label="账号名" rules={required}><Input autoComplete="username"/></Form.Item>
+      <Form.Item name="Password" label="密码" rules={required}><Input.Password autoComplete="current-password"/></Form.Item>
+      <Form.Item name="Source" label="账号来源"><Select options={[{value:'local',label:'本地账号'},{value:'ldap',label:'LDAP'}]}/></Form.Item>
+      <Button type="primary" htmlType="submit" block loading={busy}>登录</Button>
+    </Form>
+  </Card></main>
 
   const users = data?.Data.Users || []
   const resources = Object.entries(data?.Data.Resources || {})
   const names = data?.Data.ResourceNames || {}
-  const subjects: Record<Grant['Kind'], [string, string][]> = {
-    user: users.map(user => [user.ID, user.DisplayName || user.Username]),
-    department: Object.keys(data?.Data.DepartmentParents || {}).map(id => [id, data?.Data.DepartmentNames?.[id] || id]),
-    group: Object.entries(data?.Data.Groups || {}),
+  const subjects: Record<Grant['Kind'],[string,string][]> = {
+    user:users.map(user=>[user.ID,user.DisplayName || user.Username]),
+    department:Object.keys(data?.Data.DepartmentParents || {}).map(id=>[id,data?.Data.DepartmentNames?.[id] || id]),
+    group:Object.entries(data?.Data.Groups || {}),
   }
-  const config = data?.Data.Instance
-  const selected = data?.Policy
-
-  return <div className="shell">
-    <aside><strong>OpenVPN 管理台</strong><nav aria-label="主导航">{pages.filter(item => me?.User.Admin || item === '我的 VPN').map(item => <button className={item === page ? 'current' : ''} key={item} aria-current={item === page ? 'page' : undefined} onClick={() => setPage(item)}>{item}</button>)}</nav>
-      <button className="quiet" disabled={busy} onClick={() => void act(async () => { await request('session', 'DELETE', undefined, csrf); setCSRF(null); setData(null); setMe(null); setPage('我的 VPN') })}>退出登录</button>
-    </aside>
-    <main className="content">
-      <header><div><h1>{page}</h1>{selected && <p>网关策略 <b>{policyLabels[selected.State] || '待发布'}</b> · 当前版本 {selected.Active.Version} / 期望版本 {selected.DesiredVersion}</p>}</div>
-        <button className="quiet" disabled={busy} onClick={() => void act(refresh)}>刷新</button></header>
-      {error && <p role="alert" className="error">{error}</p>}
-      {notice && <p role="status" className="notice">{notice}</p>}
-      {selected?.Error && <p className="error">{selected.Error} <button disabled={busy} onClick={() => void act(() => mutate('publish', 'POST'))}>重试发布</button></p>}
-      {!me && <p>正在读取账号状态…</p>}
-      {page === '我的 VPN' && me && <>
-        <Panel title={me.User.DisplayName}>
-          <p>{me.User.Admin ? '管理员' : '普通用户'} · {me.User.Source || '本地账号'}</p>
-          <button disabled={busy || !me.VPNConfigured || !me.Destinations?.length}
-            onClick={() => void act(() => mutate('me/profile', 'POST'))}>下载 .ovpn</button>
-          {!me.VPNConfigured && <p className="empty">OpenVPN 实例尚未配置</p>}
-          {!me.Destinations?.length && <p className="empty">尚未获得资源授权</p>}
-        </Panel>
-        <Panel title="可访问的资源">
-          <Table headings={['IPv4 地址或网段']} rows={(me.Destinations || []).map(value => [value])} />
-        </Panel>
-      </>}
-      {page === '身份源' && me?.User.Admin && <LDAPSettings csrf={csrf} request={request} onSync={() => mutate('directory/sync', 'POST')} />}
-      {page === '账号' && <><Panel title="创建本地账号"><form onSubmit={event => submit(event, form => mutate('users', 'POST', { Username: form.get('username'), DisplayName: form.get('name'), Password: form.get('password') }))}>
-        <Field name="username" label="账号名" /><Field name="name" label="显示名" /><Field name="password" label="初始密码（至少 8 个字符）" type="password" /><button disabled={busy}>创建账号</button>
-      </form></Panel><Panel title="VPN 用户">
-        {data?.DirectoryConfigured && <button className="quiet" disabled={busy} onClick={() => void act(() => mutate('directory/sync', 'POST'), '同步完成')}>同步企业目录</button>}
-        <Table headings={['用户', '来源', '角色', '状态', '操作']} rows={users.map(user => [
-          user.DisplayName || user.Username, user.Source || '本地', user.Admin ? '管理员' : '普通用户', user.NeedsReview ? '待核查' : user.Enabled ? '已启用' : '已停用',
-          <div className="actions">
-            <button disabled={busy || !user.Enabled} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Admin: !user.Admin }))}>{user.Admin ? '设为普通用户' : '提升为管理员'}</button>
-            {!user.Source && <details><summary>重置密码</summary><form onSubmit={event => submit(event, form => mutate('users/' + encodeURIComponent(user.ID) + '/password', 'PUT', { Password: form.get('password') }))}>
-              <Field name="password" label="新密码（至少 8 个字符）" type="password" /><button disabled={busy}>保存密码</button>
-            </form></details>}
-            <button disabled={busy} onClick={() => void act(() => mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Enabled: !user.Enabled }))}>{user.Enabled ? '停用' : '启用'}</button></div>,
-        ])} /></Panel></>}
-      {page === '资源与授权' && <><Panel title="IPv4 资源"><form onSubmit={event => submit(event, form => mutate('resources', 'POST', { Name: form.get('name'), Address: form.get('address') }))}>
-        <Field name="name" label="资源名称" /><Field name="address" label="IPv4 地址或 CIDR" /><button disabled={busy}>添加资源</button></form>
-        <Table headings={['资源', '地址', '操作']} rows={resources.map(([id, address]) => [names[id] || id, address, <button disabled={busy} onClick={() => { if (confirm('删除此资源及其授权？')) void act(() => mutate('resources/' + id, 'DELETE')) }}>删除</button>])} />
-      </Panel><Panel title="资源授权"><form onSubmit={event => submit(event, form => mutate('grants', 'POST', { Kind: kind, SubjectID: form.get('subject'), ResourceID: form.get('resource') }), false)}>
-        <label>授权对象类型<select value={kind} onChange={event => setKind(event.target.value as Grant['Kind'])}>{Object.entries(subjectLabels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label>
-        <label>授权对象<select name="subject" required>{subjects[kind].map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-        <label>资源<select name="resource" required>{resources.map(([id, address]) => <option key={id} value={id}>{names[id] || address}</option>)}</select></label>
-        <button disabled={busy || !resources.length || !subjects[kind].length}>授予访问</button>
-      </form><Table headings={['类型', '对象', '资源', '操作']} rows={(data?.Data.Grants || []).map(grant => [
-        subjectLabels[grant.Kind], subjects[grant.Kind].find(([id]) => id === grant.SubjectID)?.[1] || grant.SubjectID, names[grant.ResourceID] || grant.ResourceID,
-        <button disabled={busy} onClick={() => void act(() => mutate('grants', 'DELETE', grant))}>撤销访问</button>,
-      ])} /></Panel></>}
-      {page === 'OpenVPN 配置' && <Panel title="实例配置"><form key={JSON.stringify(config)} onSubmit={event => submit(event, form => {
-        const list = (name: string) => String(form.get(name) || '').split(/[\s,]+/).filter(Boolean)
-        return mutate('config', 'PUT', { ListenIP: form.get('ip'), Port: Number(form.get('port')), TunnelNetwork: form.get('network'), Routes: list('routes'), DNS: list('dns') })
-      }, false)}><Field name="ip" label="监听 IPv4" value={config?.ListenIP || '0.0.0.0'} /><Field name="port" label="UDP 端口" type="number" value={config?.Port || 1194} />
-        <Field name="network" label="隧道网段" value={config?.TunnelNetwork || '10.8.0.0/24'} />
-        <Field name="routes" label="业务路由（逗号分隔）" value={config?.Routes?.join(', ')} required={false} /><Field name="dns" label="DNS（逗号分隔）" value={config?.DNS?.join(', ')} required={false} />
-        <button disabled={busy}>发布配置</button></form></Panel>}
-      {page === '审计' && <Panel title="管理操作"><Table headings={['时间', '操作者', '操作']} rows={[...(data?.Audit || [])].reverse().map(event => [new Date(event.At).toLocaleString(), event.Actor, event.Action])} /></Panel>}
-    </main>
-  </div>
+  const matches = (...values: string[]) => values.some(value=>value.toLowerCase().includes(search.toLowerCase().trim()))
+  const policy = data?.Policy
+  const online = new Set(sessions?.Sessions?.map(item=>item.UserID))
+  const toolbar = (placeholder: string, action?: ReactNode) => <Space wrap><Input.Search aria-label={placeholder} placeholder={placeholder} allowClear value={search} onChange={event=>setSearch(event.target.value)}/>{action}</Space>
+  return <Layout className="shell">
+    <Layout.Sider width={230} breakpoint="lg" collapsedWidth={0} theme="dark" className="sidebar">
+      <div className="brand">OpenVPN <span>管理台</span></div>
+      <Menu theme="dark" mode="inline" selectedKeys={[page]} onClick={({key})=>changePage(key as Page)}
+        items={pages.filter(item=>admin || item==='我的 VPN').map(item=>({key:item,label:item}))}/>
+    </Layout.Sider>
+    <Layout>
+      <Layout.Header className="topbar">
+        <Space wrap>
+          <Typography.Text strong>{me?.User.DisplayName || 'OpenVPN'}</Typography.Text>
+          {me && <Tag color={admin?'geekblue':'default'}>{admin?'管理员':'普通用户'}</Tag>}
+        </Space>
+        <Space>
+          <Button loading={busy} onClick={()=>void act(async()=>{await refresh();if(admin)setSessions(await (await request('sessions')).json())})}>刷新</Button>
+          <Button type="text" onClick={()=>void act(async()=>{await send('session','DELETE');setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);changePage('我的 VPN')})}>退出登录</Button>
+        </Space>
+      </Layout.Header>
+      <Layout.Content className="content">
+        <div className="page-header"><Typography.Title level={1}>{page}</Typography.Title>
+          {policy && <Space wrap><Tag color={policy.State==='applied'?'success':'warning'}>{policyLabels[policy.State] || '待发布'}</Tag>
+            <Typography.Text type="secondary">策略版本 {policy.Active.Version} / {policy.DesiredVersion}</Typography.Text></Space>}
+        </div>
+        <div className="page-stack">
+          {error && !modal && <Alert type="error" showIcon title={error}/>}
+          {notice && <Alert type="success" showIcon title={notice}/>}
+          {policy?.Error && <Alert type="warning" showIcon title={policy.Error} action={policy.State !== 'config-paused' && <Button size="small" disabled={busy} onClick={()=>void act(()=>mutate('publish','POST'))}>重试发布</Button>}/>}
+          {!me && !error && <Spin/>}
+          {page==='我的 VPN' && me && <>
+            <Card title="VPN 凭证" extra={<Button type="primary" loading={busy} disabled={!me.VPNConfigured || !me.Resources?.length}
+              onClick={()=>void act(()=>mutate('me/profile','POST'))}>下载 .ovpn</Button>}>
+              {!me.VPNConfigured ? <Alert type="info" title="OpenVPN 实例尚未配置"/> :
+                <Typography.Text type="secondary">{me.Resources?.length ? '将下载的配置导入 OpenVPN 客户端即可连接。' : '尚未获得资源授权'}</Typography.Text>}
+            </Card>
+            <Card title="可访问的资源">
+              <Table rowKey="ID" dataSource={me.Resources || []} pagination={false} columns={[{title:'资源名称',dataIndex:'Name'}]}
+                expandable={{expandedRowRender: resource=><Typography.Text code>{resource.Address}</Typography.Text>}}/>
+            </Card>
+          </>}
+          {admin && page==='在线会话' && <>
+            <div className="metric-grid">
+              <Card><Statistic title="在线用户" value={sessions?.Available ? sessions.OnlineUsers ?? 0 : '—'}/></Card>
+              <Card><Statistic title="活跃会话" value={sessions?.Available ? sessions.Sessions?.length ?? 0 : '—'}/></Card>
+              <Card><Statistic title="会话状态" value={sessions?.Available?'可查询':sessions?'未知':'读取中'}/></Card>
+            </div>
+            {sessions && !sessions.Available && <Alert type="warning" showIcon title="无法查询网关，在线状态未知"/>}
+            <Card title="当前连接" extra={toolbar('搜索用户或地址')}>
+              <GridTable headings={['用户','来源地址','隧道 IPv4','连接时间','接收','发送']} empty={sessions?.Available ? '暂无匹配会话' : '会话状态未知'}
+                rows={(sessions?.Sessions || []).filter(item=>matches(item.Username,item.DisplayName,item.RemoteAddress,item.TunnelIP)).map(item=>({
+                  id:item.CommonName+item.RemoteAddress, cells:[item.UserID ? <Space orientation="vertical" size={0}><Typography.Text strong>{item.DisplayName || item.Username}</Typography.Text><Typography.Text type="secondary">{item.Username}</Typography.Text></Space> : <Tag>未识别凭证</Tag>,
+                    item.RemoteAddress,item.TunnelIP || '—',date(item.ConnectedAt),bytes(item.BytesReceived),bytes(item.BytesSent)]
+                }))}/>
+              {sessions?.Available && <Typography.Text type="secondary">更新时间 {date(sessions.ObservedAt)}</Typography.Text>}
+            </Card>
+          </>}
+          {admin && page==='账号' && <Card title="VPN 用户" extra={toolbar('搜索账号或姓名',<Button type="primary" onClick={()=>showModal('account')}>创建账号</Button>)}>
+            <GridTable headings={['用户','来源','角色','状态','在线','操作']} rows={users.filter(user=>matches(user.Username,user.DisplayName,user.Source)).map(user=>({
+              id:user.ID,cells:[
+                <Space orientation="vertical" size={0}><Typography.Text strong>{user.DisplayName || user.Username}</Typography.Text><Typography.Text type="secondary">{user.Username}</Typography.Text></Space>,
+                user.Source || '本地',<Tag color={user.Admin?'geekblue':'default'}>{user.Admin?'管理员':'普通用户'}</Tag>,
+                <Tag color={user.NeedsReview?'warning':user.Enabled?'success':'default'}>{user.NeedsReview?'待核查':user.Enabled?'已启用':'已停用'}</Tag>,
+                <Tag color={sessions?.Available && online.has(user.ID)?'success':'default'}>{sessions?.Available ? online.has(user.ID)?'在线':'离线':'未知'}</Tag>,
+                <Space wrap>
+                  <Popconfirm key={user.Admin?'demote':'promote'} title={user.Admin?'设为普通用户？':'提升为管理员？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Admin:!user.Admin}))}><Button type="link" disabled={busy || !user.Enabled}>{user.Admin?'设为普通用户':'提升为管理员'}</Button></Popconfirm>
+                  {!user.Source && <Button type="link" onClick={()=>showModal(user)}>重置密码</Button>}
+                  <Popconfirm key={user.Enabled?'disable':'enable'} title={user.Enabled?'停用账号？':'启用账号？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Enabled:!user.Enabled}))}><Button type="link" danger={user.Enabled} disabled={busy}>{user.Enabled?'停用':'启用'}</Button></Popconfirm>
+                </Space>,
+              ],
+            }))}/>
+          </Card>}
+          {admin && page==='资源与授权' && <>
+            <Card title="IPv4 资源" extra={toolbar('搜索资源名称或地址',<Button type="primary" onClick={()=>showModal('resource')}>添加资源</Button>)}>
+              <GridTable headings={['资源名称','地址','操作']} rows={resources.filter(([id,address])=>matches(names[id] || id,address)).map(([id,address])=>({
+                id,cells:[names[id] || id,<Typography.Text code>{address}</Typography.Text>,<Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="link" danger disabled={busy}>删除</Button></Popconfirm>]
+              }))}/>
+            </Card>
+            <Card title="资源授权" extra={<Button type="primary" onClick={()=>showModal('grant')}>授予访问</Button>}>
+              <GridTable headings={['类型','授权对象','资源','操作']} rows={(data?.Data.Grants || []).map(grant=>({
+                id:grant.Kind+':'+grant.SubjectID+':'+grant.ResourceID,cells:[subjectLabels[grant.Kind],subjects[grant.Kind].find(([id])=>id===grant.SubjectID)?.[1] || grant.SubjectID,
+                  names[grant.ResourceID] || grant.ResourceID,<Popconfirm title="撤销此授权？" onConfirm={()=>act(()=>mutate('grants','DELETE',grant))}><Button type="link" danger disabled={busy}>撤销访问</Button></Popconfirm>]
+              }))}/>
+            </Card>
+          </>}
+          {admin && data && page==='OpenVPN 配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
+          {admin && page==='身份源' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
+          {admin && page==='审计' && <Card title="管理操作" extra={toolbar('搜索操作者或操作')}>
+            <GridTable headings={['时间','操作者','操作']} rows={[...(data?.Audit || [])].reverse().filter(event=>matches(event.Actor,event.Action)).map((event,index)=>({id:event.At+index,cells:[date(event.At),event.Actor,event.Action]}))}/>
+          </Card>}
+        </div>
+      </Layout.Content>
+    </Layout>
+    <Modal open={Boolean(modal)} title={modal==='account'?'创建本地账号':modal==='resource'?'添加资源':modal==='grant'?'授予访问':'重置密码'}
+      okText="保存" cancelText="取消" onCancel={()=>{setModal(undefined);setError('')}} onOk={()=>void submitModal()} confirmLoading={busy}>
+      {error && <Alert type="error" showIcon title={error} style={{marginBottom:16}}/>}
+      <Form form={form} layout="vertical" onFinish={()=>void submitModal()}>
+        {modal==='account' && <>
+          <Form.Item name="Username" label="账号名" rules={required}><Input/></Form.Item>
+          <Form.Item name="DisplayName" label="显示名" rules={required}><Input/></Form.Item>
+        </>}
+        {(modal==='account'||(modal && typeof modal==='object')) && <Form.Item name="Password" label="密码（至少 8 个字符）" rules={passwordRules}><Input.Password autoComplete="new-password"/></Form.Item>}
+        {modal==='resource' && <>
+          <Form.Item name="Name" label="资源名称" rules={required}><Input/></Form.Item>
+          <Form.Item name="Address" label="IPv4 地址或 CIDR" rules={required}><Input placeholder="10.20.0.0/24"/></Form.Item>
+        </>}
+        {modal==='grant' && <>
+          <Form.Item label="对象类型"><Select value={kind} onChange={value=>{setKind(value);form.setFieldValue('SubjectID',undefined)}}
+            options={Object.entries(subjectLabels).map(([value,label])=>({value,label}))}/></Form.Item>
+          <Form.Item name="SubjectID" label="授权对象" rules={required}><Select showSearch optionFilterProp="label" options={subjects[kind].map(([value,label])=>({value,label}))}/></Form.Item>
+          <Form.Item name="ResourceID" label="资源" rules={required}><Select showSearch optionFilterProp="label" options={resources.map(([value,address])=>({value,label:names[value] || address}))}/></Form.Item>
+        </>}
+      </Form>
+    </Modal>
+  </Layout>
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<ConfigProvider locale={zhCN} theme={{token:{
+  colorPrimary:'#146c60', colorBgLayout:'#f3f6f8', colorText:'#183039', borderRadius:8,
+  fontFamily:'Inter, system-ui, -apple-system, sans-serif',
+},components:{Layout:{siderBg:'#112830',headerBg:'#ffffff'},Menu:{darkItemBg:'#112830',darkItemSelectedBg:'#1b584f'}}}}><App/></ConfigProvider>)
