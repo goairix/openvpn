@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Alert, Button, Card, ConfigProvider, Empty, Form, Input, Layout, Menu, Modal, Popconfirm, Select, Space, Spin, Statistic, Table, Tag, Typography } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
@@ -6,6 +6,7 @@ import 'antd/dist/reset.css'
 import './style.css'
 import { LDAPSettings } from './ldap'
 import { VPNSettings, type Config } from './vpn'
+import { can, roleName, type Module } from './access'
 import { UserDetails, type User, type Resource } from './users'
 
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
@@ -19,6 +20,8 @@ type Session = { CommonName: string; UserID: string; Username: string; DisplayNa
 type Sessions = { Available: boolean; ObservedAt: string; Sessions?: Session[]; OnlineUsers?: number }
 const pages = ['在线会话','账号','资源与授权','OpenVPN 配置','身份源','审计','我的 VPN'] as const
 type Page = typeof pages[number]
+const pageModules: Partial<Record<Page,Module>> = {'在线会话':'sessions','账号':'accounts','资源与授权':'resources','OpenVPN 配置':'vpn','身份源':'directory','审计':'audit'}
+const visiblePages = (user?: User) => pages.filter(page=>page==='我的 VPN'||can(user,pageModules[page]!))
 const policyLabels: Record<string,string> = {pending:'发布中',applied:'已生效',isolated:'已隔离','revocation-failed':'撤权未生效',failed:'发布失败',unavailable:'网关不可用','config-paused':'转发已暂停'}
 const subjectLabels = {user:'用户',department:'部门',group:'目录组'}
 
@@ -46,6 +49,7 @@ function GridTable({ headings, rows, empty = '暂无记录' }: { headings: strin
 
 function App() {
   const [csrf,setCSRF] = useState('')
+  const accessSignature=useRef('')
   const [me,setMe] = useState<MyVPN>()
   const [data,setData] = useState<State>()
   const [sessions,setSessions] = useState<Sessions>()
@@ -60,13 +64,20 @@ function App() {
   const [kind,setKind] = useState<Grant['Kind']>('user')
   const [form] = Form.useForm()
   const admin = Boolean(me?.User.Admin)
+  const superAdmin = Boolean(me?.User.SuperAdmin)
+  const sessionAccess = can(me?.User,'sessions')
+  const resourceAccess = can(me?.User,'resources')
 
   async function refresh(openHome = false) {
     const own = await (await request('me')).json() as MyVPN
     const management = own.User.Admin ? await (await request('state')).json() : undefined
-    if (!own.User.Admin) setPage('我的 VPN')
-    else if (openHome) setPage('在线会话')
+    const available=visiblePages(own.User)
+    setPage(current=>openHome || !available.includes(current)?available[0]:current)
+    const nextSignature=JSON.stringify([own.User.ID,own.User.Admin,own.User.SuperAdmin,own.User.Modules])
+    if(accessSignature.current && accessSignature.current!==nextSignature){setDetailUser(undefined);setModal(undefined)}
+    accessSignature.current=nextSignature
     setMe(own)
+    if(!can(own.User,'sessions'))setSessions(undefined)
     setData(management)
   }
   useEffect(() => {
@@ -76,7 +87,7 @@ function App() {
     }).catch(()=>{})
   },[])
   useEffect(() => {
-    if (!admin || (page!=='在线会话' && page!=='账号')) return
+    if (!sessionAccess || (page!=='在线会话' && page!=='账号')) return
     let active = true
     let pending = false
     const poll = async () => {
@@ -92,7 +103,15 @@ function App() {
     void poll()
     const timer = setInterval(poll,10000)
     return () => { active=false; clearInterval(timer) }
-  },[admin,page])
+  },[sessionAccess,page])
+
+  useEffect(()=>{
+    if(!csrf)return
+    const update=()=>void refresh().catch(()=>{})
+    const timer=setInterval(update,10000)
+    window.addEventListener('focus',update)
+    return()=>{clearInterval(timer);window.removeEventListener('focus',update)}
+  },[csrf])
 
   async function act(work: () => Promise<unknown>, message?: string) {
     setBusy(true); setError(''); setNotice('')
@@ -159,16 +178,16 @@ function App() {
     <Layout.Sider width={230} breakpoint="lg" collapsedWidth={0} theme="dark" className="sidebar">
       <div className="brand">OpenVPN <span>管理台</span></div>
       <Menu theme="dark" mode="inline" selectedKeys={[page]} onClick={({key})=>changePage(key as Page)}
-        items={pages.filter(item=>admin || item==='我的 VPN').map(item=>({key:item,label:item}))}/>
+        items={visiblePages(me?.User).map(item=>({key:item,label:item}))}/>
     </Layout.Sider>
     <Layout>
       <Layout.Header className="topbar">
         <Space wrap>
           <Typography.Text strong>{me?.User.DisplayName || 'OpenVPN'}</Typography.Text>
-          {me && <Tag color={admin?'geekblue':'default'}>{admin?'管理员':'普通用户'}</Tag>}
+          {me && <Tag color={admin?'geekblue':'default'}>{roleName(me.User)}</Tag>}
         </Space>
         <Space>
-          <Button loading={busy} onClick={()=>void act(async()=>{await refresh();if(admin)setSessions(await (await request('sessions')).json())})}>刷新</Button>
+          <Button loading={busy} onClick={()=>void act(async()=>{await refresh();if(sessionAccess)setSessions(await (await request('sessions')).json())})}>刷新</Button>
           <Button type="text" onClick={()=>void act(async()=>{await send('session','DELETE');setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);changePage('我的 VPN')})}>退出登录</Button>
         </Space>
       </Layout.Header>
@@ -193,7 +212,7 @@ function App() {
                 expandable={{expandedRowRender: resource=><Typography.Text code>{resource.Addresses.join('、')}</Typography.Text>}}/>
             </Card>
           </>}
-          {admin && page==='在线会话' && <>
+          {can(me?.User,'sessions') && page==='在线会话' && <>
             <div className="metric-grid">
               <Card><Statistic title="在线用户" value={sessions?.Available ? sessions.OnlineUsers ?? 0 : '—'}/></Card>
               <Card><Statistic title="活跃会话" value={sessions?.Available ? sessions.Sessions?.length ?? 0 : '—'}/></Card>
@@ -209,24 +228,25 @@ function App() {
               {sessions?.Available && <Typography.Text type="secondary">更新时间 {date(sessions.ObservedAt)}</Typography.Text>}
             </Card>
           </>}
-          {admin && page==='账号' && <Card title="VPN 用户" extra={toolbar('搜索账号或姓名',<Button type="primary" onClick={()=>showModal('account')}>创建账号</Button>)}>
+          {can(me?.User,'accounts') && page==='账号' && <Card title="VPN 用户" extra={toolbar('搜索账号或姓名',<Button type="primary" onClick={()=>showModal('account')}>创建账号</Button>)}>
             <GridTable headings={['用户','来源','角色','状态','在线','操作']} rows={users.filter(user=>matches(user.Username,user.DisplayName,user.Source)).map(user=>({
               id:user.ID,cells:[
                 <Space orientation="vertical" size={0}><Button type="link" onClick={()=>setDetailUser(user)}>{user.DisplayName || user.Username}</Button><Typography.Text type="secondary">{user.Username}</Typography.Text></Space>,
-                user.Source || '本地',<Tag color={user.Admin?'geekblue':'default'}>{user.Admin?'管理员':'普通用户'}</Tag>,
+                user.Source || '本地',<Tag color={user.Admin?'geekblue':'default'}>{roleName(user)}</Tag>,
                 <Tag color={user.NeedsReview?'warning':user.Enabled?'success':'default'}>{user.NeedsReview?'待核查':user.Enabled?'已启用':'已停用'}</Tag>,
-                <Tag color={sessions?.Available && online.has(user.ID)?'success':'default'}>{sessions?.Available ? online.has(user.ID)?'在线':'离线':'未知'}</Tag>,
+                <Tag color={sessions?.Available && online.has(user.ID)?'success':'default'}>{!sessionAccess?'未授权':sessions?.Available ? online.has(user.ID)?'在线':'离线':'未知'}</Tag>,
                 <Space wrap>
-                  <Button type="link" onClick={()=>setDetailUser(user)}>资源授权</Button>
-                  <Popconfirm title="删除用户？" description="删除后登录会话失效、VPN 凭证吊销。目录用户后续同步也不会恢复。" onConfirm={()=>act(async()=>{await mutate("users/"+encodeURIComponent(user.ID),"DELETE");if(user.ID===me?.User.ID){setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);setDetailUser(undefined);changePage('我的 VPN')}},"用户已删除")}><Button type="link" danger disabled={busy}>删除用户</Button></Popconfirm>
-                  <Popconfirm key={user.Admin?'demote':'promote'} title={user.Admin?'设为普通用户？':'提升为管理员？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Admin:!user.Admin}))}><Button type="link" disabled={busy || !user.Enabled}>{user.Admin?'设为普通用户':'提升为管理员'}</Button></Popconfirm>
-                  {!user.Source && <Button type="link" onClick={()=>showModal(user)}>重置密码</Button>}
-                  <Popconfirm key={user.Enabled?'disable':'enable'} title={user.Enabled?'停用账号？':'启用账号？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Enabled:!user.Enabled}))}><Button type="link" danger={user.Enabled} disabled={busy}>{user.Enabled?'停用':'启用'}</Button></Popconfirm>
+                  {resourceAccess && <Button type="link" onClick={()=>setDetailUser(user)}>资源授权</Button>}
+                  {superAdmin && user.Admin && !user.SuperAdmin && <Button type="link" onClick={()=>setDetailUser(user)}>模块权限</Button>}
+                  {(superAdmin || !user.Admin) && <Popconfirm title="删除用户？" description="删除后登录会话失效、VPN 凭证吊销。目录用户后续同步也不会恢复。" onConfirm={()=>act(async()=>{await mutate("users/"+encodeURIComponent(user.ID),"DELETE");if(user.ID===me?.User.ID){setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);setDetailUser(undefined);changePage('我的 VPN')}},"用户已删除")}><Button type="link" danger disabled={busy}>删除用户</Button></Popconfirm>}
+                  {superAdmin && !user.SuperAdmin && <Popconfirm key={user.Admin?'demote':'promote'} title={user.Admin?'设为普通用户？':'提升为普通管理员？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Admin:!user.Admin}))}><Button type="link" disabled={busy || !user.Enabled}>{user.Admin?'设为普通用户':'提升为普通管理员'}</Button></Popconfirm>}
+                  {!user.Source && (superAdmin || !user.Admin) && <Button type="link" onClick={()=>showModal(user)}>重置密码</Button>}
+                  {(superAdmin || !user.Admin) && <Popconfirm key={user.Enabled?'disable':'enable'} title={user.Enabled?'停用账号？':'启用账号？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Enabled:!user.Enabled}))}><Button type="link" danger={user.Enabled} disabled={busy}>{user.Enabled?'停用':'启用'}</Button></Popconfirm>}
                 </Space>,
               ],
             }))}/>
           </Card>}
-          {admin && page==='资源与授权' && <>
+          {can(me?.User,'resources') && page==='资源与授权' && <>
             <Card title="IPv4 资源" extra={toolbar('搜索资源名称或地址',<Button type="primary" onClick={()=>showModal('resource')}>添加资源</Button>)}>
               <GridTable headings={['资源名称','地址','操作']} rows={resources.filter(([id,address])=>matches(names[id] || id,...address)).map(([id,address])=>({
                 id,cells:[names[id] || id,<Typography.Text code>{address.join("、")}</Typography.Text>,<Space><Button type="link" onClick={()=>{showModal("resource");setEditingResource(id);form.setFieldsValue({Name:names[id],Addresses:address.join("\n")})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="link" danger disabled={busy}>删除</Button></Popconfirm></Space>]
@@ -239,15 +259,15 @@ function App() {
               }))}/>
             </Card>
           </>}
-          {admin && data && page==='OpenVPN 配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
-          {admin && page==='身份源' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
-          {admin && page==='审计' && <Card title="管理操作" extra={toolbar('搜索操作者或操作')}>
+          {can(me?.User,'vpn') && data && page==='OpenVPN 配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
+          {can(me?.User,'directory') && page==='身份源' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
+          {can(me?.User,'audit') && page==='审计' && <Card title="管理操作" extra={toolbar('搜索操作者或操作')}>
             <GridTable headings={['时间','操作者','操作']} rows={[...(data?.Audit || [])].reverse().filter(event=>matches(event.Actor,event.Action)).map((event,index)=>({id:event.At+index,cells:[date(event.At),event.Actor,event.Action]}))}/>
           </Card>}
         </div>
       </Layout.Content>
     </Layout>
-    {detailUser&&<UserDetails key={detailUser.ID} user={detailUser} close={()=>setDetailUser(undefined)} request={request} save={mutate}
+    {detailUser&&me&&can(me.User,'accounts')&&<UserDetails currentUser={me.User} key={detailUser.ID} user={detailUser} close={()=>setDetailUser(undefined)} request={request} save={mutate}
       resources={resources.map(([value,address])=>({value,label:names[value]||address.join("、")}))}
       departments={data?.Data.DepartmentNames||{}} groups={data?.Data.Groups||{}} sessions={sessions}/> }
     <Modal open={Boolean(modal)} title={modal==='account'?'创建本地账号':modal==='resource'?(editingResource?'编辑资源':'添加资源'):modal==='grant'?'授予访问':'重置密码'}

@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
+import { can, moduleLabels, roleName, type Module } from './access'
 import { Alert, Button, Descriptions, Drawer, Select, Space, Spin, Table, Tag, Typography } from 'antd'
 
-export type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; Enabled: boolean; NeedsReview: boolean; SourceDisabled: boolean }
+export type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; SuperAdmin: boolean; Modules?: Module[] | null; Enabled: boolean; NeedsReview: boolean; SourceDisabled: boolean }
 export type Resource = { ID: string; Name: string; Addresses: string[] }
 type Detail = {
   User: User; Membership: { Departments: string[] | null; Groups: string[] | null }
   Resources: Resource[]; DirectResourceIDs: string[]; InheritedResources: Resource[]
 }
-export function UserDetails({ user, close, request, save, resources, departments, groups, sessions }: {
-  user: User; close: () => void
+export function UserDetails({ user, close, request, save, resources, departments, groups, sessions, currentUser }: {
+  currentUser: User; user: User; close: () => void
   request: (path: string) => Promise<Response>
   save: (path: string, method: string, body: unknown) => Promise<void>
   resources: { value: string; label: string }[]
@@ -17,6 +18,9 @@ export function UserDetails({ user, close, request, save, resources, departments
 }) {
   const [detail,setDetail]=useState<Detail>()
   const [selected,setSelected]=useState<string[]>([])
+  const [modules,setModules]=useState<Module[]>([])
+  const resourceAccess=can(currentUser,'resources')
+  const sessionAccess=can(currentUser,'sessions')
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState('')
@@ -24,16 +28,16 @@ export function UserDetails({ user, close, request, save, resources, departments
   useEffect(()=>{
     let active=true
     request(path).then(r=>r.json()).then((value:Detail)=>{
-      if(active){setDetail(value);setSelected(value.DirectResourceIDs)}
+      if(active){setDetail(value);setSelected(value.DirectResourceIDs||[]);setModules(value.User.Modules||[])}
     }).catch(e=>{if(active)setError(e.message)})
     return()=>{active=false}
   },[path,request])
-  async function submit(){
+  async function submit(management=false){
     setBusy(true);setError('');setNotice('')
     try{
-      await save(path+'/resources','PUT',{ResourceIDs:selected})
+      await save(path+(management?'/modules':'/resources'),'PUT',management?{Modules:modules}:{ResourceIDs:selected})
       const next=await(await request(path)).json() as Detail
-      setDetail(next);setSelected(next.DirectResourceIDs);setNotice('资源授权已生效')
+      setDetail(next);setSelected(next.DirectResourceIDs||[]);setModules(next.User.Modules||[]);setNotice(management?'模块权限已保存':'资源授权已生效')
     }catch(e){setError(e instanceof Error?e.message:'保存失败')}
     finally{setBusy(false)}
   }
@@ -45,12 +49,19 @@ export function UserDetails({ user, close, request, save, resources, departments
         <Descriptions column={2} items={[
           {key:'name',label:'显示名',children:detail.User.DisplayName},
           {key:'source',label:'账号来源',children:detail.User.Source||'本地'},
-          {key:'role',label:'角色',children:detail.User.Admin?'管理员':'普通用户'},
+          {key:'role',label:'角色',children:roleName(detail.User)},
           {key:'status',label:'状态',children:detail.User.Enabled?'已启用':'已停用'},
           {key:'departments',label:'部门',children:(detail.Membership.Departments||[]).map(id=>departments[id]||id).join('、')||'—'},
           {key:'groups',label:'目录组',children:(detail.Membership.Groups||[]).map(id=>groups[id]||id).join('、')||'—'},
         ]}/>
-        <div>
+        {currentUser.SuperAdmin && detail.User.Admin && !detail.User.SuperAdmin && <div>
+          <Typography.Title level={5}>管理模块权限</Typography.Title>
+          <Typography.Paragraph type="secondary">授权包含模块的访问和操作，不包含管理员升降级及模块授权。</Typography.Paragraph>
+          <Select aria-label="管理模块权限" mode="multiple" showSearch optionFilterProp="label" style={{width:'100%'}} value={modules} onChange={setModules}
+            options={Object.entries(moduleLabels).map(([value,label])=>({value,label}))} disabled={busy} placeholder="选择允许管理的模块"/>
+          <Button type="primary" loading={busy} style={{marginTop:12}} onClick={()=>void submit(true)}>保存模块权限</Button>
+        </div>}
+        {resourceAccess && <><div>
           <Typography.Title level={5}>直接授权</Typography.Title>
           <Select aria-label="用户直接授权资源" mode="multiple" showSearch optionFilterProp="label" style={{width:'100%'}}
             value={selected} onChange={setSelected} options={resources} disabled={busy} placeholder="选择资源"/>
@@ -68,14 +79,15 @@ export function UserDetails({ user, close, request, save, resources, departments
             </Space>},
           ]}/>
         </div>
-        <div>
+        </>}
+        {sessionAccess && <div>
           <Typography.Title level={5}>在线会话</Typography.Title>
           {!sessions?.Available?<Alert type="warning" title="会话状态未知"/>:
             <Table rowKey={r=>r.TunnelIP+r.RemoteAddress} pagination={false}
               dataSource={(sessions.Sessions||[]).filter(s=>s.UserID===user.ID)}
               columns={[{title:'来源地址',dataIndex:'RemoteAddress'},{title:'隧道地址',dataIndex:'TunnelIP'},
                 {title:'连接时间',render:(_,r)=>new Date(r.ConnectedAt).toLocaleString()}]}/>}
-        </div>
+        </div>}
       </>}
     </Space>
   </Drawer>
