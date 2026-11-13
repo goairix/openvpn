@@ -65,3 +65,25 @@ func TestApplyPolicyLinux(t *testing.T) {
 		t.Fatalf("active status=%+v error=%v", status, err)
 	}
 }
+
+func TestSitePublicationBarrierCallbacks(t *testing.T) {
+	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
+		t.Skip("requires isolated Linux nftables")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	firewall, err := NewFirewall("tun-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("nft", "delete", "table", "inet", managedTable).Run()
+		_ = exec.Command("nft", "delete", "table", "inet", configBarrierTable).Run()
+	})
+	firewall.PrepareSites = func(ctx context.Context, _ Snapshot) (bool, error) { return true, firewall.ConfigBarrier(ctx, true) }
+	firewall.CompleteSites = func(ctx context.Context) error { return firewall.ConfigBarrier(ctx, false) }
+	status, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 1})
+	if err != nil || status.ConfigPaused {
+		t.Fatal(status, err)
+	}
+}

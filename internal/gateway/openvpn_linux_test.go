@@ -53,7 +53,7 @@ func testOpenVPNRevocation(t *testing.T, nat, site bool) {
 			t.Fatal(err)
 		}
 	}
-	start := func(logName, name string, args ...string) {
+	start := func(logName, name string, args ...string) *exec.Cmd {
 		t.Helper()
 		log, err := os.Create(filepath.Join(dir, logName))
 		if err != nil {
@@ -74,13 +74,18 @@ func testOpenVPNRevocation(t *testing.T, nat, site bool) {
 				t.Logf("%s:\n%s", logName, data)
 			}
 		})
+		return command
 	}
 
-	for _, network := range []struct{ name, host, peer string }{
+	networks := []struct{ name, host, peer string }{
 		{"vpna", "10.91.0.1", "10.91.0.2"},
 		{"vpnb", "10.92.0.1", "10.92.0.2"},
 		{"vpnapp", "10.82.0.1", resourceA},
-	} {
+	}
+	if site {
+		networks = append(networks, struct{ name, host, peer string }{"vpnc", "10.93.0.1", "10.93.0.2"}, struct{ name, host, peer string }{"vpnd", "10.94.0.1", "10.94.0.2"})
+	}
+	for _, network := range networks {
 		run("ip", "netns", "add", network.name)
 		t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", network.name).Run() })
 		run("ip", "link", "add", network.name+"0", "type", "veth", "peer", "name", "uplink", "netns", network.name)
@@ -117,7 +122,11 @@ func testOpenVPNRevocation(t *testing.T, nat, site bool) {
 	}
 	run("mkdir", filepath.Join(dir, "ccd"))
 	run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test-ca", "-days", "1", "-keyout", filepath.Join(dir, "ca.key"), "-out", filepath.Join(dir, "ca.crt"))
-	for i, name := range []string{"server", "device-a", "device-b"} {
+	names := []string{"server", "device-a", "device-b"}
+	if site {
+		names = append(names, "device-c", "device-d")
+	}
+	for i, name := range names {
 		key, req, cert := filepath.Join(dir, name+".key"), filepath.Join(dir, name+".csr"), filepath.Join(dir, name+".crt")
 		run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN="+name, "-keyout", key, "-out", req)
 		usage := "clientAuth"
@@ -148,12 +157,15 @@ learn-address "%s learn-address %s"
 `, filepath.Join(dir, "gateway"), filepath.Join(dir, "ccd")))
 
 	if site {
+		write("ccd/device-c", "ifconfig-push 10.81.0.4 255.255.255.0\n")
+		write("ccd/device-d", "ifconfig-push 10.81.0.5 255.255.255.0\niroute 10.83.0.0 255.255.255.0\n")
+		run("ip", "-n", "vpnd", "addr", "add", "10.83.0.2/24", "dev", "lo")
 		write("ccd/device-b", "ifconfig-push "+tunnelB+" 255.255.255.0\niroute 10.82.0.0 255.255.255.0\n")
 		f, err := os.OpenFile(filepath.Join(dir, "server.conf"), os.O_APPEND|os.O_WRONLY, 0600)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = f.WriteString("route 10.82.0.0 255.255.255.0\n")
+		_, err = f.WriteString("route 10.82.0.0 255.255.255.0\nroute 10.83.0.0 255.255.255.0\npush \"route 10.83.0.0 255.255.255.0\"\n")
 		f.Close()
 		if err != nil {
 			t.Fatal(err)
@@ -171,10 +183,15 @@ learn-address "%s learn-address %s"
 		t.Fatal(err)
 	}
 	start("server.log", "openvpn", "--cd", dir, "--config", "server.conf")
-	for _, client := range []struct{ ns, remote, name string }{
+	clients := []struct{ ns, remote, name string }{
 		{"vpna", "10.91.0.1", "device-a"},
 		{"vpnb", "10.92.0.1", "device-b"},
-	} {
+	}
+	if site {
+		clients = append(clients, struct{ ns, remote, name string }{"vpnc", "10.93.0.1", "device-c"}, struct{ ns, remote, name string }{"vpnd", "10.94.0.1", "device-d"})
+	}
+	var siteProcess *exec.Cmd
+	for _, client := range clients {
 		write(client.name+".conf", fmt.Sprintf(`client
 dev tun-client
 proto udp4
@@ -186,7 +203,7 @@ key %s.key
 remote-cert-tls server
 `, client.remote, client.name, client.name))
 
-		if site && client.name == "device-b" {
+		if site && (client.name == "device-b" || client.name == "device-d") {
 			f, err := os.OpenFile(filepath.Join(dir, client.name+".conf"), os.O_APPEND|os.O_WRONLY, 0600)
 			if err != nil {
 				t.Fatal(err)
@@ -197,9 +214,12 @@ remote-cert-tls server
 				t.Fatal(err)
 			}
 		}
-		start(client.name+".log", "ip", "netns", "exec", client.ns, "openvpn", "--cd", dir, "--config", client.name+".conf")
+		process := start(client.name+".log", "ip", "netns", "exec", client.ns, "openvpn", "--cd", dir, "--config", client.name+".conf")
+		if site && client.name == "device-b" {
+			siteProcess = process
+		}
 	}
-	for _, name := range []string{"device-a", "device-b"} {
+	for _, name := range names[1:] {
 		for {
 			data, _ := os.ReadFile(filepath.Join(dir, name+".log"))
 			if strings.Contains(string(data), "Initialization Sequence Completed") {
@@ -307,8 +327,9 @@ for line in sys.stdin:
 	makeSnapshot := func(version uint64) Snapshot {
 		snapshot := Snapshot{Version: version, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat}
 		if site {
-			snapshot.Devices = []DevicePolicy{deviceA}
+			snapshot.Devices = []DevicePolicy{deviceA, {TunnelIP: netip.MustParseAddr("10.81.0.4"), Destinations: []netip.Prefix{netip.MustParsePrefix("10.83.0.2/32")}}}
 			snapshot.Sites = []domain.SitePolicy{{ID: "home", DeviceID: "device-b", TunnelIP: netip.MustParseAddr(tunnelB), Prefixes: []netip.Prefix{netip.MustParsePrefix("10.82.0.0/24")}}}
+			snapshot.Sites = append(snapshot.Sites, domain.SitePolicy{ID: "branch", DeviceID: "device-d", TunnelIP: netip.MustParseAddr("10.81.0.5"), Prefixes: []netip.Prefix{netip.MustParsePrefix("10.83.0.0/24")}})
 		}
 		return snapshot
 	}
@@ -371,8 +392,76 @@ for line in sys.stdin:
 	if status, send := probe("vpna", "udp", resourceA, tunnelB); status != "connected" || send("wrong-source") != "blocked" {
 		t.Fatal("unexpected response for traffic with another device's address")
 	}
+
+	if site {
+		start("branch-echo.log", "ip", "netns", "exec", "vpnd", "python3", filepath.Join(dir, "echo.py"))
+		for {
+			data, _ := os.ReadFile(filepath.Join(dir, "branch-echo.log"))
+			if strings.Contains(string(data), "ready") {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("branch echo timeout")
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		if status, send := probe("vpnc", "tcp", "10.83.0.2", ""); status != "connected" || send("branch") != "allowed" {
+			t.Fatal("second user/site unreachable")
+		}
+		if status, _ := probe("vpnc", "tcp", resourceB, ""); status != "blocked" {
+			t.Fatal("user crossed site grants")
+		}
+		start("user-echo.log", "ip", "netns", "exec", "vpnc", "python3", filepath.Join(dir, "echo.py"))
+		for {
+			data, _ := os.ReadFile(filepath.Join(dir, "user-echo.log"))
+			if strings.Contains(string(data), "ready") {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("user echo timeout")
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		if status, _ := probe("vpnb", "tcp", "10.81.0.4", ""); status != "blocked" {
+			t.Fatal("site initiated user access")
+		}
+		if status, _ := probe("vpna", "tcp", "10.81.0.4", ""); status != "blocked" {
+			t.Fatal("user initiated user access")
+		}
+		run("ip", "-n", "vpna", "addr", "add", "10.82.0.20/32", "dev", "tun-client")
+		if status, send := probe("vpna", "udp", resourceB, "10.82.0.20"); status != "connected" || send("user-site-spoof") != "blocked" {
+			t.Fatal("user forged site source")
+		}
+		// Give the site a route, then verify it cannot initiate a connection toward another site.
+		run("ip", "-n", "vpnb", "route", "add", "10.83.0.0/24", "dev", "tun-client")
+		if status, _ := probe("vpnb", "tcp", "10.83.0.2", ""); status != "blocked" {
+			t.Fatal("site initiated cross-site access")
+		}
+		run("ip", "-n", "vpnb", "addr", "add", "10.81.0.4/32", "dev", "tun-client")
+		if status, send := probe("vpnb", "udp", "10.83.0.2", "10.81.0.4"); status != "connected" || send("site-spoof") != "blocked" {
+			t.Fatal("site impersonated user")
+		}
+		branchLog, _ := os.ReadFile(filepath.Join(dir, "branch-echo.log"))
+		if strings.Contains(string(branchLog), "site-spoof") {
+			t.Fatal("spoof reached second site")
+		}
+		if err := siteProcess.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if status, send := probe("vpna", "udp", resourceB, ""); status != "connected" || send("offline") != "blocked" {
+			t.Fatal("offline site stayed reachable")
+		}
+		// Removing the kernel route must not leak authorized traffic to a non-VPN interface.
+		run("ip", "route", "del", "10.82.0.0/24", "via", "10.81.0.2")
+		run("ip", "route", "add", "10.82.0.0/24", "via", "10.92.0.2", "dev", "vpnb0")
+		if status, send := probe("vpna", "udp", resourceB, ""); status != "connected" || send("route-leak") != "blocked" {
+			t.Fatal("site route escaped tunnel")
+		}
+	}
 	log, err := os.ReadFile(filepath.Join(dir, "echo.log"))
-	if err != nil || strings.Contains(string(log), "wrong-source") {
+	if err != nil || (strings.Contains(string(log), "wrong-source") || strings.Contains(string(log), "route-leak") || strings.Contains(string(log), "user-site-spoof")) {
 		t.Fatalf("traffic with another device's address reached the resource: %v", err)
 	}
 }

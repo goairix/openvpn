@@ -29,10 +29,26 @@ func TestSitePublicationRetryKeepsBarrier(t *testing.T) {
 	desired := domain.Snapshot{Version: 2, Sites: []domain.SitePolicy{{ID: "home", DeviceID: id, TunnelIP: netip.MustParseAddr("10.8.0.3"), Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.10.0/24")}}}}
 	paused := false
 	barrier := func(_ context.Context, v bool) error { paused = v; return nil }
+	// Simulate an unwritable marker target; publication must leave forwarding paused.
+	marker := filepath.Join(dir, "sites.pending")
+	if err = os.Mkdir(marker, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if prepared, err := r.PrepareSites(context.Background(), desired, barrier); !prepared || err == nil || !paused {
+		t.Fatal("write failure did not keep barrier", err)
+	}
+	if err = os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
 	r.instance.Restart = func(context.Context) error { return errors.New("test restart failure") }
 	prepared, err := r.PrepareSites(context.Background(), desired, barrier)
 	if !prepared || err == nil || !paused {
 		t.Fatal(prepared, err, paused)
+	}
+	// Reopen the process after a failed publication: the durable marker must force reconciliation.
+	r, err = Open(dir, "vpn.example.com")
+	if err != nil {
+		t.Fatal(err)
 	}
 	r.instance.Restart = func(context.Context) error { return nil }
 	prepared, err = r.PrepareSites(context.Background(), desired, barrier)
