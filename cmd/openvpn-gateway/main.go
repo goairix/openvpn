@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"openvpn-management/internal/gateway"
+	"openvpn-management/internal/runtimevpn"
 )
 
 func main() {
@@ -35,7 +37,7 @@ func run(args []string) error {
 		}
 		return firewall.Bootstrap(ctx)
 	}
-	if len(args) == 3 && args[0] == "serve" {
+	if len(args) == 5 && args[0] == "serve" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		firewall, err := gateway.NewFirewall(args[1])
@@ -47,7 +49,14 @@ func run(args []string) error {
 		if err := firewall.Bootstrap(bootCtx); err != nil {
 			return err
 		}
-		return firewall.Serve(ctx, args[2])
+		runtime, err := runtimevpn.Open(args[3], args[4])
+		if err != nil {
+			return err
+		}
+		mux := http.NewServeMux()
+		firewall.Register(mux)
+		runtime.Register(mux)
+		return gateway.Serve(ctx, args[2], mux)
 	}
-	return fmt.Errorf("usage: openvpn-gateway serve IFACE SOCKET | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]")
+	return fmt.Errorf("usage: openvpn-gateway serve IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]")
 }

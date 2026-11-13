@@ -42,6 +42,10 @@ type Device struct {
 	UserID   string
 	TunnelIP netip.Addr
 	Enabled  bool
+	ID       string
+	Name     string
+	// Revoked records completion of both gateway and certificate revocation.
+	Revoked bool
 }
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.

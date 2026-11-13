@@ -1,0 +1,236 @@
+// Package runtimevpn exposes the instance and credential operations on the local gateway.
+package runtimevpn
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"openvpn-management/internal/credential"
+	"openvpn-management/internal/gateway"
+	"openvpn-management/internal/instance"
+)
+
+var deviceID = regexp.MustCompile(`^dev-[a-f0-9]{32}$`)
+
+// Runtime manages one OpenVPN instance and its certificate material.
+type Runtime struct {
+	dir      string
+	host     string
+	pki      *credential.PKI
+	instance *instance.Controller
+	mu       sync.Mutex
+}
+
+// Open prepares the managed instance directory.
+func Open(dir, host string) (*Runtime, error) {
+	pki, err := credential.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	r := &Runtime{dir: dir, host: host, pki: pki}
+	r.instance = &instance.Controller{Dir: dir, Restart: r.restart}
+	return r, nil
+}
+
+func (r *Runtime) restart(ctx context.Context) error {
+	output, err := exec.CommandContext(ctx, "systemctl", "restart", "openvpn-managed.service").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("restart OpenVPN: %w: %s", err, output)
+	}
+	for {
+		if _, err := r.management(ctx, "version"); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (r *Runtime) management(ctx context.Context, command string) (string, error) {
+	socket := filepath.Join(r.dir, "management.sock")
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := fmt.Fprintln(conn, command); err != nil {
+		return "", err
+	}
+	reader := bufio.NewScanner(conn)
+	for reader.Scan() {
+		line := reader.Text()
+		if strings.HasPrefix(line, "SUCCESS:") || line == "END" {
+			return line, nil
+		}
+		if strings.HasPrefix(line, "ERROR:") {
+			return "", errors.New(line)
+		}
+	}
+	if err := reader.Err(); err != nil {
+		return "", err
+	}
+	return "", io.ErrUnexpectedEOF
+}
+
+// Register adds structured instance and device operations to the local gateway mux.
+func (r *Runtime) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /config", func(w http.ResponseWriter, request *http.Request) {
+		var config instance.Config
+		r.handle(w, request, &config, func(ctx context.Context) (response, error) {
+			for _, item := range config.Routes {
+				if !item.IsValid() {
+					return response{}, fmt.Errorf("invalid route")
+				}
+			}
+			data, err := os.ReadFile(filepath.Join(r.dir, "config.json"))
+			if err == nil {
+				var previous instance.Config
+				if err := json.Unmarshal(data, &previous); err != nil {
+					return response{}, err
+				}
+				if previous.TunnelNetwork.Masked() != config.TunnelNetwork.Masked() {
+					entries, err := os.ReadDir(filepath.Join(r.dir, "ccd"))
+					if err != nil {
+						return response{}, err
+					}
+					if len(entries) > 0 {
+						return response{}, fmt.Errorf("tunnel network has active device bindings")
+					}
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return response{}, err
+			}
+			if err := r.instance.PublishConfig(ctx, config); err != nil {
+				return response{}, err
+			}
+			data, err = json.Marshal(config)
+			if err != nil {
+				return response{}, err
+			}
+			return response{}, instance.WriteFile(filepath.Join(r.dir, "config.json"), data, 0600)
+		})
+	})
+	mux.HandleFunc("POST /device/issue", func(w http.ResponseWriter, request *http.Request) {
+		var device gateway.DeviceConfig
+		r.handle(w, request, &device, func(context.Context) (response, error) {
+			if !deviceID.MatchString(device.ID) || device.CommonName != device.ID || !device.TunnelIP.Is4() {
+				return response{}, fmt.Errorf("invalid device binding")
+			}
+			data, err := os.ReadFile(filepath.Join(r.dir, "config.json"))
+			if err != nil {
+				return response{}, err
+			}
+			var config instance.Config
+			if err := json.Unmarshal(data, &config); err != nil {
+				return response{}, err
+			}
+			tunnel := config.TunnelNetwork.Masked()
+			if !tunnel.Contains(device.TunnelIP) || device.TunnelIP == tunnel.Addr() || device.TunnelIP == tunnel.Addr().Next() || !tunnel.Contains(device.TunnelIP.Next()) {
+				return response{}, fmt.Errorf("device address outside allocatable network")
+			}
+			prefix := netip.PrefixFrom(device.TunnelIP, tunnel.Bits())
+			bits := prefix.Bits()
+			mask := ^uint32(0) << (32 - bits)
+			addressMask := netip.AddrFrom4([4]byte{byte(mask >> 24), byte(mask >> 16), byte(mask >> 8), byte(mask)})
+			profile, err := r.pki.Issue(device.ID, r.host, config.Port)
+			if err != nil {
+				return response{}, err
+			}
+			path := filepath.Join(r.dir, "ccd", device.ID)
+			line := fmt.Sprintf("ifconfig-push %s %s\n", device.TunnelIP, addressMask)
+			return response{Profile: profile}, instance.WriteFile(path, []byte(line), 0600)
+		})
+	})
+	mux.HandleFunc("POST /device/revoke", func(w http.ResponseWriter, request *http.Request) {
+		var device gateway.DeviceConfig
+		r.handle(w, request, &device, func(ctx context.Context) (response, error) {
+			if !deviceID.MatchString(device.ID) {
+				return response{}, fmt.Errorf("invalid device ID")
+			}
+			if err := r.pki.Revoke(device.ID); err != nil {
+				return response{}, err
+			}
+			if err := os.Remove(filepath.Join(r.dir, "ccd", device.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return response{}, err
+			}
+			_, err := r.management(ctx, "kill "+device.ID)
+			if err != nil && !strings.Contains(err.Error(), "common name") {
+				return response{}, err
+			}
+			return response{}, nil
+		})
+	})
+}
+
+type response struct {
+	Profile string
+	Error   string
+}
+
+func (r *Runtime) handle(w http.ResponseWriter, request *http.Request, input any, work func(context.Context) (response, error)) {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, request.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(input); err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ctx, cancel := context.WithTimeout(request.Context(), 7*time.Second)
+	defer cancel()
+	result, err := work(ctx)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if err != nil {
+		result = response{Error: err.Error()}
+		w.WriteHeader(http.StatusConflict)
+	}
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+// Client connects management services to the local instance.
+type Client struct{ Gateway *gateway.Client }
+
+// PublishConfig activates validated OpenVPN configuration.
+func (c Client) PublishConfig(ctx context.Context, config instance.Config) error {
+	_, err := c.call(ctx, "/config", config)
+	return err
+}
+
+// IssueDevice installs a CCD binding and issues a device profile.
+func (c Client) IssueDevice(ctx context.Context, device gateway.DeviceConfig) (string, error) {
+	return c.call(ctx, "/device/issue", device)
+}
+
+// RevokeDevice updates the CRL and ends the existing session.
+func (c Client) RevokeDevice(ctx context.Context, id string) error {
+	_, err := c.call(ctx, "/device/revoke", gateway.DeviceConfig{ID: id})
+	return err
+}
+
+func (c Client) call(ctx context.Context, path string, value any) (string, error) {
+	var result response
+	err := c.Gateway.Do(ctx, http.MethodPost, path, value, &result)
+	if err != nil && result.Error != "" {
+		return "", fmt.Errorf("%w: %s", err, result.Error)
+	}
+	return result.Profile, err
+}

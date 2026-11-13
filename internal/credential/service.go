@@ -1,0 +1,157 @@
+package credential
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/netip"
+	"strings"
+	"sync"
+
+	"openvpn-management/internal/gateway"
+	"openvpn-management/internal/policy"
+	"openvpn-management/internal/store"
+)
+
+// DeviceGateway installs certificate bindings and revokes identities.
+type DeviceGateway interface {
+	IssueDevice(context.Context, gateway.DeviceConfig) (string, error)
+	RevokeDevice(context.Context, string) error
+}
+
+// Delivery contains the private profile for immediate authenticated delivery.
+type Delivery struct {
+	DeviceID string
+	Profile  string
+}
+
+// Service coordinates device addresses, gateway state and certificate operations.
+type Service struct {
+	DB      *store.Store
+	VPN     DeviceGateway
+	Network netip.Prefix
+	Publish func(context.Context) error
+	mu      sync.Mutex
+}
+
+// Issue allocates a device for an eligible user and publishes its access.
+func (s *Service) Issue(ctx context.Context, userID, name, actor string) (Delivery, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 {
+		return Delivery{}, fmt.Errorf("invalid device name")
+	}
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return Delivery{}, err
+	}
+	id := "dev-" + hex.EncodeToString(random[:])
+	var device policy.Device
+	if err := s.DB.Update(ctx, actor, "device.issue "+id, func(state *store.State) error {
+		for _, user := range state.Users {
+			if user.ID == userID && user.Enabled && user.Eligible {
+				ip, err := allocate(s.Network, state.Devices)
+				if err != nil {
+					return err
+				}
+				device = policy.Device{ID: id, Name: name, UserID: userID, TunnelIP: ip, Enabled: true}
+				state.Devices = append(state.Devices, device)
+				return nil
+			}
+		}
+		return fmt.Errorf("user is not eligible for a VPN credential")
+	}); err != nil {
+		return Delivery{}, err
+	}
+	profile, err := s.VPN.IssueDevice(ctx, gateway.DeviceConfig{ID: id, CommonName: id, TunnelIP: device.TunnelIP})
+	if err != nil {
+		return Delivery{DeviceID: id}, err
+	}
+	if err := s.Publish(ctx); err != nil {
+		return Delivery{DeviceID: id}, err
+	}
+	return Delivery{DeviceID: id, Profile: profile}, nil
+}
+
+// Revoke removes the network authorization before revoking the certificate and session.
+func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.DB.Update(ctx, actor, "device.revoke "+deviceID, func(state *store.State) error {
+		for i := range state.Devices {
+			if state.Devices[i].ID == deviceID {
+				state.Devices[i].Enabled = false
+				return nil
+			}
+		}
+		return fmt.Errorf("unknown device %q", deviceID)
+	}); err != nil {
+		return err
+	}
+	if err := s.Publish(ctx); err != nil {
+		return err
+	}
+	if err := s.VPN.RevokeDevice(ctx, deviceID); err != nil {
+		return err
+	}
+	return s.DB.Update(ctx, actor, "device.revoked "+deviceID, func(state *store.State) error {
+		for i := range state.Devices {
+			if state.Devices[i].ID == deviceID {
+				state.Devices[i].Revoked = true
+				return nil
+			}
+		}
+		return fmt.Errorf("unknown device %q", deviceID)
+	})
+}
+
+func allocate(network netip.Prefix, devices []policy.Device) (netip.Addr, error) {
+	network = network.Masked()
+	if !network.Addr().Is4() || network.Bits() < 8 || network.Bits() > 29 {
+		return netip.Addr{}, fmt.Errorf("invalid configured tunnel network")
+	}
+	used := make(map[netip.Addr]bool)
+	for _, device := range devices {
+		if !device.Revoked {
+			used[device.TunnelIP] = true
+		}
+	}
+	// Skip the subnet address, server address, and broadcast address.
+	for ip := network.Addr().Next().Next(); network.Contains(ip.Next()); ip = ip.Next() {
+		if !used[ip] {
+			return ip, nil
+		}
+	}
+	return netip.Addr{}, fmt.Errorf("tunnel network has no available device addresses")
+}
+
+// Download retries delivery of an existing enabled device without allocating a new identity.
+func (s *Service) Download(ctx context.Context, deviceID string) (Delivery, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.DB.State(ctx)
+	if err != nil {
+		return Delivery{}, err
+	}
+	for _, device := range state.Devices {
+		if device.ID != deviceID || !device.Enabled || device.Revoked {
+			continue
+		}
+		for _, user := range state.Users {
+			if user.ID != device.UserID || !user.Enabled || !user.Eligible {
+				continue
+			}
+			profile, err := s.VPN.IssueDevice(ctx, gateway.DeviceConfig{ID: device.ID, CommonName: device.ID, TunnelIP: device.TunnelIP})
+			if err != nil {
+				return Delivery{}, err
+			}
+			if err := s.Publish(ctx); err != nil {
+				return Delivery{}, err
+			}
+			return Delivery{DeviceID: device.ID, Profile: profile}, nil
+		}
+	}
+	return Delivery{}, fmt.Errorf("device is not eligible for delivery")
+}

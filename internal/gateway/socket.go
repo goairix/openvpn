@@ -25,6 +25,12 @@ type isolationRequest struct {
 // Handler exposes only the fixed policy operations on the local socket.
 func (f *Firewall) Handler() http.Handler {
 	mux := http.NewServeMux()
+	f.Register(mux)
+	return mux
+}
+
+// Register installs the policy routes on a privileged local API mux.
+func (f *Firewall) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /policy", func(w http.ResponseWriter, r *http.Request) {
 		status, err := f.ReadPolicy(r.Context())
 		writeStatus(w, status, err)
@@ -45,7 +51,6 @@ func (f *Firewall) Handler() http.Handler {
 		status, err := f.Isolate(r.Context(), request.Version, request.IPs)
 		writeStatus(w, status, err)
 	})
-	return mux
 }
 
 func decodeRequest(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -74,7 +79,7 @@ func writeStatus(w http.ResponseWriter, status PolicyStatus, err error) {
 }
 
 // Serve listens on a socket in a private directory. Its group controls API access.
-func (f *Firewall) Serve(ctx context.Context, socket string) error {
+func Serve(ctx context.Context, socket string, handler http.Handler) error {
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		return err
@@ -84,7 +89,7 @@ func (f *Firewall) Serve(ctx context.Context, socket string) error {
 		return err
 	}
 	server := &http.Server{
-		Handler: f.Handler(), ReadHeaderTimeout: 2 * time.Second,
+		Handler: handler, ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second,
 	}
 	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
@@ -128,30 +133,39 @@ func (c *Client) Isolate(ctx context.Context, version uint64, ips []netip.Addr) 
 }
 
 func (c *Client) call(ctx context.Context, method, path string, value any) (PolicyStatus, error) {
+	var data socketResponse
+	err := c.Do(ctx, method, path, value, &data)
+	if err != nil && data.Error != "" {
+		return data.Status, fmt.Errorf("%w: %s", err, data.Error)
+	}
+	return data.Status, err
+}
+
+// Do calls a fixed local management route and decodes its response.
+func (c *Client) Do(ctx context.Context, method, path string, value, target any) error {
 	var body io.Reader
 	if value != nil {
 		data, err := json.Marshal(value)
 		if err != nil {
-			return PolicyStatus{}, err
+			return err
 		}
 		body = bytes.NewReader(data)
 	}
 	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
-		return PolicyStatus{}, err
+		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return PolicyStatus{}, err
+		return err
 	}
 	defer response.Body.Close()
-	var data socketResponse
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxRequestBytes)).Decode(&data); err != nil {
-		return PolicyStatus{}, fmt.Errorf("decode gateway response (HTTP %d): %w", response.StatusCode, err)
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxRequestBytes)).Decode(target); err != nil {
+		return fmt.Errorf("decode gateway response (HTTP %d): %w", response.StatusCode, err)
 	}
 	if response.StatusCode != http.StatusOK {
-		return data.Status, fmt.Errorf("gateway returned HTTP %d: %s", response.StatusCode, data.Error)
+		return fmt.Errorf("gateway returned HTTP %d", response.StatusCode)
 	}
-	return data.Status, nil
+	return nil
 }

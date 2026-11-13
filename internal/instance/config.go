@@ -35,7 +35,7 @@ func Render(dir string, config Config) (string, error) {
 	if !config.ListenIP.Is4() || config.Port == 0 || !tunnel.Addr().Is4() || tunnel.Bits() < 8 || tunnel.Bits() > 29 {
 		return "", fmt.Errorf("invalid OpenVPN IPv4 listener or tunnel subnet")
 	}
-	if !filepath.IsAbs(dir) || strings.ContainsAny(dir, "\"\\\r\n\x00") {
+	if !filepath.IsAbs(dir) || strings.ContainsAny(dir, "\"'\\\r\n\x00") {
 		return "", fmt.Errorf("invalid instance directory")
 	}
 	var text strings.Builder
@@ -54,7 +54,7 @@ func Render(dir string, config Config) (string, error) {
 		text.WriteByte('\n')
 	}
 	text.WriteString("ccd-exclusive\nscript-security 2\n")
-	fmt.Fprintf(&text, "learn-address \"/usr/local/bin/openvpn-gateway learn-address '%s'\"\n", strings.ReplaceAll(filepath.Join(dir, "ccd"), "'", "'\\''"))
+	fmt.Fprintf(&text, "learn-address \"/usr/local/bin/openvpn-gateway learn-address '%s'\"\n", filepath.Join(dir, "ccd"))
 	for _, route := range config.Routes {
 		route = route.Masked()
 		if !route.Addr().Is4() || route.Bits() == 0 || route.Overlaps(tunnel) {
