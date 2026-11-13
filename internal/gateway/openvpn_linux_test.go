@@ -24,6 +24,11 @@ func TestOpenVPNOnlineRevocation(t *testing.T) {
 	if os.Getenv("OPENVPN_INTEGRATION") != "1" {
 		t.Skip("requires OpenVPN, nftables, TUN, and an isolated Linux namespace")
 	}
+	t.Run("route", func(t *testing.T) { testOpenVPNRevocation(t, false) })
+	t.Run("nat", func(t *testing.T) { testOpenVPNRevocation(t, true) })
+}
+
+func testOpenVPNRevocation(t *testing.T, nat bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	run := func(name string, args ...string) {
@@ -79,7 +84,9 @@ func TestOpenVPNOnlineRevocation(t *testing.T) {
 		run("ip", "-n", network.name, "link", "set", "lo", "up")
 	}
 	run("ip", "-n", "vpnapp", "addr", "add", resourceB+"/24", "dev", "uplink")
-	run("ip", "-n", "vpnapp", "route", "add", "10.81.0.0/24", "via", "10.82.0.1")
+	if !nat {
+		run("ip", "-n", "vpnapp", "route", "add", "10.81.0.0/24", "via", "10.82.0.1")
+	}
 	if forwarding, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); err != nil || strings.TrimSpace(string(forwarding)) != "1" {
 		t.Fatal("integration namespace must enable IPv4 forwarding")
 	}
@@ -253,8 +260,21 @@ for line in sys.stdin:
 	prefixA, prefixB := netip.MustParsePrefix(resourceA+"/32"), netip.MustParsePrefix(resourceB+"/32")
 	deviceA := DevicePolicy{TunnelIP: netip.MustParseAddr(tunnelA), Destinations: []netip.Prefix{prefixA, prefixB}}
 	deviceB := DevicePolicy{TunnelIP: netip.MustParseAddr(tunnelB), Destinations: []netip.Prefix{prefixA}}
-	if _, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 1, Devices: []DevicePolicy{deviceA, deviceB}}); err != nil {
+	if err := firewall.setConfigBarrier(ctx, true); err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", configBarrierTable).Run() })
+	if active, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 1, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat}); err != nil || !active.ConfigPaused {
+		t.Fatalf("policy did not preserve the configuration barrier: %+v %v", active, err)
+	}
+	if status, _ := probe("vpna", "tcp", resourceA, ""); status != "blocked" {
+		t.Fatalf("configuration barrier unexpectedly allowed traffic: %s", status)
+	}
+	if err := firewall.setConfigBarrier(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := probe("vpnb", "tcp", resourceB, ""); status != "blocked" {
+		t.Fatalf("ungranted resource unexpectedly reachable: %s", status)
 	}
 	var revoked []func(string) string
 	for _, kind := range []string{"tcp", "udp"} {
@@ -269,7 +289,7 @@ for line in sys.stdin:
 		t.Fatal("second resource not reachable before revocation")
 	}
 	deviceA.Destinations = []netip.Prefix{prefixB}
-	statusAfter, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 2, Devices: []DevicePolicy{deviceA, deviceB}})
+	statusAfter, err := firewall.ApplyPolicy(ctx, Snapshot{Version: 2, Devices: []DevicePolicy{deviceA, deviceB}, NAT: nat})
 	if err != nil || statusAfter.Version != 2 {
 		t.Fatalf("revocation not confirmed: %+v, %v", statusAfter, err)
 	}

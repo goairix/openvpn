@@ -85,6 +85,15 @@ func TestAccountProfileRemainsDownloadable(t *testing.T) {
 	if err != nil || first != next {
 		t.Fatalf("account profile did not persist: %v", err)
 	}
+	tcp, err := reopened.IssueProfile("dev-account", "tcp.example.test", 443, true, "tcp", 1400)
+	if err != nil || !strings.Contains(first, "\nproto udp4\n") || !strings.Contains(tcp, "\nproto tcp4-client\nremote tcp.example.test 443\ntun-mtu 1400\n") {
+		t.Fatalf("profile does not reflect transport settings: %v", err)
+	}
+	_, originalIdentity, _ := strings.Cut(first, "<ca>")
+	_, exportedIdentity, _ := strings.Cut(tcp, "<ca>")
+	if originalIdentity != exportedIdentity {
+		t.Fatal("transport change rotated the account identity")
+	}
 	if err := reopened.Revoke("dev-account"); err != nil {
 		t.Fatal(err)
 	}

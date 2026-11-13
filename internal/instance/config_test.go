@@ -72,3 +72,36 @@ func TestConfigMetadataFollowsRollback(t *testing.T) {
 		t.Fatalf("active config: %+v, %v", active, err)
 	}
 }
+
+func TestRenderExtendedSettings(t *testing.T) {
+	config := Config{ListenIP: netip.IPv4Unspecified(), Port: 443, TunnelNetwork: netip.MustParsePrefix("10.8.0.0/24"),
+		Protocol: "tcp", PublicHost: "vpn.example.test", Forwarding: "nat", DNS: []netip.Addr{netip.MustParseAddr("10.1.0.2")},
+		DNSSearch: []string{"office.example.test"}, TLSMinimum: "1.3", DataCiphers: []string{"AES-128-GCM", "AES-256-GCM"},
+		KeepaliveInterval: 20, KeepaliveTimeout: 90, SessionTimeout: 3600, MaxClients: 80, MTU: 1400}
+	dir := t.TempDir()
+	got, err := Render(dir, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(got, "\n") {
+		if len(line) >= 256 {
+			t.Fatalf("OpenVPN cannot read line with %d bytes", len(line))
+		}
+	}
+	if err := WriteFile(filepath.Join(dir, "server.conf"), []byte(got), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := ReadConfig(dir)
+	if err != nil || saved.MTU != config.MTU || saved.PublicHost != config.PublicHost || len(saved.DNSSearch) != 1 {
+		t.Fatalf("cannot read settings across metadata chunks: %+v, %v", saved, err)
+	}
+	for _, want := range []string{"proto tcp4-server", "keepalive 20 90", "tls-version-min 1.3", "data-ciphers AES-128-GCM:AES-256-GCM", "tun-mtu 1400", "session-timeout 3600", "max-clients 80", "dhcp-option DOMAIN-SEARCH office.example.test"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	config.DataCiphers = []string{"BF-CBC"}
+	if _, err := Render(t.TempDir(), config); err == nil {
+		t.Fatal("accepted unsupported cipher")
+	}
+}

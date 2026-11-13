@@ -60,6 +60,21 @@ type Config struct {
 	TunnelNetwork netip.Prefix
 	Routes        []netip.Prefix
 	DNS           []netip.Addr
+	// Protocol selects UDP or TCP for both the listener and exported profiles.
+	Protocol   string
+	PublicHost string
+	// Forwarding selects routed forwarding or IPv4 masquerading.
+	Forwarding  string
+	DNSSearch   []string
+	TLSMinimum  string
+	DataCiphers []string
+	// Timeout and interval values are in seconds.
+	KeepaliveInterval int
+	KeepaliveTimeout  int
+	SessionTimeout    int
+	MaxClients        int
+	// MTU is the tunnel interface size in bytes.
+	MTU int
 }
 
 // SubjectKind identifies the type of principal receiving a resource grant.
@@ -108,4 +123,6 @@ type DevicePolicy struct {
 type Snapshot struct {
 	Version uint64
 	Devices []DevicePolicy
+	// NAT applies IPv4 masquerading to authorized tunneled traffic.
+	NAT bool `json:",omitempty"`
 }

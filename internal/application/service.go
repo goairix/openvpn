@@ -40,10 +40,12 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 			membership := state.Memberships[user.ID]
 			users = append(users, policy.User{ID: user.ID, Enabled: user.Enabled, Departments: membership.Departments, Groups: membership.Groups})
 		}
-		return policy.BuildSnapshot(version, policy.State{
+		snapshot, err := policy.BuildSnapshot(version, policy.State{
 			Users: users, Devices: state.Devices, DepartmentParents: state.DepartmentParents,
 			Resources: state.Resources, Grants: state.Grants,
 		})
+		snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
+		return snapshot, err
 
 	})
 }

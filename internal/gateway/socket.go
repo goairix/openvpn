@@ -43,6 +43,17 @@ func (f *Firewall) Register(mux *http.ServeMux) {
 		status, err := f.ApplyPolicy(r.Context(), snapshot)
 		writeStatus(w, status, err)
 	})
+	mux.HandleFunc("POST /config-barrier", func(w http.ResponseWriter, r *http.Request) {
+		var input struct{ Enabled *bool }
+		if !decodeRequest(w, r, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			http.Error(w, "enabled is required", http.StatusBadRequest)
+			return
+		}
+		writeStatus(w, PolicyStatus{}, f.setConfigBarrier(r.Context(), *input.Enabled))
+	})
 	mux.HandleFunc("POST /isolate", func(w http.ResponseWriter, r *http.Request) {
 		var request isolationRequest
 		if !decodeRequest(w, r, &request) {
@@ -168,4 +179,10 @@ func (c *Client) Do(ctx context.Context, method, path string, value, target any)
 		return fmt.Errorf("gateway returned HTTP %d", response.StatusCode)
 	}
 	return nil
+}
+
+// ConfigBarrier pauses or resumes VPN forwarding during a configuration change.
+func (c *Client) ConfigBarrier(ctx context.Context, enabled bool) error {
+	_, err := c.call(ctx, http.MethodPost, "/config-barrier", struct{ Enabled bool }{enabled})
+	return err
 }

@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,12 +28,91 @@ type Controller struct {
 	mu      sync.Mutex
 }
 
+var hostname = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+
+// OpenVPN 2.6 limits the length of each configuration line, including comments.
+const optionLineLimit = 256
+
+func validHost(value string) bool {
+	if len(value) > 253 {
+		return false
+	}
+	for part := range strings.SplitSeq(value, ".") {
+		if !hostname.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
+// Normalize supplies compatible defaults and validates each supported setting.
+func Normalize(config Config) (Config, error) {
+	if config.Protocol == "" {
+		config.Protocol = "udp"
+	}
+	if config.Forwarding == "" {
+		config.Forwarding = "route"
+	}
+	if config.KeepaliveInterval == 0 && config.KeepaliveTimeout == 0 {
+		config.KeepaliveInterval, config.KeepaliveTimeout = 10, 60
+	}
+	config.TunnelNetwork = config.TunnelNetwork.Masked()
+	switch {
+	case !config.ListenIP.Is4():
+		return Config{}, fmt.Errorf("ListenIP: 请输入 IPv4 监听地址")
+	case config.Port == 0:
+		return Config{}, fmt.Errorf("Port: 端口须为 1–65535")
+	case !config.TunnelNetwork.Addr().Is4() || config.TunnelNetwork.Bits() < 8 || config.TunnelNetwork.Bits() > 29:
+		return Config{}, fmt.Errorf("TunnelNetwork: 请输入 /8 到 /29 的 IPv4 网段")
+	case config.Protocol != "udp" && config.Protocol != "tcp":
+		return Config{}, fmt.Errorf("Protocol: 请选择 UDP 或 TCP")
+	case config.Forwarding != "route" && config.Forwarding != "nat":
+		return Config{}, fmt.Errorf("Forwarding: 请选择路由或 NAT")
+	case config.PublicHost != "" && !validHost(config.PublicHost):
+		return Config{}, fmt.Errorf("PublicHost: 请输入域名或 IPv4 地址")
+	case config.TLSMinimum != "" && config.TLSMinimum != "1.2" && config.TLSMinimum != "1.3":
+		return Config{}, fmt.Errorf("TLSMinimum: 请选择 TLS 1.2 或 1.3")
+	case config.KeepaliveInterval < 1 || config.KeepaliveInterval > 3600 || config.KeepaliveTimeout <= config.KeepaliveInterval || config.KeepaliveTimeout > 86400:
+		return Config{}, fmt.Errorf("KeepaliveTimeout: 超时须大于保活间隔且不超过 86400 秒")
+	case config.SessionTimeout < 0 || config.SessionTimeout > 604800:
+		return Config{}, fmt.Errorf("SessionTimeout: 会话超时须为 0–604800 秒")
+	case config.MaxClients < 0 || config.MaxClients > 65535:
+		return Config{}, fmt.Errorf("MaxClients: 连接上限须为 0–65535")
+	case config.MTU != 0 && (config.MTU < 576 || config.MTU > 9000):
+		return Config{}, fmt.Errorf("MTU: 隧道 MTU 须为 576–9000")
+	}
+	for _, cipher := range config.DataCiphers {
+		if !slices.Contains([]string{"AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305"}, cipher) {
+			return Config{}, fmt.Errorf("DataCiphers: 不支持的加密算法 %q", cipher)
+		}
+	}
+	config.Routes = slices.Clone(config.Routes)
+	for i, route := range config.Routes {
+		if !route.Addr().Is4() || route.Bits() == 0 || route.Overlaps(config.TunnelNetwork) {
+			return Config{}, fmt.Errorf("Routes: 无效或重叠网段 %s", route)
+		}
+		config.Routes[i] = route.Masked()
+	}
+	for _, ip := range config.DNS {
+		if !ip.Is4() || ip.IsUnspecified() || ip.IsMulticast() {
+			return Config{}, fmt.Errorf("DNS: 无效的 IPv4 DNS %s", ip)
+		}
+	}
+	for _, suffix := range config.DNSSearch {
+		if !validHost(suffix) || len(suffix)+len("push \"dhcp-option DOMAIN-SEARCH \"") >= optionLineLimit {
+			return Config{}, fmt.Errorf("DNSSearch: 无效的 DNS 搜索域 %q", suffix)
+		}
+	}
+	return config, nil
+}
+
 // Render validates settings and produces a fixed set of OpenVPN directives.
 func Render(dir string, config Config) (string, error) {
-	tunnel := config.TunnelNetwork.Masked()
-	if !config.ListenIP.Is4() || config.Port == 0 || !tunnel.Addr().Is4() || tunnel.Bits() < 8 || tunnel.Bits() > 29 {
-		return "", fmt.Errorf("invalid OpenVPN IPv4 listener or tunnel subnet")
+	config, err := Normalize(config)
+	if err != nil {
+		return "", err
 	}
+	tunnel := config.TunnelNetwork
 	if !filepath.IsAbs(dir) || strings.ContainsAny(dir, "\"'\\\r\n\x00") {
 		return "", fmt.Errorf("invalid instance directory")
 	}
@@ -40,10 +121,35 @@ func Render(dir string, config Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&text, "# management-config %s\n", metadata)
-	fmt.Fprintf(&text, "local %s\nport %d\nproto udp4\ndev tun-vpn\ntopology subnet\nserver %s %s nopool\n",
-		config.ListenIP, config.Port, tunnel.Addr(), mask(tunnel.Bits()))
-	text.WriteString("disable-dco\ndh none\nremote-cert-tls client\nkeepalive 10 60\npersist-key\npersist-tun\n")
+	// OpenVPN 2.6 limits even comment lines to 256 bytes. Keep metadata in the same atomic file.
+	const metadataChunkSize = optionLineLimit - len("# management-config ") - 2
+	for offset := 0; offset < len(metadata); offset += metadataChunkSize {
+		fmt.Fprintf(&text, "# management-config %s\n", metadata[offset:min(offset+metadataChunkSize, len(metadata))])
+	}
+	proto := "udp4"
+	if config.Protocol == "tcp" {
+		proto = "tcp4-server"
+	}
+	fmt.Fprintf(&text, "local %s\nport %d\nproto %s\ndev tun-vpn\ntopology subnet\nserver %s %s nopool\n",
+		config.ListenIP, config.Port, proto, tunnel.Addr(), mask(tunnel.Bits()))
+	text.WriteString("disable-dco\ndh none\nremote-cert-tls client\npersist-key\npersist-tun\n")
+	fmt.Fprintf(&text, "keepalive %d %d\n", config.KeepaliveInterval, config.KeepaliveTimeout)
+	if config.TLSMinimum != "" {
+		fmt.Fprintf(&text, "tls-version-min %s\n", config.TLSMinimum)
+	}
+	if len(config.DataCiphers) > 0 {
+		fmt.Fprintf(&text, "data-ciphers %s\n", strings.Join(config.DataCiphers, ":"))
+	}
+	for _, field := range []struct {
+		name  string
+		value int
+	}{
+		{"session-timeout", config.SessionTimeout}, {"max-clients", config.MaxClients}, {"tun-mtu", config.MTU},
+	} {
+		if field.value > 0 {
+			fmt.Fprintf(&text, "%s %d\n", field.name, field.value)
+		}
+	}
 	for _, item := range []struct{ key, file string }{
 		{"ca", "ca.crt"}, {"cert", "server.crt"}, {"key", "server.key"},
 		{"crl-verify", "crl.pem"}, {"client-config-dir", "ccd"},
@@ -69,6 +175,9 @@ func Render(dir string, config Config) (string, error) {
 			return "", fmt.Errorf("invalid DNS address %s", dns)
 		}
 		fmt.Fprintf(&text, "push \"dhcp-option DNS %s\"\n", dns)
+	}
+	for _, suffix := range config.DNSSearch {
+		fmt.Fprintf(&text, "push \"dhcp-option DOMAIN-SEARCH %s\"\n", suffix)
 	}
 	return text.String(), nil
 }
@@ -139,16 +248,22 @@ func ReadConfig(dir string) (Config, error) {
 	if err != nil {
 		return config, err
 	}
-	first, _, _ := strings.Cut(string(data), "\n")
-	metadata, ok := strings.CutPrefix(first, "# management-config ")
-	if !ok {
+	var metadata strings.Builder
+	for line := range strings.SplitSeq(string(data), "\n") {
+		chunk, ok := strings.CutPrefix(line, "# management-config ")
+		if !ok {
+			break
+		}
+		metadata.WriteString(chunk)
+	}
+	if metadata.Len() == 0 {
 		// Read preexisting deployments created before metadata lived in server.conf.
 		data, err = os.ReadFile(filepath.Join(dir, "config.json"))
 		if err != nil {
 			return config, err
 		}
-		metadata = string(data)
+		metadata.Write(data)
 	}
-	err = json.Unmarshal([]byte(metadata), &config)
+	err = json.Unmarshal([]byte(metadata.String()), &config)
 	return config, err
 }

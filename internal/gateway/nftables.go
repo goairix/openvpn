@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-const managedTable = "openvpn_management"
+const (
+	managedTable       = "openvpn_management"
+	configBarrierTable = "openvpn_config_barrier"
+)
 
 var (
 	interfaceName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,15}$`)
@@ -57,7 +61,17 @@ func PolicyBatch(iface string, snapshot Snapshot, replace bool) (string, PolicyS
 		fmt.Fprintf(&rules, "  iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, device.TunnelIP, i)
 		fmt.Fprintf(&rules, "  oifname %q ct state established ip daddr %s ip saddr @device_%d accept\n", iface, device.TunnelIP, i)
 	}
-	fmt.Fprintf(&rules, "  iifname %q drop\n  oifname %q drop\n }\n}\n", iface, iface)
+	fmt.Fprintf(&rules, "  iifname %q drop\n  oifname %q drop\n }\n", iface, iface)
+	if snapshot.NAT {
+		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
+		for i, device := range snapshot.Devices {
+			if len(device.Destinations) > 0 {
+				fmt.Fprintf(&rules, "  iifname %q ip saddr %s ip daddr @device_%d masquerade\n", iface, device.TunnelIP, i)
+			}
+		}
+		rules.WriteString(" }\n")
+	}
+	rules.WriteString("}\n")
 	return rules.String(), PolicyStatus{Version: snapshot.Version, Digest: digest}, nil
 }
 
@@ -90,10 +104,15 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 		return PolicyStatus{}, false, fmt.Errorf("decode nftables table listing: %w", err)
 	}
 	exists := false
+	var status PolicyStatus
 	for _, object := range listing.Objects {
-		if object.Table.Family == "inet" && object.Table.Name == managedTable {
-			exists = true
-			break
+		if object.Table.Family == "inet" {
+			switch object.Table.Name {
+			case managedTable:
+				exists = true
+			case configBarrierTable:
+				status.ConfigPaused = true
+			}
 		}
 	}
 	if !exists {
@@ -107,7 +126,6 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 	if err := json.Unmarshal(data, &listing); err != nil {
 		return PolicyStatus{}, true, fmt.Errorf("decode managed nftables table: %w", err)
 	}
-	var status PolicyStatus
 	for _, object := range listing.Objects {
 		if object.Set.Name == "isolated" {
 			if len(object.Set.Elem) > 0 {
@@ -132,4 +150,25 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 		return PolicyStatus{}, true, fmt.Errorf("managed firewall table has no version marker")
 	}
 	return status, true, nil
+}
+
+// setConfigBarrier controls a separate table so policy replacement cannot remove the barrier.
+func (f *Firewall) setConfigBarrier(ctx context.Context, enabled bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	const table = configBarrierTable
+	output, err := runNFT(ctx, "", "list", "tables")
+	if err != nil {
+		return err
+	}
+	exists := slices.Contains(strings.Split(string(output), "\n"), "table inet "+table)
+	if enabled == exists {
+		return nil
+	}
+	batch := "delete table inet " + table + "\n"
+	if enabled {
+		batch = fmt.Sprintf("table inet %s {\n chain forward { type filter hook forward priority -30; policy accept; iifname %q drop; oifname %q drop; }\n}\n", table, f.iface, f.iface)
+	}
+	_, err = runNFT(ctx, batch, "-f", "-")
+	return err
 }

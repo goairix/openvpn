@@ -118,6 +118,14 @@ func (r *Runtime) management(ctx context.Context, command string) (string, error
 
 // Register adds structured instance and device operations to the local gateway mux.
 func (r *Runtime) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, request *http.Request) {
+		status, err := r.management(request.Context(), "state")
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil || !openVPNReady(status) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		_ = json.NewEncoder(w).Encode(response{})
+	})
 	mux.HandleFunc("GET /sessions", func(w http.ResponseWriter, request *http.Request) {
 		output, err := r.management(request.Context(), "status 3")
 		if err != nil {
@@ -195,11 +203,11 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			if err := validateBinding(filepath.Join(r.dir, "ccd"), device); err != nil {
 				return response{}, err
 			}
-			issue := r.pki.Issue
-			if device.AccountProfile {
-				issue = r.pki.IssueAccount
+			host := config.PublicHost
+			if host == "" {
+				host = r.host
 			}
-			profile, err := issue(device.ID, r.host, config.Port)
+			profile, err := r.pki.IssueProfile(device.ID, host, config.Port, device.AccountProfile, config.Protocol, config.MTU)
 			if err != nil {
 				return response{}, err
 			}
@@ -338,4 +346,10 @@ func validateBinding(dir string, device gateway.DeviceConfig) error {
 		}
 	}
 	return nil
+}
+
+// Ready checks that the active OpenVPN listener completed initialization.
+func (c Client) Ready(ctx context.Context) error {
+	var data response
+	return c.Gateway.Do(ctx, http.MethodGet, "/ready", nil, &data)
 }

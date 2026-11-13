@@ -50,6 +50,8 @@ type Options struct {
 	Publisher     *publish.Publisher
 	Devices       *credential.Service
 	Directory     directory.LDAP
+	ConfigBarrier func(context.Context, bool) error
+	ConfigReady   func(context.Context) error
 	PublishConfig func(context.Context, instance.Config) error
 	Sessions      func(context.Context) ([]runtimevpn.Session, error)
 	ReadConfig    func(context.Context) (*instance.Config, error)
@@ -106,6 +108,7 @@ func New(options Options) *app {
 	a.route("POST /api/grants", a.grant)
 	a.route("DELETE /api/grants", a.revokeGrant)
 	a.route("POST /api/directory/sync", a.sync)
+	a.route("POST /api/config/preview", a.previewConfig)
 	a.route("PUT /api/config", a.config)
 	a.route("POST /api/publish", func(w http.ResponseWriter, r *http.Request) { a.publish(w, r) })
 	a.mux.HandleFunc("GET /", a.assets)
@@ -308,6 +311,10 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 	message := ""
 	if last.Err != nil {
 		message = last.Err.Error()
+	}
+	if last.Active.ConfigPaused {
+		last.State = "config-paused"
+		message = "VPN 转发已暂停。请前往 OpenVPN 配置预览并重新发布。"
 	}
 	configured, _ := a.ldapSettings(r.Context())
 	state.PasswordHashes = nil
@@ -518,18 +525,6 @@ func (a *app) sync(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, struct{}{})
 }
 
-func (a *app) config(w http.ResponseWriter, r *http.Request) {
-	var config instance.Config
-	if !decode(w, r, &config) {
-		return
-	}
-	if err := a.options.PublishConfig(r.Context(), config); err != nil {
-		fail(w, 409, err)
-		return
-	}
-	a.change(w, r, "openvpn.configure", func(state *domain.State) error { state.Instance = &config; return nil })
-}
-
 func (a *app) change(w http.ResponseWriter, r *http.Request, action string, change func(*domain.State) error) {
 	if err := a.options.DB.Update(r.Context(), principal(r).ID, action, change); err != nil {
 		fail(w, 400, err)
@@ -619,13 +614,6 @@ func LoadPassword(path string) (string, error) {
 func (a *app) Reconcile(ctx context.Context) error {
 	a.mutation.Lock()
 	defer a.mutation.Unlock()
-	result := a.options.Publisher.PublishLatest(ctx)
-	a.mu.Lock()
-	a.last = result
-	a.mu.Unlock()
-	if result.State != "applied" {
-		return result.Err
-	}
 	state, err := a.options.DB.State(ctx)
 	if err != nil {
 		return err
@@ -644,6 +632,16 @@ func (a *app) Reconcile(ctx context.Context) error {
 				failures = append(failures, err)
 			}
 		}
+	}
+	if err := errors.Join(failures...); err != nil {
+		return err
+	}
+	result := a.options.Publisher.PublishLatest(ctx)
+	a.mu.Lock()
+	a.last = result
+	a.mu.Unlock()
+	if result.State != "applied" {
+		return result.Err
 	}
 	for _, device := range state.Devices {
 		if !device.Enabled && !device.Revoked && (!device.Pending || (!device.AccountProfile && !time.Now().Before(device.DeliveryUntil))) {

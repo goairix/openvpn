@@ -153,15 +153,16 @@ func generate(name string, issuer material, ca bool, validity time.Duration, usa
 
 // Issue returns the same device identity on retries and refuses revoked identities.
 func (p *PKI) Issue(name, host string, port uint16) (string, error) {
-	return p.issue(name, host, port, false)
+	return p.IssueProfile(name, host, port, false, "udp", 0)
 }
 
 // IssueAccount issues a reusable credential for the account's stable VPN identity.
 func (p *PKI) IssueAccount(name, host string, port uint16) (string, error) {
-	return p.issue(name, host, port, true)
+	return p.IssueProfile(name, host, port, true, "udp", 0)
 }
 
-func (p *PKI) issue(name, host string, port uint16, account bool) (string, error) {
+// IssueProfile exports the stored identity using the current transport and tunnel MTU.
+func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protocol string, mtu int) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !deviceName.MatchString(name) || name == "DEFAULT" || !remoteHost.MatchString(host) || port == 0 {
@@ -202,8 +203,16 @@ func (p *PKI) issue(name, host string, port uint16, account bool) (string, error
 			return "", err
 		}
 	}
-	return fmt.Sprintf("client\ndev tun\nproto udp4\nremote %s %d\nremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n",
-		host, port,
+	proto := "udp4"
+	if protocol == "tcp" {
+		proto = "tcp4-client"
+	}
+	tunnelOption := ""
+	if mtu > 0 {
+		tunnelOption = fmt.Sprintf("tun-mtu %d\n", mtu)
+	}
+	return fmt.Sprintf("client\ndev tun\nproto %s\nremote %s %d\n%sremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n",
+		proto, host, port, tunnelOption,
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.CA.Cert}),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: device.Cert}),
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: device.Key})), nil

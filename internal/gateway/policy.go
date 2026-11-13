@@ -25,6 +25,8 @@ type PolicyStatus struct {
 	Isolated []netip.Addr
 	// Blocked marks startup rules that retain a version without allowing VPN traffic.
 	Blocked bool
+	// ConfigPaused reports the independent forwarding barrier used during configuration changes.
+	ConfigPaused bool
 }
 
 // Firewall serializes changes to the managed nftables table on one gateway.
