@@ -24,6 +24,8 @@ foreach ($index in @($lan[0].InterfaceIndex, $tun[0].InterfaceIndex)) {
         Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -Forwarding Enabled
     }
 }
-# Needed only on the tunnel to reach this node through its LAN address.
+# LAN-sourced replies must be allowed to select the tunnel instead of the LAN default route.
+Set-NetIPInterface -InterfaceIndex $lan[0].InterfaceIndex -AddressFamily IPv4 -WeakHostSend Enabled
+# Accept requests addressed to this node's LAN IP on the tunnel and send replies through it.
 Set-NetIPInterface -InterfaceIndex $tun[0].InterfaceIndex -AddressFamily IPv4 `
     -WeakHostReceive Enabled -WeakHostSend Enabled

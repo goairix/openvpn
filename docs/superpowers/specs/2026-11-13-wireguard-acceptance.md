@@ -38,6 +38,16 @@ sudo python3 deploy/linux/tests/wireguard-systemd.py verify
 
 本次在 macOS 交叉编译 Linux ARM64 测试二进制和 gateway，通过 SSH 传到上述 VM，再在 unshare 内执行相同测试入口；进程退出码为 0，无 skip。systemd 脚本在首次失败时有人工修正测试编排（响应 Status 包装、异步 socket 等待、新命名空间 version=0 默认拒绝），最终 prepare/verify 完整通过。没有把测试脚本故障当作产品通过证据。
 
+## 2026-11-14 Windows 本机 RDP 实机联调
+
+- 环境：Windows Server 2025，站点 `home-site`（`10.68.0.2`），LAN `192.168.10.10`；Mac 用户 `10.68.0.3`。Mac 当前位于家庭 LAN，公司 OpenVPN 保持连接，未切换外部网络。
+- 失败证据：公网 IPv4 forwarding 为 1，站点 AllowedIPs 和授权正确，抓包确认 SYN 从 `wg-vpn` 进入并发出。Windows WireGuard 接口收到 SYN，RDP 在 IPv4 3389 监听并生成 SYN-ACK，但回复从 VirtIO LAN 接口发送，随后从 LAN 返回被标记 `Not locally destined` 丢弃。
+- 定位：未指定源地址的路由查询选择 WireGuard；指定业务源 `192.168.10.10` 后选择 LAN 默认路由 `192.168.10.1`。仅在隧道启用 WeakHostReceive/WeakHostSend 不足以完成本机服务回程。
+- 修正：用户在 Windows 按 LAN IP 唯一定位接口，临时启用该接口的 WeakHostSend。修改后的带源地址 Find-NetRoute 查询报错，但不影响随后真实连接成功。
+- 通过：助手直接在用户 Mac 确认 `route -n get 192.168.10.10` 使用 `utun7`，`nc -vz -G 3 192.168.10.10 3389` 成功，用户独立复测成功。结合公网与 Windows 抓包，验证了经公网隧道访问 Windows 本机 TCP 3389，非 LAN 直连。
+- 脚本同步：站点脚本补齐 LAN WeakHostSend，沿用现有 SYSTEM 启动/周期任务。完整更新脚本及任务尚未部署到用户 Windows，也未验证重启恢复。
+- 未验收：RDP 登录、其他家庭设备转发、外部网络、公司业务/DNS、真实链路撤权与重启恢复。不能据本次单端口成功勾选下列整项验收。
+
 ## 待实际部署后验收
 
 以下尚未执行，不能据 Linux 结果勾选：
@@ -49,7 +59,7 @@ sudo python3 deploy/linux/tests/wireguard-systemd.py verify
 - [ ] macOS 在非家庭 LAN 的外部网络，**公司 Connect 全程维持连接**；开启/关闭家庭 WireGuard 前后公司业务与 DNS不变，家庭授权资源正确选路。
 - [ ] 实际 Windows/VyOS 链路中保持 TCP/UDP 后撤权、保留其他授权资源、吊销旧 key、站点断线恢复。
 
-限制：IPv4、单 WG 接口、每账号每协议一份凭证；不自动处理目标地址重叠，不实现家庭 DNS 分流，不推送新增 WireGuard 路由。新增范围/端点变更需重新下载导入。Windows 脚本未在实机执行，首次部署必须完成上述验收。
+限制：IPv4、单 WG 接口、每账号每协议一份凭证；不自动处理目标地址重叠，不实现家庭 DNS 分流，不推送新增 WireGuard 路由。新增范围/端点变更需重新下载导入。Windows 修正命令已实机验证，完整脚本和计划任务仍待实机执行，必须完成上述剩余验收。
 
 ## 独立审查
 

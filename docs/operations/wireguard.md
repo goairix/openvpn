@@ -85,7 +85,7 @@ icacls $forwardScript /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)
 & $forwardScript -TunnelAddress $siteTunnelIP -LanAddress '192.168.10.10' -TunnelAlias 'home-site'
 ```
 
-脚本只对这两个已定位接口启用 IPv4 转发，并只在隧道上开启弱主机收发以便访问 Windows 自身的 LAN 地址。属性含义见 [Microsoft Set-NetIPInterface](https://learn.microsoft.com/en-us/powershell/module/nettcpip/set-netipinterface?view=windowsserver2025-ps)。WireGuard 重建接口时属性可能丢失，注册 SYSTEM 任务在启动及每分钟重新核对；不依赖桌面登录：
+脚本只对这两个已定位接口启用 IPv4 转发；在隧道上开启弱主机接收和发送，在 LAN 接口上额外开启弱主机发送，以便访问 Windows 自身的 LAN 地址。仅设置隧道不够：以 LAN 地址为源的 RDP 回复可能仍从 LAN 默认网关发出，而不是回到 WireGuard。不要在其他网卡上批量开启这些属性。属性含义见 [Microsoft Set-NetIPInterface](https://learn.microsoft.com/en-us/powershell/module/nettcpip/set-netipinterface?view=windowsserver2025-ps)。WireGuard 重建接口时属性可能丢失，注册 SYSTEM 任务在启动及每分钟重新核对；不依赖桌面登录：
 
 ```powershell
 $taskArgs = '-NoProfile -NonInteractive -File "' + $forwardScript + '" -TunnelAddress "' + $siteTunnelIP + '" -LanAddress "192.168.10.10" -TunnelAlias "home-site"'
@@ -110,6 +110,14 @@ New-NetFirewallRule -Name 'WireGuard-Home-RDP' -DisplayName 'WireGuard 家庭 RD
 ```
 
 RDP 本身须已启用。访问其他 LAN 设备时还要检查 Windows RRAS 过滤器、目标设备防火墙和回程；不要关闭防火墙。跨协议用户访问此站点时，规则的远端范围还需包含实际 OpenVPN 用户池。
+
+### 本机 RDP 回程排障
+
+若公网网关已将请求转发到站点，Windows 抓包也收到 SYN，但 SYN-ACK 从普通以太网卡发出，重点检查 LAN 接口的 `WeakHostSend`。2026-11-14 在 Windows Server 2025 实机中确认：隧道弱主机收发已开启、LAN 弱主机发送关闭时，回复经 LAN 网关返回后被丢弃；开启 LAN 弱主机发送后，Mac 经 WireGuard 访问 `192.168.10.10:3389` 成功。
+
+查询回程时指定实际业务源地址，例如 `Find-NetRoute -LocalIPAddress '192.168.10.10' -RemoteIPAddress '10.68.0.3'`（替换实际用户隧道 IP）。不指定源地址可能选用隧道 IP，不能代表 RDP 回复的选路。实机修改后此查询曾报“找不到请求的对象”，但 TCP 连接成功；不能只凭该查询报错判定业务失败，应结合目标路由、实际连接及抓包验证。
+
+临时诊断使用 `-PolicyStore ActiveStore` 的修改不能作为重启恢复保证。将更新后的站点脚本替换到上述受限目录，手动执行，并确认 SYSTEM 任务指向该文件；按检查单验证重启和隧道重建。当前只访问 Windows 本机成功，不代表其他家庭设备的转发、VyOS 回程或公司业务/DNS 共存已验收。
 
 ## 4. VyOS 回程与回退
 

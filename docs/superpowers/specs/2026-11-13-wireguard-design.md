@@ -1,6 +1,6 @@
 # WireGuard 与公司 OpenVPN 并行接入设计
 
-状态：开发实现及隔离 Linux 验收已完成；公网/家庭部署与 macOS 公司 VPN 共存仍待实机验收。见[验收记录](2026-11-13-wireguard-acceptance.md)、[部署文档](../../operations/wireguard.md)和[实施计划](../plans/2026-11-13-wireguard.md)。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
+状态：开发实现及隔离 Linux 验收已完成；2026-11-14 已验证经公网 WireGuard 访问 Windows 本机 TCP 3389，其余公网/家庭部署与 macOS 公司 VPN 共存仍待实机验收。见[验收记录](2026-11-13-wireguard-acceptance.md)、[部署文档](../../operations/wireguard.md)和[实施计划](../plans/2026-11-13-wireguard.md)。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
 
 ## 目标和不可破坏的行为
 
@@ -61,8 +61,8 @@ domain 保存 WireGuard 实例配置、协议标识、账号/站点凭证引用�
 - 站点接入选择 OpenVPN/WireGuard，家庭站点使用后者，显示凭证、发布状态、最近握手和流量。
 - 个人门户增加 WireGuard 配置下载，原 .ovpn 下载保留。说明公司 Connect 保持连接，家庭配置独立导入；路由新增后提示更新家庭配置。
 - WireGuard 是无连接协议，界面显示最近握手、最近活跃/状态未知等观测值，不将有 peer 配置或握手陈旧直接当作在线/离线的确定证据。
-- 提供 Windows 官方隧道服务安装与开机运行、接口转发、防火墙、VyOS 实际地址池回程、回退命令。Windows 弱主机设置和重连后的接口恢复需实机核验。
-- 公网服务器和家庭 Windows 尚未部署本项目；不在开发阶段远程修改。验收不接管用户当前 OpenVPN Connect。
+- 提供 Windows 官方隧道服务安装与开机运行、接口转发、防火墙、VyOS 实际地址池回程、回退命令。隧道接口启用弱主机收发，LAN 接口启用弱主机发送以支持本机 LAN 地址的回包经隧道返回；只修改按地址定位的两个接口。重连后的接口恢复需实机核验。
+- 初始开发阶段公网服务器和家庭 Windows 尚未部署本项目；后续用户部署与实机联调单独记录。验收不接管用户当前 OpenVPN Connect。
 
 ## 验收条件
 
