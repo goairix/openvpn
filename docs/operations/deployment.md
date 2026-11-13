@@ -40,9 +40,19 @@ VPN 客户端 ── UDP/TCP 指定端口 ── openvpn-managed ── 业务�
 
 ### 2.1 构建工具
 
-- Go：以 `go.mod` 为准，当前要求 Go 1.25.6 或兼容的更新版本。
+- Go：以 `go.mod` 为准，当前要求 Go 1.26.0 或兼容的更新版本，构建使用 Go 1.26.10。
 - Node.js：可使用 Node.js 22，配套 npm；使用仓库的 `web/package-lock.json` 安装依赖。
 - Git，以及访问 Go 模块和 npm 镜像源的网络条件。不要通过关闭 TLS 校验解决下载失败。
+
+如果本机默认工具链仍需保留 Go 1.25，使用独立安装的 Go 1.26.10 执行本文的 Go 命令，例如：
+
+```bash
+GOTOOLCHAIN=local "$HOME/go/go1.26.10/bin/go" version
+GOTOOLCHAIN=local "$HOME/go/go1.26.10/bin/go" test ./...
+GOTOOLCHAIN=local "$HOME/go/go1.26.10/bin/go" build ./cmd/openvpn-admin ./cmd/openvpn-gateway
+```
+
+按实际安装位置调整路径；`GOTOOLCHAIN=local` 仅作用于当前命令。不需要修改全局 `go env -w`、PATH 或默认 Go 的符号链接。
 
 记录源码版本和工具链版本：
 

@@ -6,6 +6,8 @@
 
 ## 构建与检查
 
+需要 Go 1.26.0 或更新版本；本机默认 Go 1.25 需保留时，可使用独立的 Go 1.26.10，见[多版本工具链用法](docs/operations/deployment.md#21-构建工具)。
+
 ```sh
 go test ./...
 go test -race ./...
