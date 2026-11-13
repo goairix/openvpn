@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Alert, Avatar, Breadcrumb, Button, Card, ConfigProvider, Dropdown, Empty, Form, Input, Layout, Modal, Popconfirm, Select, Space, Spin, Statistic, Table, Tabs, Tag, Typography, type MenuProps } from 'antd'
+import { Alert, Avatar, Breadcrumb, Button, Card, ConfigProvider, Dropdown, Empty, Form, Input, Layout, Modal, Popconfirm, Radio, Select, Space, Spin, Statistic, Table, Tabs, Tag, Typography, type MenuProps } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
 import './style.css'
@@ -177,7 +177,7 @@ function App() {
     })}>
       <Form.Item name="Username" label="账号名" rules={required}><Input autoComplete="username"/></Form.Item>
       <Form.Item name="Password" label="密码" rules={required}><Input.Password autoComplete="current-password"/></Form.Item>
-      <Form.Item name="Source" label="账号来源"><Select options={[{value:'',label:'本地账号'},{value:'ldap',label:'LDAP'}]}/></Form.Item>
+      <Form.Item name="Source" label="账号来源"><Radio.Group options={[{value:'local',label:'本地账号'},{value:'ldap',label:'LDAP 账号'}]}/></Form.Item>
       <Button type="primary" htmlType="submit" block loading={busy}>登录</Button>
     </Form>
   </Card><p className="login-note">{adminEntry?'仅限具备管理权限的账号访问':'登录后下载个人配置，查看可访问资源'}</p></section></main>
