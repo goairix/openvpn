@@ -1,6 +1,6 @@
-# WireGuard 与公司 OpenVPN 并行接入设计草案
+# WireGuard 与公司 OpenVPN 并行接入设计
 
-状态：供用户审阅，尚未实现。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
+状态：用户已确认方案，尚未实现；下一步见[实施计划](../plans/2026-11-13-wireguard.md)。基于[首版设计](2026-11-13-openvpn-management-design.md)和[站点设计](2026-11-13-site-access-design.md)。
 
 ## 目标和不可破坏的行为
 
