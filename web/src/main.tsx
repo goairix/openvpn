@@ -6,12 +6,11 @@ import 'antd/dist/reset.css'
 import './style.css'
 import { LDAPSettings } from './ldap'
 import { VPNSettings, type Config } from './vpn'
+import { UserDetails, type User, type Resource } from './users'
 
-type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; Enabled: boolean; NeedsReview: boolean }
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
-type Resource = { ID: string; Name: string; Address: string }
 type State = {
-  Data: { Users: User[] | null; Resources: Record<string, string> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
+  Data: { Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
   Audit: { At: string; Actor: string; Action: string }[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
@@ -56,6 +55,8 @@ function App() {
   const [notice,setNotice] = useState('')
   const [search,setSearch] = useState('')
   const [modal,setModal] = useState<'account'|'resource'|'grant'|User>()
+  const [detailUser,setDetailUser] = useState<User>()
+  const [editingResource,setEditingResource] = useState<string>()
   const [kind,setKind] = useState<Grant['Kind']>('user')
   const [form] = Form.useForm()
   const admin = Boolean(me?.User.Admin)
@@ -113,14 +114,14 @@ function App() {
   }
   function changePage(next:Page) { setPage(next); setSearch(''); setError(''); setNotice('') }
   function showModal(next:'account'|'resource'|'grant'|User) {
-    form.resetFields(); setKind('user'); setModal(next)
+    form.resetFields(); setKind('user'); setEditingResource(undefined); setModal(next); setError('')
   }
   async function submitModal() {
     const values = await form.validateFields().catch(()=>null)
     if (!values || !modal) return
     await act(async()=>{
       if (modal==='account') await mutate('users','POST',values)
-      else if (modal==='resource') await mutate('resources','POST',values)
+      else if (modal==='resource') await mutate(editingResource?'resources/'+editingResource:'resources',editingResource?'PUT':'POST',{Name:values.Name,Addresses:values.Addresses.split(/[\n,，]+/).map((v:string)=>v.trim()).filter(Boolean)})
       else if (modal==='grant') await mutate('grants','POST', {...values,Kind:kind})
       else await mutate('users/'+encodeURIComponent(modal.ID)+'/password','PUT',values)
       setModal(undefined)
@@ -189,7 +190,7 @@ function App() {
             </Card>
             <Card title="可访问的资源">
               <Table rowKey="ID" dataSource={me.Resources || []} pagination={false} columns={[{title:'资源名称',dataIndex:'Name'}]}
-                expandable={{expandedRowRender: resource=><Typography.Text code>{resource.Address}</Typography.Text>}}/>
+                expandable={{expandedRowRender: resource=><Typography.Text code>{resource.Addresses.join('、')}</Typography.Text>}}/>
             </Card>
           </>}
           {admin && page==='在线会话' && <>
@@ -211,11 +212,13 @@ function App() {
           {admin && page==='账号' && <Card title="VPN 用户" extra={toolbar('搜索账号或姓名',<Button type="primary" onClick={()=>showModal('account')}>创建账号</Button>)}>
             <GridTable headings={['用户','来源','角色','状态','在线','操作']} rows={users.filter(user=>matches(user.Username,user.DisplayName,user.Source)).map(user=>({
               id:user.ID,cells:[
-                <Space orientation="vertical" size={0}><Typography.Text strong>{user.DisplayName || user.Username}</Typography.Text><Typography.Text type="secondary">{user.Username}</Typography.Text></Space>,
+                <Space orientation="vertical" size={0}><Button type="link" onClick={()=>setDetailUser(user)}>{user.DisplayName || user.Username}</Button><Typography.Text type="secondary">{user.Username}</Typography.Text></Space>,
                 user.Source || '本地',<Tag color={user.Admin?'geekblue':'default'}>{user.Admin?'管理员':'普通用户'}</Tag>,
                 <Tag color={user.NeedsReview?'warning':user.Enabled?'success':'default'}>{user.NeedsReview?'待核查':user.Enabled?'已启用':'已停用'}</Tag>,
                 <Tag color={sessions?.Available && online.has(user.ID)?'success':'default'}>{sessions?.Available ? online.has(user.ID)?'在线':'离线':'未知'}</Tag>,
                 <Space wrap>
+                  <Button type="link" onClick={()=>setDetailUser(user)}>资源授权</Button>
+                  <Popconfirm title="删除用户？" description="删除后登录会话失效、VPN 凭证吊销。目录用户后续同步也不会恢复。" onConfirm={()=>act(async()=>{await mutate("users/"+encodeURIComponent(user.ID),"DELETE");if(user.ID===me?.User.ID){setCSRF('');setMe(undefined);setData(undefined);setSessions(undefined);setDetailUser(undefined);changePage('我的 VPN')}},"用户已删除")}><Button type="link" danger disabled={busy}>删除用户</Button></Popconfirm>
                   <Popconfirm key={user.Admin?'demote':'promote'} title={user.Admin?'设为普通用户？':'提升为管理员？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Admin:!user.Admin}))}><Button type="link" disabled={busy || !user.Enabled}>{user.Admin?'设为普通用户':'提升为管理员'}</Button></Popconfirm>
                   {!user.Source && <Button type="link" onClick={()=>showModal(user)}>重置密码</Button>}
                   <Popconfirm key={user.Enabled?'disable':'enable'} title={user.Enabled?'停用账号？':'启用账号？'} onConfirm={()=>act(()=>mutate('users/'+encodeURIComponent(user.ID),'PATCH',{Enabled:!user.Enabled}))}><Button type="link" danger={user.Enabled} disabled={busy}>{user.Enabled?'停用':'启用'}</Button></Popconfirm>
@@ -225,8 +228,8 @@ function App() {
           </Card>}
           {admin && page==='资源与授权' && <>
             <Card title="IPv4 资源" extra={toolbar('搜索资源名称或地址',<Button type="primary" onClick={()=>showModal('resource')}>添加资源</Button>)}>
-              <GridTable headings={['资源名称','地址','操作']} rows={resources.filter(([id,address])=>matches(names[id] || id,address)).map(([id,address])=>({
-                id,cells:[names[id] || id,<Typography.Text code>{address}</Typography.Text>,<Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="link" danger disabled={busy}>删除</Button></Popconfirm>]
+              <GridTable headings={['资源名称','地址','操作']} rows={resources.filter(([id,address])=>matches(names[id] || id,...address)).map(([id,address])=>({
+                id,cells:[names[id] || id,<Typography.Text code>{address.join("、")}</Typography.Text>,<Space><Button type="link" onClick={()=>{showModal("resource");setEditingResource(id);form.setFieldsValue({Name:names[id],Addresses:address.join("\n")})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="link" danger disabled={busy}>删除</Button></Popconfirm></Space>]
               }))}/>
             </Card>
             <Card title="资源授权" extra={<Button type="primary" onClick={()=>showModal('grant')}>授予访问</Button>}>
@@ -244,7 +247,10 @@ function App() {
         </div>
       </Layout.Content>
     </Layout>
-    <Modal open={Boolean(modal)} title={modal==='account'?'创建本地账号':modal==='resource'?'添加资源':modal==='grant'?'授予访问':'重置密码'}
+    {detailUser&&<UserDetails key={detailUser.ID} user={detailUser} close={()=>setDetailUser(undefined)} request={request} save={mutate}
+      resources={resources.map(([value,address])=>({value,label:names[value]||address.join("、")}))}
+      departments={data?.Data.DepartmentNames||{}} groups={data?.Data.Groups||{}} sessions={sessions}/> }
+    <Modal open={Boolean(modal)} title={modal==='account'?'创建本地账号':modal==='resource'?(editingResource?'编辑资源':'添加资源'):modal==='grant'?'授予访问':'重置密码'}
       okText="保存" cancelText="取消" onCancel={()=>{setModal(undefined);setError('')}} onOk={()=>void submitModal()} confirmLoading={busy}>
       {error && <Alert type="error" showIcon title={error} style={{marginBottom:16}}/>}
       <Form form={form} layout="vertical" onFinish={()=>void submitModal()}>
@@ -255,13 +261,13 @@ function App() {
         {(modal==='account'||(modal && typeof modal==='object')) && <Form.Item name="Password" label="密码（至少 8 个字符）" rules={passwordRules}><Input.Password autoComplete="new-password"/></Form.Item>}
         {modal==='resource' && <>
           <Form.Item name="Name" label="资源名称" rules={required}><Input/></Form.Item>
-          <Form.Item name="Address" label="IPv4 地址或 CIDR" rules={required}><Input placeholder="10.20.0.0/24"/></Form.Item>
+          <Form.Item name="Addresses" label="IPv4 地址或 CIDR" rules={required} extra="每行一个地址或网段，也可使用逗号分隔"><Input.TextArea rows={5} placeholder={"10.20.0.0/24\n10.30.0.8"}/></Form.Item>
         </>}
         {modal==='grant' && <>
           <Form.Item label="对象类型"><Select value={kind} onChange={value=>{setKind(value);form.setFieldValue('SubjectID',undefined)}}
             options={Object.entries(subjectLabels).map(([value,label])=>({value,label}))}/></Form.Item>
           <Form.Item name="SubjectID" label="授权对象" rules={required}><Select showSearch optionFilterProp="label" options={subjects[kind].map(([value,label])=>({value,label}))}/></Form.Item>
-          <Form.Item name="ResourceID" label="资源" rules={required}><Select showSearch optionFilterProp="label" options={resources.map(([value,address])=>({value,label:names[value] || address}))}/></Form.Item>
+          <Form.Item name="ResourceID" label="资源" rules={required}><Select showSearch optionFilterProp="label" options={resources.map(([value,address])=>({value,label:names[value] || address.join('、')}))}/></Form.Item>
         </>}
       </Form>
     </Modal>
