@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenVPN management gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Group=openvpn-admin
+UMask=0007
+RuntimeDirectory=openvpn-management
+RuntimeDirectoryMode=0750
+StateDirectory=openvpn-management
+StateDirectoryMode=0700
+EnvironmentFile=/etc/openvpn-management/gateway.env
+ExecStart=/usr/local/bin/openvpn-gateway serve tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management ${OPENVPN_PUBLIC_HOST}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

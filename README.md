@@ -1,0 +1,29 @@
+# OpenVPN 管理系统
+
+管理单个 OpenVPN Community Edition 实例。管理端使用 React，后台使用 Go 和 SQLite，网关以 nftables 执行 IPv4 资源授权。管理员可直接创建本地 VPN 用户，也可接入只读 LDAP。
+
+## 构建与检查
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+go build -o bin/ ./cmd/openvpn-admin ./cmd/openvpn-gateway
+npm --prefix web ci
+npm --prefix web run build
+```
+
+在隔离 Linux 环境启用 IPv4 转发，安装 OpenVPN、nftables、iproute2、OpenSSL 和 Python 3，提供 TUN 设备及创建网络命名空间的权限，再运行网关集成测试。
+
+```sh
+OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
+```
+
+## 单网关部署
+
+1. 在 Linux 创建系统账号和组 `openvpn-admin`。安装 `bin/` 下的两个可执行文件到 `/usr/local/bin/`，将 `web/dist/` 的内容安装到 `/usr/local/share/openvpn-management/web/`。
+2. 创建 `/etc/openvpn-management/gateway.env`，写入 `OPENVPN_PUBLIC_HOST=vpn.example.com`。配置管理端 TLS 证书 `admin.crt`、私钥 `admin.key` 和管理员口令文件 `admin-password`。口令至少 12 个字符，限制私钥和口令文件只允许管理服务读取。
+3. 安装 [systemd 单元](deploy/linux/)，启用 IPv4 转发，确保业务网络具有返回 VPN 网段的路由。VPN 转发路径需经过 nftables 策略，避免对该路径启用 flowtable。启用三个单元后，访问管理端的 HTTPS 8443 端口。
+4. 在管理端发布 OpenVPN 配置，创建本地账号并授予领证资格，添加 IPv4 资源与授权，再为设备签发和下载 `.ovpn`。吊销设备会移除网络访问权限、更新 CRL 并断开会话。
+
+LDAP 为可选配置。在 `/etc/openvpn-management/directory.env` 设置 `OPENVPN_LDAP_URL`（`ldaps://`）、`OPENVPN_LDAP_BIND_DN`、`OPENVPN_LDAP_BASE_DN` 和 `OPENVPN_LDAP_PASSWORD_FILE`。LDAP 证书由系统信任库验证。默认读取 `inetOrgPerson`、`organizationalUnit` 和 `groupOfNames`，使用 `entryUUID` 关联稳定 ID。可用 `OPENVPN_LDAP_USER_FILTER`、`OPENVPN_LDAP_DEPARTMENT_FILTER` 和 `OPENVPN_LDAP_GROUP_FILTER` 覆盖筛选条件。

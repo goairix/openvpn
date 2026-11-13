@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenVPN administration API and console
+After=openvpn-gateway.service
+Requires=openvpn-gateway.service
+
+[Service]
+Type=simple
+User=openvpn-admin
+Group=openvpn-admin
+UMask=0077
+StateDirectory=openvpn-admin
+StateDirectoryMode=0700
+EnvironmentFile=-/etc/openvpn-management/directory.env
+ExecStart=/usr/local/bin/openvpn-admin -listen 0.0.0.0:8443 -db /var/lib/openvpn-admin/openvpn.db -password-file /etc/openvpn-management/admin-password -web /usr/local/share/openvpn-management/web -tls-cert /etc/openvpn-management/admin.crt -tls-key /etc/openvpn-management/admin.key
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

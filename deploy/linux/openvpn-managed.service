@@ -1,0 +1,16 @@
+[Unit]
+Description=Managed OpenVPN instance
+After=openvpn-gateway.service
+Requires=openvpn-gateway.service
+ConditionPathExists=/var/lib/openvpn-management/server.conf
+
+[Service]
+Type=notify
+UMask=0077
+ExecStartPre=/usr/local/bin/openvpn-gateway bootstrap tun-vpn
+ExecStartPre=/usr/bin/test -s /var/lib/openvpn-management/crl.pem
+ExecStart=/usr/sbin/openvpn --config /var/lib/openvpn-management/server.conf
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

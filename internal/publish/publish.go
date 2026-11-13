@@ -130,3 +130,8 @@ func covered(prefix netip.Prefix, allowed []netip.Prefix) bool {
 	return covered(netip.PrefixFrom(prefix.Addr(), prefix.Bits()+1), narrower) &&
 		covered(netip.PrefixFrom(netip.AddrFrom4(high), prefix.Bits()+1), narrower)
 }
+
+// Status returns the state reported by the actual gateway.
+func (p *Publisher) Status(ctx context.Context) (gateway.PolicyStatus, error) {
+	return p.gateway.ReadPolicy(ctx)
+}
