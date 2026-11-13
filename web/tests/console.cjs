@@ -23,7 +23,7 @@ async function main() {
     }
     for (const [group, name] of [['网络配置', 'VPN配置'], ['系统配置', '身份集成']]) {
       const section = page.locator('.ant-menu-item-group').filter({ has: page.getByText(group, { exact: true }) })
-      assert.deepEqual(await section.getByRole('menuitem').allTextContents(), [name])
+      assert.deepEqual(await section.getByRole('menuitem').allTextContents(), group==='网络配置'?[name,'站点接入']:[name])
     }
     await go('VPN配置')
     const host = page.getByLabel('客户端连接地址', { exact: true })

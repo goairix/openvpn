@@ -1,0 +1,47 @@
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright-core')
+async function main(){
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH})
+ try{
+  const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:1440,height:1000}})
+  const errors=[];page.on('pageerror',e=>errors.push(e.message))
+  let user={ID:'local:operator',Username:'operator',Admin:true,Modules:['sites','resources']}
+  let sites=[],resources={},resourceSites={},saved
+  await page.route('**/api/**',async route=>{
+   const req=route.request(),path=new URL(req.url()).pathname,method=req.method();let json={}
+   if(path==='/api/session')json={CSRF:'test',User:user}
+   else if(path==='/api/me')json={User:user,Resources:[]}
+   else if(path==='/api/state')json={Data:{Sites:sites,SiteNames:Object.fromEntries(sites.map(s=>[s.ID,s.Name])),Resources:resources,ResourceNames:{nas:'家庭 NAS'},ResourceSites:resourceSites}}
+   else if(path==='/api/sites'&&method==='POST'){saved=req.postDataJSON();sites=[{...saved,ID:'home',CredentialState:'待签发',TunnelIP:'',Online:false}]}
+   else if(path==='/api/sites')json={Sites:sites,Available:true}
+   else if(path==='/api/sites/home/profile'&&method==='POST'){await route.fulfill({contentType:'application/x-openvpn-profile',body:'test-fixture-profile'});return}
+   else if(path==='/api/sites/home/profile'&&method==='DELETE'){sites[0].CredentialState='待签发'}
+   else if(path==='/api/resources'&&method==='POST'){saved=req.postDataJSON();resources={nas:saved.Addresses};resourceSites={nas:saved.SiteID}}
+   else throw Error(path+' '+method)
+   await route.fulfill({json})
+  })
+  await page.goto(new URL('/admin',process.env.OPENVPN_TEST_URL).href)
+  await page.getByRole('menuitem',{name:'站点接入',exact:true}).click()
+  await page.getByRole('button',{name:'添加站点',exact:true}).click()
+  await page.getByLabel('站点名称',{exact:true}).fill('家庭网络')
+  await page.getByLabel('承载 IPv4 网段',{exact:true}).fill('192.168.10.0/24')
+  await page.getByRole('button',{name:'保存并发布',exact:true}).click()
+  await page.getByRole('cell',{name:'家庭网络',exact:true}).waitFor()
+  assert.deepEqual(saved,{Name:'家庭网络',Prefixes:['192.168.10.0/24'],Enabled:true})
+  await page.getByRole('button',{name:'下载配置',exact:true}).click()
+  const download=page.waitForEvent('download');await page.getByRole('button',{name:/确\s*定$/}).click();assert.equal((await download).suggestedFilename(),'site.ovpn')
+  await page.getByRole('menuitem',{name:'资源授权',exact:true}).click()
+  await page.getByRole('button',{name:'添加资源',exact:true}).click()
+  await page.getByLabel('资源名称',{exact:true}).fill('家庭 NAS')
+  await page.getByLabel('IPv4 地址或 CIDR',{exact:true}).fill('192.168.10.20')
+  await page.getByLabel('所属站点',{exact:true}).click()
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:/^家庭网络$/}).click()
+  await page.getByRole('button',{name:/^保\s*存$/}).click()
+  await page.getByRole('cell',{name:'家庭 NAS',exact:true}).waitFor();assert.equal(saved.SiteID,'home')
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/openvpn-site-mobile.png',fullPage:true})
+  user={...user,Modules:['resources']};await page.reload();await page.getByRole('heading',{name:'资源授权',exact:true}).waitFor();assert.equal(await page.getByRole('menuitem',{name:'站点接入',exact:true}).count(),0)
+  assert.deepEqual(errors,[])
+  console.log('PASS: site form, download, resource ownership, mobile rendering and module visibility')
+ }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

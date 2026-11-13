@@ -4,6 +4,7 @@ import { Alert, Avatar, Breadcrumb, Button, Card, ConfigProvider, Dropdown, Empt
 import zhCN from 'antd/locale/zh_CN'
 import 'antd/dist/reset.css'
 import './style.css'
+import { Sites } from './sites'
 import { LDAPSettings } from './ldap'
 import { VPNSettings, type Config } from './vpn'
 import { can, roleName } from './access'
@@ -15,7 +16,7 @@ import { AuditLog, type AuditEvent } from './audit'
 
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type State = {
-  Data: { Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
+  Data: { SiteNames?:Record<string,string>; ResourceSites?:Record<string,string>; Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
   Audit: AuditEvent[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
@@ -146,7 +147,7 @@ function App() {
       if (response.headers.get('Content-Type')?.includes('application/x-openvpn-profile')) {
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
-        link.href=url; link.download='client.ovpn'; link.click()
+        link.href=url; link.download=path.startsWith('sites/')?'site.ovpn':'client.ovpn'; link.click()
         setTimeout(()=>URL.revokeObjectURL(url),1000)
       }
     } finally { await refresh().catch(()=>{}) }
@@ -161,7 +162,7 @@ function App() {
     if (!values || !modal) return
     await act(async()=>{
       if (modal==='account') await mutate('users','POST',values)
-      else if (modal==='resource') await mutate(editingResource?'resources/'+editingResource:'resources',editingResource?'PUT':'POST',{Name:values.Name,Addresses:values.Addresses.split(/[\n,，]+/).map((v:string)=>v.trim()).filter(Boolean)})
+      else if (modal==='resource') await mutate(editingResource?'resources/'+editingResource:'resources',editingResource?'PUT':'POST',{Name:values.Name,SiteID:values.SiteID||'',Addresses:values.Addresses.split(/[\n,，]+/).map((v:string)=>v.trim()).filter(Boolean)})
       else if (modal==='grant') await mutate('grants','POST', {...values,Kind:kind})
       else await mutate('users/'+encodeURIComponent(modal.ID)+'/password','PUT',values)
       setModal(undefined)
@@ -292,8 +293,8 @@ function App() {
             <Tabs activeKey={resourceTab} onChange={key=>{setResourceTab(key);setSearch('')}} items={[
               {key:'resources',label:'资源管理',children:<>
                 {toolbar('搜索资源名称或地址')}
-                <GridTable headings={['资源名称','IPv4 地址 / CIDR','操作']} rows={resources.filter(([id,address])=>matches(names[id]||id,...address)).map(([id,address])=>({
-                  id,cells:[<strong>{names[id]||id}</strong>,<div className="address-list">{address.map(value=><Typography.Text code key={value}>{value}</Typography.Text>)}</div>,<Space size={2}><Button type="link" onClick={()=>{showModal('resource');setEditingResource(id);form.setFieldsValue({Name:names[id],Addresses:address.join('\n')})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="text" danger disabled={busy}>删除</Button></Popconfirm></Space>]
+                <GridTable headings={['资源名称','所属站点','IPv4 地址 / CIDR','操作']} rows={resources.filter(([id,address])=>matches(names[id]||id,...address)).map(([id,address])=>({
+                  id,cells:[<strong>{names[id]||id}</strong>,data?.Data.SiteNames?.[data?.Data.ResourceSites?.[id]||'']||'公网网关',<div className="address-list">{address.map(value=><Typography.Text code key={value}>{value}</Typography.Text>)}</div>,<Space size={2}><Button type="link" onClick={()=>{showModal('resource');setEditingResource(id);form.setFieldsValue({Name:names[id],SiteID:data?.Data.ResourceSites?.[id]||'',Addresses:address.join('\n')})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="text" danger disabled={busy}>删除</Button></Popconfirm></Space>]
                 }))}/>
               </>},
               {key:'grants',label:'授权关系',children:<>
@@ -305,6 +306,7 @@ function App() {
               </>},
             ]}/>
           </Card>}
+          {can(me?.User,'sites') && page==='站点接入' && <Sites send={send} refresh={refresh}/>}
           {can(me?.User,'vpn') && data && page==='VPN配置' && <VPNSettings config={data.Data.Instance} paused={policy?.State==='config-paused'} send={send} onStatusChange={async()=>{await refresh()}}/>}
           {can(me?.User,'directory') && page==='身份集成' && <LDAPSettings csrf={csrf} request={request} onSync={()=>mutate('directory/sync','POST')}/>}
           {can(me?.User,'audit') && page==='操作审计' && <AuditLog events={data?.Audit||[]}/>}
@@ -325,6 +327,7 @@ function App() {
         {(modal==='account'||(modal && typeof modal==='object')) && <Form.Item name="Password" label="密码（至少 8 个字符）" rules={passwordRules}><Input.Password autoComplete="new-password"/></Form.Item>}
         {modal==='resource' && <>
           <Form.Item name="Name" label="资源名称" rules={required}><Input/></Form.Item>
+          <Form.Item name="SiteID" label="所属站点" initialValue=""><Select options={[{value:'',label:'公网网关（直接可达）'},...Object.entries(data?.Data.SiteNames||{}).map(([value,label])=>({value,label}))]}/></Form.Item>
           <Form.Item name="Addresses" label="IPv4 地址或 CIDR" rules={required} extra="每行一个地址或网段，也可使用逗号分隔"><Input.TextArea rows={5} placeholder={"10.20.0.0/24\n10.30.0.8"}/></Form.Item>
         </>}
         {modal==='grant' && <>

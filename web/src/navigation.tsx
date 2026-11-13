@@ -8,6 +8,7 @@ export const pageInfo = {
   '用户管理': { module:'accounts', group:'访问管理', description:'管理平台账号、角色权限及用户可访问的网络资源。', icon:'users' },
   '资源授权': { module:'resources', group:'访问管理', description:'维护 IPv4 网络资源，按用户、部门或目录组授予访问权限。', icon:'resources' },
   'VPN配置': { module:'vpn', group:'网络配置', description:'配置 OpenVPN 网关的连接方式、业务网络与安全策略。', icon:'settings' },
+  '站点接入': { module:'sites', group:'网络配置', description:'连接家庭与分支内网，通过独立节点承载资源访问。', icon:'resources' },
   '身份集成': { module:'directory', group:'系统配置', description:'连接企业 LDAP 目录，配置身份认证与组织同步。', icon:'directory' },
   '我的连接': { module:undefined, group:'个人服务', description:'获取个人 VPN 配置，查看已获授权的网络资源。', icon:'shield' },
 } as const
