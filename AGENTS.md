@@ -10,7 +10,7 @@
 
 ## 实现约束
 
-- 入口放在 `cmd/openvpn-admin` 和 `cmd/openvpn-gateway`，业务逻辑放在 `internal/`，Linux 部署文件放在 `deploy/linux/`。业务状态放在 `internal/domain`，用例和仓储契约放在 `internal/application`，SQL 实现在 `internal/store`。以 `go.mod` 为工具链和依赖的依据，优先复用已有代码和标准库。
+- 入口放在 `cmd/openvpn-admin` 和 `cmd/openvpn-gateway`，业务逻辑放在 `internal/`，Linux 部署文件放在 `deploy/linux/`。业务状态和仓储契约放在 `internal/domain`，用例放在 `internal/application`，SQL 实现在 `internal/store`。以 `go.mod` 为工具链和依赖的依据，优先复用已有代码和标准库。
 - 管理端源码放在 `web/`，通过同源 `/api/` 调用 Go 后端。会话、权限及请求校验由后端执行。提交前端依赖锁文件，构建产物随部署交付。
 - 遵守 Go 代码规范和仓库现有风格。重要的字段、变量、常量和枚举项应注明其业务含义、单位、取值或约束。复杂逻辑应说明设计原因、关键顺序和边界条件。修改行为时同步更新相关注释。
 - 管理后台以普通账号运行。网关执行进程通过权限受限的本机 Unix Socket 接收结构化请求，只执行预定义操作。校验请求中的实例、地址和版本，禁止将外部输入拼接为 Shell 命令。

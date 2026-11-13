@@ -12,21 +12,11 @@ import (
 	"openvpn-management/internal/policy"
 )
 
-// Repository persists a state change, its policy snapshot and audit event atomically.
-type Repository interface {
-	State(context.Context) (domain.State, error)
-	Latest(context.Context) (gateway.Snapshot, error)
-	Policy(context.Context, uint64) (gateway.Snapshot, error)
-	Audit(context.Context) ([]domain.Event, error)
-	Record(context.Context, string, string) error
-	Commit(context.Context, string, string, func(*domain.State, uint64) (gateway.Snapshot, error)) error
-}
-
 // Service exposes management use cases over a repository.
-type Service struct{ repo Repository }
+type Service struct{ repo domain.Repository }
 
 // New wires the application to a persistence adapter.
-func New(repo Repository) *Service { return &Service{repo: repo} }
+func New(repo domain.Repository) *Service { return &Service{repo: repo} }
 
 func (s *Service) State(ctx context.Context) (domain.State, error)      { return s.repo.State(ctx) }
 func (s *Service) Latest(ctx context.Context) (gateway.Snapshot, error) { return s.repo.Latest(ctx) }

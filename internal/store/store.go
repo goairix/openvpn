@@ -27,6 +27,8 @@ type Store struct {
 	postgres bool
 }
 
+var _ domain.Repository = (*Store)(nil)
+
 // Open initializes the database and applies the initial schema.
 func Open(ctx context.Context, path string) (*Store, error) {
 	absolute, err := filepath.Abs(path)
