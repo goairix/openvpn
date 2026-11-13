@@ -29,10 +29,12 @@ import (
 	"openvpn-management/internal/policy"
 	"openvpn-management/internal/publish"
 	"openvpn-management/internal/runtimevpn"
+	"openvpn-management/internal/runtimewg"
 )
 
 // ManagementStore is the application contract used by the administrator API.
 type ManagementStore interface {
+	SaveWireGuard(context.Context, string, domain.WireGuardConfig) error
 	SaveSite(context.Context, string, domain.Site) (domain.Site, error)
 	DeleteSite(context.Context, string, string) error
 	UpdateAccount(context.Context, string, string, *bool, *bool) error
@@ -51,18 +53,19 @@ type ManagementStore interface {
 
 // Options provides administration dependencies and deployment settings.
 type Options struct {
-	DB            ManagementStore
-	Publisher     *publish.Publisher
-	Devices       *credential.Service
-	Directory     directory.LDAP
-	ConfigBarrier func(context.Context, bool) error
-	ConfigReady   func(context.Context) error
-	PublishConfig func(context.Context, instance.Config) error
-	Sessions      func(context.Context) ([]runtimevpn.Session, error)
-	Disconnect    func(context.Context, runtimevpn.SessionTarget) error
-	ReadConfig    func(context.Context) (*instance.Config, error)
-	StaticDir     string
-	SecureCookie  bool
+	DB             ManagementStore
+	Publisher      *publish.Publisher
+	Devices        *credential.Service
+	Directory      directory.LDAP
+	ConfigBarrier  func(context.Context, bool) error
+	ConfigReady    func(context.Context) error
+	PublishConfig  func(context.Context, instance.Config) error
+	WireGuardPeers func(context.Context) ([]runtimewg.PeerStatus, error)
+	Sessions       func(context.Context) ([]runtimevpn.Session, error)
+	Disconnect     func(context.Context, runtimevpn.SessionTarget) error
+	ReadConfig     func(context.Context) (*instance.Config, error)
+	StaticDir      string
+	SecureCookie   bool
 }
 
 type session struct {
@@ -100,6 +103,11 @@ func New(options Options) *app {
 		http.SetCookie(w, &http.Cookie{Name: requestRealm(r).cookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: options.SecureCookie, SameSite: http.SameSiteStrictMode})
 		write(w, 200, struct{}{})
 	})
+	a.route("GET /api/wireguard", a.readWireGuard)
+	a.route("PUT /api/wireguard", a.saveWireGuard)
+	a.route("GET /api/wireguard/peers", a.wireGuardPeers)
+	a.route("POST /api/me/wireguard/profile", a.downloadWireGuard)
+	a.route("DELETE /api/me/wireguard/profile", a.revokeWireGuard)
 	a.route("GET /api/me", a.myVPN)
 	a.route("POST /api/me/profile", a.downloadProfile)
 	a.route("GET /api/directory", a.readLDAP)
@@ -347,7 +355,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 	if activeErr == nil {
 		last.Active = active
 		digest, _ := gateway.SnapshotDigest(desired)
-		if desired.Version == active.Version && digest == active.Digest && !active.Blocked && len(active.Isolated) == 0 {
+		if desired.Version == active.Version && digest == active.Digest && !active.Blocked && !active.ConfigPaused && len(active.Isolated) == 0 && publish.RuntimeConfirmed(desired, active) {
 			last.State = "applied"
 			last.Err = nil
 		} else if last.State == "" || last.DesiredVersion != desired.Version || last.State == "applied" {
@@ -366,7 +374,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 	}
 	if last.Active.ConfigPaused {
 		last.State = "config-paused"
-		message = "VPN 转发已暂停。请前往 OpenVPN 配置预览并重新发布。"
+		message = "VPN 转发已暂停。请检查网关运行状态并重试发布。"
 	}
 	var activeView any = map[string]any{"Version": last.Active.Version}
 	if user.IsSuperAdmin() {

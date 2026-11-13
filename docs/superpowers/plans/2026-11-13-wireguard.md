@@ -169,16 +169,16 @@
 - `GET /api/me` 增加 `WireGuard` 信息：Configured、CredentialState、RoutesNeedUpdate；已下载但新增路由未包含时 RoutesNeedUpdate=true，说明是“需要重新下载并导入”，不声称能检测实际导入。
 - 以上私密下载均 POST+CSRF+no-store；响应文件名按协议固定扩展名，普通配置/状态只含公钥。Options 注入 WG 公开状态能力；站点模块只读自己站点观测，不因此开放全部用户 peer。
 
-- [ ] **先写失败测试** `TestWireGuardAccess`、`TestWireGuardProfileRealm`、`TestWireGuardStatusRedaction`：普通用户/无模块管理员拒绝管理接口；个人端超级管理员 token 也拒绝；模块撤回立即生效；普通管理员不能借凭证操作影响受保护管理员；请求伪造 userID/siteID 不得获取他人 key。
+- [x] **先写失败测试** `TestWireGuardAccess`、`TestWireGuardProfileRealm`、`TestWireGuardStatusRedaction`：普通用户/无模块管理员拒绝管理接口；个人端超级管理员 token 也拒绝；模块撤回立即生效；普通管理员不能借凭证操作影响受保护管理员；请求伪造 userID/siteID 不得获取他人 key。
   ```go
   if personalAdminManagementResponse.Code != http.StatusForbidden { t.Fatal("realm bypass") }
   if strings.Contains(stateBody, privateKey) || strings.Contains(auditBody, privateKey) { t.Fatal("secret leak") }
   if profile.Header().Get("Cache-Control") != "no-store" { t.Fatal("cacheable profile") }
   ```
-- [ ] **观察失败：** `go test ./internal/admin -run 'TestWireGuard' -count=1`，预期新接口/权限尚不存在。
-- [ ] **实现接口和裁剪：** 显式添加路由→模块映射，复用现有角色保护、事务和中文错误呈现；审计记录配置变更、签发、下载、吊销、失败/确认结果，不写配置正文。WG 仅显示握手时间及收发累计量；网关不可达显示未知，不能包装成 OpenVPN 会话，也不提供会误导的“断开会话”按钮。
-- [ ] **验证：** `go test ./internal/admin`、`go test -race ./internal/admin`；检查既有 `/api/me/profile`、站点 `.ovpn`、登录端隔离及中文审计回归。
-- [ ] **提交：** `feat: expose protected WireGuard management and downloads`。
+- [x] **观察失败：** `go test ./internal/admin -run 'TestWireGuard' -count=1`，预期新接口/权限尚不存在。
+- [x] **实现接口和裁剪：** 显式添加路由→模块映射，复用现有角色保护、事务和中文错误呈现；审计记录配置变更、签发、下载、吊销、失败/确认结果，不写配置正文。WG 仅显示握手时间及收发累计量；网关不可达显示未知，不能包装成 OpenVPN 会话，也不提供会误导的“断开会话”按钮。
+- [x] **验证：** `go test ./internal/admin`、`go test -race ./internal/admin`；检查既有 `/api/me/profile`、站点 `.ovpn`、登录端隔离及中文审计回归。
+- [x] **提交：** `feat: expose protected WireGuard management and downloads`。
 
 ### Task 7：Ant Design 配置、站点和个人门户
 

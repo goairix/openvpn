@@ -17,7 +17,9 @@ func permitted(user domain.User, pattern string) bool {
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}", "POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile":
 		return user.Can(domain.ModuleSites)
-	case "GET /api/sessions", "POST /api/sessions/disconnect":
+	case "GET /api/wireguard", "PUT /api/wireguard":
+		return user.Can(domain.ModuleWireGuard)
+	case "GET /api/wireguard/peers", "GET /api/sessions", "POST /api/sessions/disconnect":
 		return user.Can(domain.ModuleSessions)
 	case "POST /api/users", "PATCH /api/users/{id}", "GET /api/users/{id}", "DELETE /api/users/{id}", "PUT /api/users/{id}/password":
 		return user.Can(domain.ModuleAccounts)
@@ -30,7 +32,7 @@ func permitted(user domain.User, pattern string) bool {
 	case "POST /api/config/preview", "PUT /api/config":
 		return user.Can(domain.ModuleVPN)
 	case "POST /api/publish":
-		return user.Can(domain.ModuleSites) || user.Can(domain.ModuleResources) || user.Can(domain.ModuleAccounts) || user.Can(domain.ModuleDirectory) || user.Can(domain.ModuleVPN)
+		return user.Can(domain.ModuleSites) || user.Can(domain.ModuleResources) || user.Can(domain.ModuleAccounts) || user.Can(domain.ModuleDirectory) || user.Can(domain.ModuleVPN) || user.Can(domain.ModuleWireGuard)
 	default:
 		return false
 	}
@@ -83,6 +85,9 @@ func managementView(state domain.State, user domain.User) map[string]any {
 	}
 	if user.Can(domain.ModuleVPN) {
 		data["Instance"] = state.Instance
+	}
+	if user.Can(domain.ModuleWireGuard) {
+		data["WireGuard"] = state.WireGuard
 	}
 	if user.IsSuperAdmin() {
 		data["Devices"] = state.Devices

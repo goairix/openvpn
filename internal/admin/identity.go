@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"openvpn-management/internal/credential"
 	"openvpn-management/internal/directory"
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/policy"
@@ -37,7 +38,7 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	write(w, 200, map[string]any{"User": user, "Destinations": destinations, "Resources": resources, "VPNConfigured": state.Instance != nil})
+	write(w, 200, map[string]any{"User": user, "Destinations": destinations, "Resources": resources, "VPNConfigured": state.Instance != nil, "WireGuard": map[string]any{"Configured": state.WireGuard != nil && state.WireGuard.Enabled, "CredentialState": wireGuardCredentialState(state, user.ID), "RoutesNeedUpdate": credential.WireGuardRoutesNeedUpdate(state, user.ID)}})
 }
 
 func (a *app) ldapSettings(ctx context.Context) (directory.LDAP, error) {

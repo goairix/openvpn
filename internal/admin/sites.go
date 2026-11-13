@@ -4,7 +4,9 @@ import (
 	"io"
 	"net/http"
 	"openvpn-management/internal/domain"
+	"openvpn-management/internal/runtimewg"
 	"sort"
+	"time"
 )
 
 // sitesStatus exposes only site bindings; private profiles use a separate audited POST.
@@ -16,8 +18,11 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	type row struct {
 		domain.Site
-		TunnelIP, CredentialState string
-		Online                    bool
+		TunnelIP, CredentialState   string
+		Online                      bool
+		Available                   bool
+		LastHandshake               time.Time
+		ReceiveBytes, TransmitBytes uint64
 	}
 	online := map[string]bool{}
 	available := false
@@ -28,12 +33,26 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 			online[s.CommonName] = true
 		}
 	}
+	wgAvailable := false
+	wgPeers := map[string]runtimewg.PeerStatus{}
+	if a.options.WireGuardPeers != nil {
+		peers, e := a.options.WireGuardPeers(r.Context())
+		wgAvailable = e == nil
+		if wgAvailable {
+			for _, p := range peers {
+				wgPeers[p.DeviceID] = p
+			}
+		}
+	}
 	rows := []row{}
 	for _, site := range state.Sites {
 		if site.Deleted {
 			continue
 		}
-		item := row{Site: site, CredentialState: "待签发"}
+		item := row{Site: site, CredentialState: "待签发", Available: available}
+		if site.Protocol == domain.ProtocolWireGuard {
+			item.Available = wgAvailable
+		}
 		for _, d := range state.Devices {
 			if d.SiteID == site.ID && d.Revoked {
 				item.CredentialState = "已吊销"
@@ -44,7 +63,14 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			item.TunnelIP = d.TunnelIP.String()
-			item.Online = online[d.ID]
+			if d.Protocol == domain.ProtocolWireGuard {
+				p := wgPeers[d.ID]
+				item.LastHandshake = p.LastHandshake
+				item.ReceiveBytes = p.ReceiveBytes
+				item.TransmitBytes = p.TransmitBytes
+			} else {
+				item.Online = online[d.ID]
+			}
 			item.CredentialState = "有效"
 			if d.Pending {
 				item.CredentialState = "待发布"
@@ -88,6 +114,10 @@ func (a *app) siteProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/x-openvpn-profile")
 	w.Header().Set("Content-Disposition", `attachment; filename="site.ovpn"`)
+	if delivery.Protocol == domain.ProtocolWireGuard {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="home-site.conf"`)
+	}
 	_, _ = io.WriteString(w, delivery.Profile)
 }
 func (a *app) revokeSiteProfile(w http.ResponseWriter, r *http.Request) {

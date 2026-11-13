@@ -71,7 +71,7 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 		}
 	}
 	result.Active = active
-	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && !active.ConfigPaused && len(active.Isolated) == 0 && runtimeConfirmed(desired, active) {
+	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && !active.ConfigPaused && len(active.Isolated) == 0 && RuntimeConfirmed(desired, active) {
 		result.State = "applied"
 		return result
 	}
@@ -141,7 +141,8 @@ func (p *Publisher) Status(ctx context.Context) (gateway.PolicyStatus, error) {
 	return p.gateway.ReadPolicy(ctx)
 }
 
-func runtimeConfirmed(desired gateway.Snapshot, active gateway.PolicyStatus) bool {
+// RuntimeConfirmed checks the protocol readback in addition to the firewall receipt.
+func RuntimeConfirmed(desired gateway.Snapshot, active gateway.PolicyStatus) bool {
 	if active.Runtime == nil {
 		return desired.WireGuard == nil
 	}

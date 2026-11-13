@@ -66,7 +66,7 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		}
 		return "VPN 凭证（账号未留存）"
 	}
-	moduleNames := map[string]string{"sites": "站点接入", "accounts": "用户管理", "resources": "资源授权", "sessions": "在线会话", "vpn": "VPN 配置", "directory": "身份集成", "audit": "操作审计"}
+	moduleNames := map[string]string{"wireguard": "WireGuard 配置", "sites": "站点接入", "accounts": "用户管理", "resources": "资源授权", "sessions": "在线会话", "vpn": "VPN 配置", "directory": "身份集成", "audit": "操作审计"}
 	result := make([]auditEntry, 0, len(events))
 	for _, event := range events {
 		entry := auditEntry{Event: event, ActorName: userName(event.Actor), Operation: "其他操作", Target: "—", Result: "recorded"}
@@ -182,6 +182,11 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		case "directory.configure", "directory.sync":
 			entry.Operation = map[string]string{"directory.configure": "更新 LDAP 设置", "directory.sync": "同步目录用户"}[code]
 			entry.Target = "身份集成"
+		case "wireguard.configure":
+			entry.Operation, entry.Target, entry.Detail = "保存 WireGuard 配置", "WireGuard 配置", "请以网关确认的发布状态为准"
+		case "wireguard.profile.issue", "wireguard.profile.activate", "wireguard.profile.download":
+			entry.Operation = map[string]string{"wireguard.profile.issue": "申请 WireGuard 凭证", "wireguard.profile.activate": "启用 WireGuard 凭证", "wireguard.profile.download": "生成 WireGuard 配置"}[code]
+			entry.Target = credentialOwner(id)
 		case "openvpn.configure", "openvpn.rollback", "openvpn.reconcile":
 			entry.Operation = map[string]string{"openvpn.configure": "保存 VPN 配置", "openvpn.rollback": "回滚 VPN 配置", "openvpn.reconcile": "同步网关配置"}[code]
 			entry.Target, entry.Detail = "VPN 配置", "此记录不代表网关最终生效状态，请以当前 VPN 状态为准"

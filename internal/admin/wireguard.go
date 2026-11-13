@@ -1,0 +1,122 @@
+package admin
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"openvpn-management/internal/domain"
+	"openvpn-management/internal/runtimewg"
+)
+
+func (a *app) readWireGuard(w http.ResponseWriter, r *http.Request) {
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	write(w, 200, state.WireGuard)
+}
+func (a *app) saveWireGuard(w http.ResponseWriter, r *http.Request) {
+	var config domain.WireGuardConfig
+	if !decode(w, r, &config) {
+		return
+	}
+	if err := a.options.DB.SaveWireGuard(r.Context(), principal(r).ID, config); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	a.publish(w, r)
+}
+func wireGuardCredentialState(state domain.State, userID string) string {
+	status := "待签发"
+	for _, d := range state.Devices {
+		if d.UserID != userID || d.SiteID != "" || d.Protocol != domain.ProtocolWireGuard {
+			continue
+		}
+		if d.Revoked {
+			status = "已吊销"
+			continue
+		}
+		if d.Pending {
+			return "待发布"
+		}
+		if !d.Enabled {
+			return "待吊销"
+		}
+		return "有效"
+	}
+	return status
+}
+func (a *app) downloadWireGuard(w http.ResponseWriter, r *http.Request) {
+	if a.options.Devices == nil {
+		fail(w, 409, errors.New("WireGuard 网关未配置"))
+		return
+	}
+	// Identity comes solely from the session, never from request parameters.
+	delivery, err := a.options.Devices.DownloadForProtocol(r.Context(), principal(r).ID, domain.ProtocolWireGuard)
+	if err != nil {
+		fail(w, 409, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="home.conf"`)
+	_, _ = io.WriteString(w, delivery.Profile)
+}
+func (a *app) revokeWireGuard(w http.ResponseWriter, r *http.Request) {
+	if a.options.Devices == nil {
+		fail(w, 409, errors.New("WireGuard 网关未配置"))
+		return
+	}
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	for _, d := range state.Devices {
+		if d.UserID == principal(r).ID && d.SiteID == "" && d.Protocol == domain.ProtocolWireGuard && !d.Revoked {
+			if err = a.options.Devices.Revoke(r.Context(), d.ID, principal(r).ID); err != nil {
+				fail(w, 409, err)
+				return
+			}
+		}
+	}
+	write(w, 200, struct{}{})
+}
+
+// WireGuard reports observations, not connection sessions; a quiet peer is not proven offline.
+func (a *app) wireGuardPeers(w http.ResponseWriter, r *http.Request) {
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	type row struct {
+		runtimewg.PeerStatus
+		Name, Username, SiteID, TunnelIP string
+	}
+	rows := []row{}
+	available := false
+	if a.options.WireGuardPeers != nil {
+		peers, e := a.options.WireGuardPeers(r.Context())
+		available = e == nil
+		if available {
+			for _, p := range peers {
+				for _, d := range state.Devices {
+					if d.ID != p.DeviceID || d.Protocol != domain.ProtocolWireGuard || d.Revoked {
+						continue
+					}
+					u := state.User(d.UserID)
+					name := u.DisplayName
+					if name == "" {
+						name = u.Username
+					}
+					if d.SiteID != "" {
+						name = state.Sites[d.SiteID].Name
+					}
+					rows = append(rows, row{PeerStatus: p, Name: name, Username: u.Username, SiteID: d.SiteID, TunnelIP: d.TunnelIP.String()})
+				}
+			}
+		}
+	}
+	write(w, 200, map[string]any{"Available": available, "Peers": rows})
+}
