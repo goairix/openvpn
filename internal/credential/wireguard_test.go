@@ -10,6 +10,7 @@ import (
 	"openvpn-management/internal/runtime/wireguard"
 	"openvpn-management/internal/store"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -287,5 +288,52 @@ func TestDeletedNodeAddressRelease(t *testing.T) {
 	st, _ = app.State(ctx)
 	if st.Sites[n.ID].TunnelAddress.IsValid() {
 		t.Fatal("reservation not released")
+	}
+}
+
+func TestConcurrentNodeDownloads(t *testing.T) {
+	ctx := context.Background()
+	first, app, wg := wgService(t)
+	node, err := app.SaveSite(ctx, "local:admin", domain.Site{Name: "compute", Protocol: domain.ProtocolWireGuard, AccessMode: domain.SiteAccessTunnel, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Independent service locks model two controllers; their repository and key runtime are shared.
+	second := &Service{DB: app, WireGuard: &wgStub{keys: wg.keys}, Publish: first.Publish}
+	var workers sync.WaitGroup
+	results := make(chan Delivery, 2)
+	for _, service := range []*Service{first, second} {
+		workers.Go(func() {
+			for attempt := 0; attempt < 8; attempt++ {
+				delivery, err := service.DownloadForSite(ctx, "local:admin", node.ID)
+				if err == nil {
+					results <- delivery
+					return
+				}
+			}
+			t.Error("concurrent download never settled")
+		})
+	}
+	workers.Wait()
+	close(results)
+	ids := map[string]bool{}
+	for d := range results {
+		ids[d.DeviceID] = true
+	}
+	st, err := app.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := 0
+	for _, d := range st.Devices {
+		if d.SiteID == node.ID && !d.Revoked {
+			active++
+			if d.TunnelIP != node.TunnelAddress || d.Pending || !d.Enabled {
+				t.Fatal("invalid active node binding", d.ID)
+			}
+		}
+	}
+	if len(ids) != 1 || active != 1 {
+		t.Fatal("duplicate node identities", len(ids), active)
 	}
 }

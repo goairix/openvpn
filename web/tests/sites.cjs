@@ -4,15 +4,17 @@ async function main(){
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH})
  try{
   const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:1440,height:1000}})
+  page.setDefaultTimeout(7000)
   const errors=[];page.on('pageerror',e=>errors.push(e.message))
   let user={ID:'local:operator',Username:'operator',Admin:true,Modules:['sites','resources']}
-  let sites=[],resources={},resourceSites={},saved
+  let sites=[],resources={},resourceSites={},saved,deleteAttempts=0
   await page.route('**/api/**',async route=>{
    const req=route.request(),path=new URL(req.url()).pathname,method=req.method();let json={}
    if(path==='/api/session')json={CSRF:'test',User:user}
    else if(path==='/api/me')json={User:user,Resources:[]}
    else if(path==='/api/state')json={Data:{SiteOptions:sites,Sites:sites,SiteNames:Object.fromEntries(sites.map(s=>[s.ID,s.Name])),Resources:resources,ResourceNames:{nas:'家庭 NAS'},ResourceSites:resourceSites}}
    else if(path==='/api/sites'&&method==='POST'){saved=req.postDataJSON();sites=[{...saved,ID:'home',TunnelAddress:'10.68.0.2',CredentialState:'待签发',TunnelIP:'',Online:false}]}
+   else if(path==='/api/sites/home'&&method==='DELETE'){if(++deleteAttempts===1){sites[0]={...sites[0],Deleted:true,Enabled:false};await route.fulfill({status:409,json:{Error:'测试：清理确认失败'}});return};sites=[]}
    else if(path==='/api/sites')json={Sites:sites,Available:true}
    else if(path==='/api/sites/home/profile'&&method==='POST'){await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef.ovpn"'},contentType:'application/x-openvpn-profile',body:'test-fixture-profile'});return}
    else if(path==='/api/sites/home/profile'&&method==='DELETE'){sites[0].CredentialState='待签发'}
@@ -49,8 +51,21 @@ async function main(){
   await page.getByLabel('资源名称',{exact:true}).fill('Compute service')
   await page.getByLabel('关联节点',{exact:true}).click();await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:/^Compute$/}).click()
   assert.equal(await page.getByLabel('IPv4 地址或 CIDR',{exact:true}).inputValue(),'10.68.0.2/32')
+  await page.locator('textarea[readonly]').waitFor()
   assert.equal(await page.getByLabel('IPv4 地址或 CIDR',{exact:true}).getAttribute('readonly'),'')
   await page.getByRole('button',{name:/^取\s*消$/}).click();await page.getByRole('menuitem',{name:'接入节点',exact:true}).click()
+  await page.getByRole('button',{name:'Windows 部署包',exact:true}).click()
+  await page.getByText(/运行 install.ps1/).waitFor()
+  assert.equal(await page.getByText(/自动设置接口/).count(),0)
+  await page.getByRole('button',{name:/^取\s*消$/}).click()
+  await page.getByRole('button',{name:'删除',exact:true}).click();await page.getByRole('button',{name:/确\s*定$/}).click()
+  await page.getByText('删除待清理',{exact:true}).waitFor()
+  await page.reload();await page.getByRole('menuitem',{name:'接入节点',exact:true}).click();await page.getByText('删除待清理',{exact:true}).waitFor()
+  const pendingRow=page.getByRole('row').filter({hasText:'Compute'})
+  assert.equal(await pendingRow.getByRole('button',{name:'编辑',exact:true}).count(),0)
+  assert.equal(await pendingRow.getByRole('button',{name:'Windows 部署包',exact:true}).count(),0)
+  await pendingRow.getByRole('button',{name:'重试删除',exact:true}).click()
+  await page.getByText('删除待清理',{exact:true}).waitFor({state:'hidden'})
   await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'添加节点',exact:true}).click();await page.getByLabel('节点名称',{exact:true}).waitFor();await page.screenshot({path:'/tmp/openvpn-site-mobile.png',fullPage:true,animations:'disabled'})
   user={...user,Modules:['resources']};await page.reload();await page.getByRole('heading',{name:'资源授权',exact:true}).waitFor();assert.equal(await page.getByRole('menuitem',{name:'接入节点',exact:true}).count(),0)
   assert.deepEqual(errors,[])

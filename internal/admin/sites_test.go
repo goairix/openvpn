@@ -3,9 +3,11 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"net/netip"
 	"openvpn-management/internal/application"
+	"openvpn-management/internal/credential"
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/publish"
 	"openvpn-management/internal/store"
@@ -43,7 +45,14 @@ func TestSiteResourceAPI(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	app := New(Options{DB: service, Publisher: publish.New(service, &wgAPIGateway{})})
+	cleanupFailed := false
+	devices := &credential.Service{DB: service, Publish: func(context.Context) error {
+		if cleanupFailed {
+			return errors.New("confirmation lost")
+		}
+		return nil
+	}}
+	app := New(Options{DB: service, Publisher: publish.New(service, &wgAPIGateway{}), Devices: devices})
 	r := httptest.NewRequest("POST", "/api/session", strings.NewReader(`{"Username":"admin","Password":"test-password"}`))
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, r)
@@ -53,7 +62,7 @@ func TestSiteResourceAPI(t *testing.T) {
 	cookie := w.Result().Cookies()[0]
 	var login struct{ CSRF string }
 	json.Unmarshal(w.Body.Bytes(), &login)
-	call := func(method, path, body string, code int) {
+	call := func(method, path, body string, code int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
 		r.AddCookie(cookie)
@@ -63,6 +72,7 @@ func TestSiteResourceAPI(t *testing.T) {
 		if w.Code != code {
 			t.Fatalf("%s %s %d %s", method, path, w.Code, w.Body)
 		}
+		return w
 	}
 	call("POST", "sites", `{"Name":"家","Prefixes":["192.168.10.0/24"],"Enabled":true}`, 200)
 	state, _ := service.State(ctx)
@@ -92,6 +102,28 @@ func TestSiteResourceAPI(t *testing.T) {
 	call("POST", "resources", `{"Name":"User","Addresses":["10.68.0.3"]}`, 400)
 	call("POST", "resources", `{"Name":"Pool","SiteID":"`+id+`","Addresses":["10.68.0.0/24"]}`, 400)
 	call("POST", "resources", `{"Name":"Wrong","SiteID":"`+id+`","Addresses":["10.68.0.3"]}`, 400)
+	st, _ = service.State(ctx)
+	for resourceID := range st.Resources {
+		call("DELETE", "resources/"+resourceID, "", 200)
+	}
+	cleanupFailed = true
+	call("DELETE", "sites/"+id, "", 409)
+	var pending struct{ Sites []domain.Site }
+	if err := json.Unmarshal(call("GET", "sites", "", 200).Body.Bytes(), &pending); err != nil {
+		t.Fatal(err)
+	}
+	if len(pending.Sites) != 1 || !pending.Sites[0].Deleted || pending.Sites[0].ID != id {
+		t.Fatal("failed cleanup disappeared", pending)
+	}
+	cleanupFailed = false
+	call("DELETE", "sites/"+id, "", 200)
+	if err := json.Unmarshal(call("GET", "sites", "", 200).Body.Bytes(), &pending); err != nil {
+		t.Fatal(err)
+	}
+	if len(pending.Sites) != 0 {
+		t.Fatal("completed cleanup still visible", pending)
+	}
+
 }
 
 func TestNodeOptionsRedaction(t *testing.T) {

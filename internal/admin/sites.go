@@ -9,6 +9,7 @@ import (
 	"openvpn-management/internal/domain"
 	"openvpn-management/internal/runtime/wireguard"
 	"reflect"
+	"slices"
 	"sort"
 	"time"
 )
@@ -50,7 +51,8 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := []row{}
 	for _, site := range state.Sites {
-		if site.Deleted {
+		// A failed deletion remains visible until both the reservation and all keys are cleared.
+		if site.Deleted && !site.TunnelAddress.IsValid() && !slices.ContainsFunc(state.Devices, func(d domain.Device) bool { return d.SiteID == site.ID && !d.Revoked }) {
 			continue
 		}
 		item := row{Site: site, CredentialState: "待签发", Available: available}
