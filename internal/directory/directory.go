@@ -1,0 +1,137 @@
+// Package directory synchronizes external identity sources into the VPN account store.
+package directory
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"openvpn-management/internal/store"
+)
+
+var sourceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,48}$`)
+
+// Source returns a complete, validated directory snapshot or an error.
+type Source interface {
+	Fetch(context.Context) (Snapshot, error)
+}
+
+// User is a directory record identified by its stable external ID.
+type User struct {
+	ID          string
+	Username    string
+	DisplayName string
+	Disabled    bool
+	Departments []string
+	Groups      []string
+}
+
+// Snapshot represents one successful directory read.
+type Snapshot struct {
+	Source          string
+	Users           []User
+	Departments     map[string]string
+	DepartmentNames map[string]string
+	Groups          map[string]string
+}
+
+// Sync replaces the visible memberships of one source, preserving local users.
+func Sync(ctx context.Context, db *store.Store, source Source, actor string) error {
+	snapshot, err := source.Fetch(ctx)
+	if err != nil {
+		return err
+	}
+	if !sourceName.MatchString(snapshot.Source) {
+		return fmt.Errorf("invalid directory source")
+	}
+	key := func(id string) string {
+		return "directory:" + snapshot.Source + ":" + base64.RawURLEncoding.EncodeToString([]byte(id))
+	}
+	return db.Update(ctx, actor, "directory.sync "+snapshot.Source, func(state *store.State) error {
+		if state.DepartmentParents == nil {
+			state.DepartmentParents = make(map[string]string)
+		}
+		if state.DepartmentNames == nil {
+			state.DepartmentNames = make(map[string]string)
+		}
+		if state.Groups == nil {
+			state.Groups = make(map[string]string)
+		}
+		if state.Memberships == nil {
+			state.Memberships = make(map[string]store.Membership)
+		}
+		for department, parent := range snapshot.Departments {
+			if department == "" || (parent != "" && !hasDepartment(snapshot, parent)) {
+				return fmt.Errorf("incomplete department hierarchy")
+			}
+			parentID := ""
+			if parent != "" {
+				parentID = key(parent)
+			}
+			state.DepartmentParents[key(department)] = parentID
+			state.DepartmentNames[key(department)] = snapshot.DepartmentNames[department]
+		}
+		for id, name := range snapshot.Groups {
+			if id == "" {
+				return fmt.Errorf("empty directory group ID")
+			}
+			state.Groups[key(id)] = name
+		}
+		existing := make(map[string]int)
+		for i := range state.Users {
+			user := &state.Users[i]
+			if user.Source == snapshot.Source {
+				user.NeedsReview = true
+				existing[user.ID] = i
+			}
+		}
+		seen := make(map[string]bool)
+		for _, entry := range snapshot.Users {
+			if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Username) == "" || seen[entry.ID] {
+				return fmt.Errorf("incomplete or duplicate directory user")
+			}
+			seen[entry.ID] = true
+			id := key(entry.ID)
+			user := store.User{ID: id, Source: snapshot.Source, ExternalID: entry.ID, Enabled: !entry.Disabled}
+			if index, ok := existing[id]; ok {
+				user = state.Users[index]
+			}
+			user.Username, user.DisplayName, user.NeedsReview = entry.Username, entry.DisplayName, false
+			if entry.Disabled {
+				user.Enabled, user.Eligible = false, false
+				for i := range state.Devices {
+					if state.Devices[i].UserID == id {
+						state.Devices[i].Enabled = false
+					}
+				}
+			}
+			if index, ok := existing[id]; ok {
+				state.Users[index] = user
+			} else {
+				state.Users = append(state.Users, user)
+			}
+			membership := store.Membership{}
+			for _, department := range entry.Departments {
+				if !hasDepartment(snapshot, department) {
+					return fmt.Errorf("directory user references an unknown department")
+				}
+				membership.Departments = append(membership.Departments, key(department))
+			}
+			for _, group := range entry.Groups {
+				if _, ok := snapshot.Groups[group]; !ok {
+					return fmt.Errorf("directory user references an unknown group")
+				}
+				membership.Groups = append(membership.Groups, key(group))
+			}
+			state.Memberships[id] = membership
+		}
+		return nil
+	})
+}
+
+func hasDepartment(snapshot Snapshot, id string) bool {
+	_, ok := snapshot.Departments[id]
+	return ok
+}

@@ -18,6 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"openvpn-management/internal/gateway"
+	"openvpn-management/internal/instance"
 	"openvpn-management/internal/policy"
 )
 
@@ -32,10 +33,11 @@ type User struct {
 	Username    string
 	DisplayName string
 	// Source and ExternalID are empty for locally managed accounts.
-	Source     string
-	ExternalID string
-	Enabled    bool
-	Eligible   bool
+	Source      string
+	ExternalID  string
+	Enabled     bool
+	Eligible    bool
+	NeedsReview bool
 }
 
 // State is the consistent business view used to build the next policy snapshot.
@@ -43,9 +45,13 @@ type State struct {
 	Users             []User
 	Devices           []policy.Device
 	DepartmentParents map[string]string
+	DepartmentNames   map[string]string
+	Groups            map[string]string
 	Memberships       map[string]Membership
 	Resources         map[string]netip.Prefix
 	Grants            []policy.Grant
+	ResourceNames     map[string]string
+	Instance          *instance.Config
 }
 
 // Membership holds internal IDs for one user's directory memberships.
@@ -224,4 +230,10 @@ func (s *Store) Policy(ctx context.Context, version uint64) (gateway.Snapshot, e
 		return snapshot, err
 	}
 	return snapshot, json.Unmarshal(body, &snapshot)
+}
+
+// Record appends an audit event for a read-side operation such as profile delivery.
+func (s *Store) Record(ctx context.Context, actor, action string) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)", time.Now().UTC().Format(time.RFC3339Nano), actor, action)
+	return err
 }
