@@ -57,6 +57,7 @@ type Options struct {
 	ConfigReady   func(context.Context) error
 	PublishConfig func(context.Context, instance.Config) error
 	Sessions      func(context.Context) ([]runtimevpn.Session, error)
+	Disconnect    func(context.Context, runtimevpn.SessionTarget) error
 	ReadConfig    func(context.Context) (*instance.Config, error)
 	StaticDir     string
 	SecureCookie  bool
@@ -104,6 +105,7 @@ func New(options Options) *app {
 	a.route("PUT /api/users/{id}/password", a.resetPassword)
 	a.route("GET /api/state", a.state)
 	a.route("GET /api/sessions", a.sessionsStatus)
+	a.route("POST /api/sessions/disconnect", a.disconnectSession)
 	a.route("POST /api/users", a.createUser)
 	a.route("PATCH /api/users/{id}", a.updateUser)
 	a.route("GET /api/users/{id}", a.userDetail)

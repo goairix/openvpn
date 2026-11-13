@@ -84,17 +84,28 @@ func openVPNReady(output string) bool {
 }
 
 func (r *Runtime) management(ctx context.Context, command string) (string, error) {
-	socket := filepath.Join(r.dir, "management.sock")
-	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", socket)
+	conn, err := r.managementConn(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer conn.Close()
+	return managementCommand(conn, bufio.NewScanner(conn), command)
+}
+
+func (r *Runtime) managementConn(ctx context.Context) (net.Conn, error) {
+	socket := filepath.Join(r.dir, "management.sock")
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return nil, err
+	}
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	return conn, nil
+}
+
+func managementCommand(conn net.Conn, reader *bufio.Scanner, command string) (string, error) {
 	if _, err := fmt.Fprintln(conn, command); err != nil {
 		return "", err
 	}
-	reader := bufio.NewScanner(conn)
 	var output strings.Builder
 	for reader.Scan() {
 		line := reader.Text()
@@ -139,6 +150,12 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(response{Sessions: sessions})
+	})
+	mux.HandleFunc("POST /sessions/disconnect", func(w http.ResponseWriter, request *http.Request) {
+		var target SessionTarget
+		r.handle(w, request, &target, func(ctx context.Context) (response, error) {
+			return response{}, r.disconnect(ctx, target)
+		})
 	})
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, request *http.Request) {
 		r.mu.Lock()

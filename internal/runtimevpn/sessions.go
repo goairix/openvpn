@@ -1,6 +1,7 @@
 package runtimevpn
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net/http"
@@ -11,12 +12,29 @@ import (
 
 // Session describes a live OpenVPN connection. Traffic counters are in bytes.
 type Session struct {
+	ClientID      string // OpenVPN client-instance ID, unique within one daemon lifetime; empty if unsupported.
 	CommonName    string
 	RemoteAddress string
 	TunnelIP      string
 	ConnectedAt   time.Time
 	BytesReceived uint64
 	BytesSent     uint64
+}
+
+// SessionTarget guards a disconnect against a stale row or a reused client ID after restart.
+type SessionTarget struct {
+	ClientID      string
+	CommonName    string
+	RemoteAddress string
+	ConnectedAt   time.Time
+}
+
+func (s SessionTarget) Validate() error {
+	id, err := strconv.ParseUint(s.ClientID, 10, 64)
+	if err != nil || strconv.FormatUint(id, 10) != s.ClientID || s.CommonName == "" || len(s.CommonName) > 256 || s.RemoteAddress == "" || len(s.RemoteAddress) > 256 || s.ConnectedAt.IsZero() {
+		return fmt.Errorf("invalid session identity")
+	}
+	return nil
 }
 
 func parseSessions(output string) ([]Session, error) {
@@ -41,7 +59,7 @@ func parseSessions(output string) ([]Session, error) {
 			}
 			value := func(name string) string {
 				i := columns[name]
-				if i >= len(fields) {
+				if i == 0 || i >= len(fields) {
 					return ""
 				}
 				return fields[i]
@@ -53,7 +71,7 @@ func parseSessions(output string) ([]Session, error) {
 			if name == "" || err != nil || recvErr != nil || sendErr != nil {
 				return nil, fmt.Errorf("incomplete OpenVPN client status row")
 			}
-			result = append(result, Session{CommonName: name, RemoteAddress: value("Real Address"), TunnelIP: value("Virtual Address"), ConnectedAt: time.Unix(start, 0).UTC(), BytesReceived: received, BytesSent: sent})
+			result = append(result, Session{ClientID: value("Client ID"), CommonName: name, RemoteAddress: value("Real Address"), TunnelIP: value("Virtual Address"), ConnectedAt: time.Unix(start, 0).UTC(), BytesReceived: received, BytesSent: sent})
 		}
 	}
 	if columns == nil {
@@ -67,4 +85,38 @@ func (c Client) Sessions(ctx context.Context) ([]Session, error) {
 	var data response
 	err := c.Gateway.Do(ctx, http.MethodGet, "/sessions", nil, &data)
 	return data.Sessions, err
+}
+
+// Disconnect ends only the selected connection; its certificate and grants remain valid.
+func (c Client) Disconnect(ctx context.Context, target SessionTarget) error {
+	_, err := c.call(ctx, "/sessions/disconnect", target)
+	return err
+}
+
+func (r *Runtime) disconnect(ctx context.Context, target SessionTarget) error {
+	if err := target.Validate(); err != nil {
+		return err
+	}
+	conn, err := r.managementConn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// Use one connection for lookup and kill: a daemon restart must not redirect the kill to a new process.
+	reader := bufio.NewScanner(conn)
+	output, err := managementCommand(conn, reader, "status 3")
+	if err != nil {
+		return err
+	}
+	live, err := parseSessions(output)
+	if err != nil {
+		return err
+	}
+	for _, session := range live {
+		if session.ClientID == target.ClientID && session.CommonName == target.CommonName && session.RemoteAddress == target.RemoteAddress && session.ConnectedAt.Equal(target.ConnectedAt) {
+			_, err := managementCommand(conn, reader, "client-kill "+target.ClientID)
+			return err
+		}
+	}
+	return fmt.Errorf("会话已结束或已变化，请刷新列表")
 }

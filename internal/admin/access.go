@@ -14,7 +14,7 @@ func permitted(user domain.User, pattern string) bool {
 		return user.Admin
 	case "PUT /api/users/{id}/modules":
 		return user.IsSuperAdmin()
-	case "GET /api/sessions":
+	case "GET /api/sessions", "POST /api/sessions/disconnect":
 		return user.Can(domain.ModuleSessions)
 	case "POST /api/users", "PATCH /api/users/{id}", "GET /api/users/{id}", "DELETE /api/users/{id}", "PUT /api/users/{id}/password":
 		return user.Can(domain.ModuleAccounts)
