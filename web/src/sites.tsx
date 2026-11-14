@@ -1,7 +1,8 @@
 import {useEffect,useState} from 'react'
-import {Alert,Button,Card,Form,Input,Modal,Popconfirm,Space,Select,Switch,Table,Tag,Typography} from 'antd'
+import {Alert,Button,Card,Dropdown,Form,Input,Modal,Popconfirm,Space,Select,Switch,Table,Tag,Typography} from 'antd'
 
 import {handshake} from './wireguard'
+import {bytes,Icon} from './ui'
 
 type Site={Deleted?:boolean;AccessMode?:'lan'|'tunnel';TunnelAddress?:string;DeploymentID?:string;Protocol?:'openvpn'|'wireguard';Available?:boolean;LastHandshake?:string;ReceiveBytes?:number;TransmitBytes?:number;ID:string;Name:string;Prefixes:string[];Enabled:boolean;TunnelIP:string;CredentialState:string;Online:boolean}
 export function Sites({send,refresh}:{send:(path:string,method:string,body?:unknown)=>Promise<Response>;refresh:()=>Promise<void>}){
@@ -12,6 +13,7 @@ export function Sites({send,refresh}:{send:(path:string,method:string,body?:unkn
  const protocol=Form.useWatch('Protocol',form),mode=Form.useWatch('AccessMode',form)
  const [windowsSite,setWindowsSite]=useState<Site>()
  const [windowsForm]=Form.useForm()
+ const [confirmation,confirmationHolder]=Modal.useModal()
  const load=async()=>setData(await(await send('sites','GET')).json())
  useEffect(()=>{let active=true;const poll=async()=>{try{const next=await(await send('sites','GET')).json();if(active)setData(next)}catch{if(active)setData(d=>({...d,Available:false}))}};void poll();const timer=setInterval(poll,10000);return()=>{active=false;clearInterval(timer)}},[])
  const act=async(work:()=>Promise<void>)=>{setBusy(true);setError('');try{await work()}catch(e){setError(e instanceof Error?e.message:'操作失败')}finally{await load().catch(()=>{});await refresh();setBusy(false)}}
@@ -19,23 +21,23 @@ export function Sites({send,refresh}:{send:(path:string,method:string,body?:unkn
  const download=async(site:Site,windows=false,lanAddress?:string)=>{const response=await send('sites/'+site.ID+'/profile'+(windows?'?format=windows':''),'POST',windows?{LanAddress:lanAddress||''}:undefined);const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download=response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]||'node-config';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
  return <Space orientation="vertical" size="large" style={{width:'100%'}}>
-  <Alert type="info" showIcon title="专用接入节点" description="通过隧道地址访问节点本机，或通过节点访问指定内网资源。普通用户电脑仅作为访问端，不能作为被授权目标。"/>
+  {confirmationHolder}
   {error&&<Alert type="error" showIcon title={error}/>}
-  <Card className="table-card" title="接入节点" extra={<Space><Button onClick={()=>void act(load)} loading={busy}>刷新</Button><Button type="primary" onClick={()=>edit({Enabled:true,Prefixes:[]})}>添加节点</Button></Space>}>
-   <Table rowKey="ID" scroll={{x:1000}} dataSource={data.Sites} columns={[
-    {title:'节点名称',dataIndex:'Name',render:name=><strong>{name}</strong>},
-    {title:'协议',render:(_,s:Site)=><Tag>{s.Protocol==='wireguard'?'WireGuard':'OpenVPN'}</Tag>},
-    {title:'访问方式',render:(_,s:Site)=>s.AccessMode==='tunnel'?'隧道地址访问':'内网资源访问'},
-    {title:'访问地址 / 承载网段',render:(_,s:Site)=><Space orientation="vertical">{(s.AccessMode==='tunnel'?[s.TunnelAddress||s.TunnelIP]:(s.Prefixes||[])).map(p=><Typography.Text code key={p}>{p}</Typography.Text>)}</Space>},
-    {title:'节点状态',render:(_,s:Site)=><Tag color={s.Deleted?'orange':s.Enabled?'green':undefined}>{s.Deleted?'删除待清理':s.Enabled?'启用':'停用'}</Tag>},
-    {title:'节点连接',render:(_,s:Site)=><Space orientation="vertical">{s.Protocol==='wireguard'?<Typography.Text>{s.Available?'最近握手：'+handshake(s.LastHandshake):'未知'}</Typography.Text>:<Tag color={(s.Available??data.Available)&&s.Online?'green':undefined}>{!(s.Available??data.Available)?'未知':s.Online?'在线':'离线'}</Tag>}{s.Protocol==='wireguard'&&s.Available&&<Typography.Text type='secondary'>接收 {s.ReceiveBytes||0} / 发送 {s.TransmitBytes||0} 字节</Typography.Text>}<Typography.Text type="secondary">{s.TunnelIP||'尚未分配'}</Typography.Text></Space>},
-    {title:'凭证',dataIndex:'CredentialState'},
-    {title:'操作',render:(_,s:Site)=>s.Deleted?<Button type="link" danger disabled={busy} onClick={()=>void act(async()=>{await send('sites/'+s.ID,'DELETE')})}>重试删除</Button>:<Space wrap size={0}>
-     <Button type="link" onClick={()=>edit(s)}>编辑</Button>
+  <Card className="table-card node-card" title={<Space>节点列表<span className="count">{data.Sites.length}</span></Space>} extra={<Space><Button icon={<Icon name="refresh"/>} onClick={()=>void act(load)} loading={busy}>刷新</Button><Button type="primary" onClick={()=>edit({Enabled:true,Prefixes:[]})}>添加节点</Button></Space>}>
+   <Typography.Text type="secondary">仅专用节点可作为授权目标；普通用户电脑只用于发起访问。</Typography.Text>
+   <Table rowKey="ID" tableLayout="fixed" scroll={{x:1080}} pagination={{hideOnSinglePage:true}} dataSource={data.Sites} columns={[
+    {title:'节点',width:210,render:(_,s:Site)=><div className="node-cell"><strong className="node-name" title={s.Name}>{s.Name}</strong><Space size={8}><Tag>{s.Protocol==='wireguard'?'WireGuard':'OpenVPN'}</Tag><Typography.Text type="secondary" className="node-address">{s.TunnelAddress||s.TunnelIP||'尚未分配地址'}</Typography.Text></Space></div>},
+    {title:'访问范围',width:230,render:(_,s:Site)=><div className="node-cell"><Typography.Text type="secondary">{s.AccessMode==='tunnel'?'隧道地址访问':'内网资源访问'}</Typography.Text><div className="node-prefixes">{(s.AccessMode==='tunnel'?[s.TunnelAddress||s.TunnelIP]:(s.Prefixes||[])).filter(Boolean).map(p=><Typography.Text code key={p}>{p}</Typography.Text>)}</div></div>},
+    {title:'状态',width:140,render:(_,s:Site)=><div className="node-cell"><Tag color={s.Deleted?'orange':s.Enabled?'green':undefined}>{s.Deleted?'删除待清理':s.Enabled?'启用':'停用'}</Tag><Typography.Text type="secondary">凭证：{s.CredentialState}</Typography.Text></div>},
+    {title:'连接情况',width:270,render:(_,s:Site)=><div className="node-cell">{s.Protocol==='wireguard'?<><Typography.Text type="secondary">最近握手</Typography.Text><span>{s.Available?handshake(s.LastHandshake):'未知'}</span>{s.Available&&<Typography.Text type="secondary">接收 {bytes(s.ReceiveBytes||0)} · 发送 {bytes(s.TransmitBytes||0)}</Typography.Text>}</>:<Tag color={(s.Available??data.Available)&&s.Online?'green':undefined}>{!(s.Available??data.Available)?'未知':s.Online?'在线':'离线'}</Tag>}</div>},
+    {title:'操作',width:230,render:(_,s:Site)=>s.Deleted?<Button type="link" danger disabled={busy} onClick={()=>void act(async()=>{await send('sites/'+s.ID,'DELETE')})}>重试删除</Button>:<Space size={0} className="node-actions">
+     <Button type="link" disabled={busy} onClick={()=>edit(s)}>编辑</Button>
      <Popconfirm title="下载节点专用配置？" description="仅安装到此专用节点。隧道地址方式访问节点本机；内网方式需配置转发和回程。" onConfirm={()=>act(()=>download(s))}><Button type="link" disabled={!s.Enabled||busy}>下载配置</Button></Popconfirm>
-     {s.Protocol==='wireguard'&&<Button type="link" disabled={!s.Enabled||busy} onClick={()=>{windowsForm.resetFields();setWindowsSite(s)}}>Windows 部署包</Button>}
-     <Popconfirm title="吊销该节点凭证？" description="该节点资源将立即不可用。再次下载会签发新凭证，需要重新安装到节点。" onConfirm={()=>act(async()=>{await send('sites/'+s.ID+'/profile','DELETE')})}><Button type="link" danger disabled={busy}>吊销凭证</Button></Popconfirm>
-     <Popconfirm title="删除节点？" description="请先删除或迁移引用此节点的资源。" onConfirm={()=>act(async()=>{await send('sites/'+s.ID,'DELETE')})}><Button type="text" danger disabled={busy}>删除</Button></Popconfirm>
+     <Dropdown trigger={['click']} menu={{items:[
+      ...(s.Protocol==='wireguard'?[{key:'windows',label:'Windows 部署包',disabled:!s.Enabled,onClick:()=>{windowsForm.resetFields();setWindowsSite(s)}}]:[]),
+      {key:'revoke',label:'吊销凭证',danger:true,onClick:()=>confirmation.confirm({title:'吊销该节点凭证？',content:'该节点资源将立即不可用。再次下载会签发新凭证，需要重新安装到节点。',okText:'吊销凭证',okButtonProps:{danger:true},onOk:()=>act(async()=>{await send('sites/'+s.ID+'/profile','DELETE')})})},
+      {key:'delete',label:'删除节点',danger:true,onClick:()=>confirmation.confirm({title:'删除节点？',content:'请先删除或迁移引用此节点的资源。',okText:'删除节点',okButtonProps:{danger:true},onOk:()=>act(async()=>{await send('sites/'+s.ID,'DELETE')})})}
+     ]}}><Button type="text" disabled={busy}>更多</Button></Dropdown>
     </Space>}
    ]}/>
   </Card>

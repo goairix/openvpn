@@ -184,3 +184,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid #9db9fa; outline-offs
 @media(max-width:767px) {
   .content{padding:22px 14px}.topbar{padding-right:14px}.topbar .ant-breadcrumb{font-size:11px}.account-menu>span:not(.ant-avatar){display:none}.policy-tag{display:none}.page-header{align-items:flex-start;flex-wrap:wrap}.page-header h1.ant-typography{font-size:23px}.page-header p{font-size:12px}.page-header>.ant-space{margin-left:auto}.table-toolbar{padding:14px}.table-toolbar .ant-input-search{width:100%}.table-toolbar .ant-select{flex:1}.ant-card .ant-card-head{padding:0 16px}.list-summary{font-size:11px}.list-summary b{font-size:14px}.summary-divider{margin:0 3px}.metric-grid{gap:9px}.metric-grid .ant-card-body{padding:16px 12px}.metric-grid .ant-statistic-content{font-size:22px}.metric-grid .ant-statistic-title{font-size:11px}.settings-tabs>.ant-tabs-nav{padding:0 16px}.settings-card .settings-tabs [role="tabpanel"]{padding:24px 18px;min-height:320px}.settings-grid{grid-template-columns:1fr}.settings-footer{padding:14px;flex-wrap:wrap}.settings-footer>.ant-space{margin-left:auto}.user-drawer .ant-drawer-body{padding:0 18px 20px}.user-drawer .ant-drawer-footer{padding:14px 18px}.user-profile{gap:10px;flex-wrap:wrap}.user-profile h2{font-size:16px}.user-profile>.ant-tag{margin-left:0}.drawer-footer{flex-wrap:wrap}.drawer-footer>.ant-btn{margin-left:auto}.module-grid{gap:8px}.module-grid .ant-checkbox-wrapper{padding:12px 8px}.login{grid-template-columns:1fr}.login-intro{padding:0 12px}.login-copy,.login-footer{display:none}.login-intro .brand{padding:20px}.login-panel{padding:24px 12px;align-self:start}.login-card .ant-card-body{padding:22px}.login{display:flex;flex-direction:column}.connection-card .ant-card-head{padding:14px 16px}.connection-card .ant-card-extra{margin-left:0}
 }
+
+.node-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.node-cell > span, .node-actions { white-space: nowrap; }
+.node-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-address { font-size: 11px; font-variant-numeric: tabular-nums; }
+.node-prefixes { display: flex; flex-wrap: wrap; gap: 5px; }
+.node-prefixes code { white-space: nowrap; margin: 0; }
+.node-card .ant-table-thead th { white-space: nowrap; }
+.node-actions .ant-btn { padding-inline: 8px; }

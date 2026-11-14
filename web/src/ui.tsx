@@ -29,3 +29,5 @@ export function UserIdentity({ name, username, onClick }: { name: string; userna
 export function Status({ children, tone='neutral' }: { children: React.ReactNode; tone?: 'success'|'warning'|'neutral' }) {
   return <span className={'status-dot '+tone}>{children}</span>
 }
+
+export const bytes = (value: number) => value < 1024 ? value + ' B' : value < 1024**2 ? (value/1024).toFixed(1)+' KiB' : (value/1024**2).toFixed(1)+' MiB'

@@ -9,7 +9,7 @@ import { Sites } from './sites'
 import { LDAPSettings } from './ldap'
 import { VPNSettings, type Config } from './vpn'
 import { can, roleName } from './access'
-import { Icon, Status, UserIdentity } from './ui'
+import { Icon, Status, UserIdentity, bytes } from './ui'
 import { Navigation, pageInfo, visiblePages, type Page } from './navigation'
 import { UserDetails, type User, type Resource } from './users'
 import { PersonalPortal, type MyVPN } from './portal'
@@ -42,7 +42,6 @@ async function request(path: string, method = 'GET', body?: unknown, csrf?: stri
 const required = [{required:true,message:'请填写此项'}]
 const passwordRules = [{validator: (_: unknown, value?: string) => [...(value || '')].length >= 8 ? Promise.resolve() : Promise.reject(new Error('密码至少需要 8 个字符'))}]
 const date = (value: string) => value ? new Date(value).toLocaleString() : '—'
-const bytes = (value: number) => value < 1024 ? value + ' B' : value < 1024**2 ? (value/1024).toFixed(1)+' KiB' : (value/1024**2).toFixed(1)+' MiB'
 
 function GridTable({ headings, rows, empty = '暂无记录' }: { headings: string[]; rows: {id: string; cells: ReactNode[]}[]; empty?: string }) {
   return <Table rowKey="id" size="middle" scroll={{x:800}} dataSource={rows} pagination={{defaultPageSize:10,showSizeChanger:true,showTotal:total=>'共 '+total+' 条'}}
@@ -236,7 +235,7 @@ function App() {
       </Layout.Header>
       <Layout.Content className="content">
         <div className="page-header"><div><Typography.Title level={1}>{page}</Typography.Title><p>{pageInfo[page].description}</p></div>
-          <Space><Button icon={<Icon name="refresh"/>} loading={busy} onClick={()=>void act(async()=>{await refresh();if(sessionAccess)setSessions(await(await request('sessions')).json())})}>刷新</Button>
+          <Space>{page!=='接入节点'&&<Button icon={<Icon name="refresh"/>} loading={busy} onClick={()=>void act(async()=>{await refresh();if(sessionAccess)setSessions(await(await request('sessions')).json())})}>刷新</Button>}
             {page==='用户管理'&&can(me?.User,'accounts')&&<Button type="primary" icon={<Icon name="plus"/>} onClick={()=>showModal('account')}>创建用户</Button>}
             {page==='资源授权'&&can(me?.User,'resources')&&<Button type="primary" icon={<Icon name="plus"/>} onClick={()=>showModal(resourceTab==='resources'?'resource':'grant')}>{resourceTab==='resources'?'添加资源':'授予访问'}</Button>}
           </Space>

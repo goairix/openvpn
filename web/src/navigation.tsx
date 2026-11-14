@@ -9,7 +9,7 @@ export const pageInfo = {
   '资源授权': { module:'resources', group:'访问管理', description:'维护 IPv4 网络资源，按用户、部门或目录组授予访问权限。', icon:'resources' },
   'VPN配置': { module:'vpn', group:'网络配置', description:'配置 OpenVPN 网关的连接方式、业务网络与安全策略。', icon:'globe' },
   'WireGuard配置': { module:'wireguard', group:'网络配置', description:'配置独立的 WireGuard 家庭隧道，共用平台账号和资源授权。', icon:'route' },
-  '接入节点': { module:'sites', group:'网络配置', description:'连接家庭与分支内网，通过独立节点承载资源访问。', icon:'resources' },
+  '接入节点': { module:'sites', group:'网络配置', description:'管理专用接入节点，通过隧道地址或内网地址访问授权资源。', icon:'resources' },
   '身份集成': { module:'directory', group:'系统配置', description:'连接企业 LDAP 目录，配置身份认证与组织同步。', icon:'directory' },
   '我的连接': { module:undefined, group:'个人服务', description:'获取个人 VPN 配置，查看已获授权的网络资源。', icon:'shield' },
 } as const
