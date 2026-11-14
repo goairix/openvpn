@@ -1,6 +1,6 @@
-import { downloadFile } from '../../api/download'
-import { useSession } from '../../auth/sessionContext'
-import { useAction } from '../../shared/useAction'
+import { downloadFile } from '@/api/download'
+import { useSession } from '@/auth/sessionContext'
+import { useAction } from '@/shared/useAction'
 
 export function useConnectionActions(refreshAdmin?: () => Promise<void>) {
   const { me, request, refresh, logout } = useSession()

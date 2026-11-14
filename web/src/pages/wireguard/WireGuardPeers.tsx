@@ -1,8 +1,8 @@
 import { useCallback } from 'react'
 import { Alert, Card, Table, Typography } from 'antd'
-import type { ApiRequest } from '../../api/client'
-import { useRemoteData } from '../../shared/useRemoteData'
-import { handshake } from './handshake'
+import type { ApiRequest } from '@/api/client'
+import { useRemoteData } from '@/shared/useRemoteData'
+import { handshake } from '@/pages/wireguard/handshake'
 
 type Peer = {
   DeviceID: string

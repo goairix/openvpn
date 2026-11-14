@@ -1,8 +1,8 @@
 import { Alert, Form, Modal, Select } from 'antd'
-import type { AdminState, Grant } from '../../api/types'
-import { required } from '../../shared/formRules'
-import { useAction } from '../../shared/useAction'
-import { resourceOptions, subjectLabels, subjectOptions } from './resourceOptions'
+import type { AdminState, Grant } from '@/api/types'
+import { required } from '@/shared/formRules'
+import { useAction } from '@/shared/useAction'
+import { resourceOptions, subjectLabels, subjectOptions } from '@/pages/resources/resourceOptions'
 
 export function GrantForm({
   data,

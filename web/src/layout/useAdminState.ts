@@ -1,8 +1,8 @@
 import { useCallback } from 'react'
 import { useOutletContext } from 'react-router'
-import type { AdminState } from '../api/types'
-import { useSession } from '../auth/sessionContext'
-import { useRemoteData } from '../shared/useRemoteData'
+import type { AdminState } from '@/api/types'
+import { useSession } from '@/auth/sessionContext'
+import { useRemoteData } from '@/shared/useRemoteData'
 
 export function useAdminState() {
   const { request, refresh: refreshSession } = useSession()

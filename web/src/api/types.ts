@@ -1,4 +1,4 @@
-import type { Module } from '../auth/access'
+import type { Module } from '@/auth/access'
 
 export type UserSummary = { ID: string; Username: string; DisplayName: string }
 

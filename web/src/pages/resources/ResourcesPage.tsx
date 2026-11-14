@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Alert, Button, Card, Popconfirm, Space, Tabs, Typography } from 'antd'
-import { AdminPage, type PageInfo } from '../../layout/AdminPage'
-import { useAdminData } from '../../layout/useAdminState'
-import { GridTable } from '../../components/GridTable'
-import { SearchField, matchesSearch } from '../../components/SearchField'
-import { Icon } from '../../components/ui'
-import { useAction } from '../../shared/useAction'
-import { GrantForm } from './GrantForm'
-import { GrantsTable } from './GrantsTable'
-import { ResourceForm, type ResourceDraft } from './ResourceForm'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { useAdminData } from '@/layout/useAdminState'
+import { GridTable } from '@/components/GridTable'
+import { SearchField, matchesSearch } from '@/components/SearchField'
+import { Icon } from '@/components/ui'
+import { useAction } from '@/shared/useAction'
+import { GrantForm } from '@/pages/resources/GrantForm'
+import { GrantsTable } from '@/pages/resources/GrantsTable'
+import { ResourceForm, type ResourceDraft } from '@/pages/resources/ResourceForm'
 
 export function ResourcesPage({ page }: { page: PageInfo }) {
   const { data, mutate } = useAdminData()

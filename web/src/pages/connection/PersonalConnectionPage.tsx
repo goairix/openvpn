@@ -1,6 +1,6 @@
-import { useSession } from '../../auth/sessionContext'
-import { PersonalPortal } from './PersonalPortal'
-import { useConnectionActions } from './useConnectionActions'
+import { useSession } from '@/auth/sessionContext'
+import { PersonalPortal } from '@/pages/connection/PersonalPortal'
+import { useConnectionActions } from '@/pages/connection/useConnectionActions'
 
 export function PersonalConnectionPage() {
   const { error: sessionError } = useSession()

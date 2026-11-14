@@ -1,7 +1,7 @@
 import { Alert, Form, Input, Modal } from 'antd'
-import type { User } from '../../api/types'
-import { passwordRules, required } from '../../shared/formRules'
-import { useAction } from '../../shared/useAction'
+import type { User } from '@/api/types'
+import { passwordRules, required } from '@/shared/formRules'
+import { useAction } from '@/shared/useAction'
 
 type AccountValues = { Username: string; DisplayName: string; Password: string }
 

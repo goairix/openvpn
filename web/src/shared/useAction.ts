@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { errorMessage } from '../api/client'
+import { errorMessage } from '@/api/client'
 
 export function useAction() {
   const running = useRef(false)

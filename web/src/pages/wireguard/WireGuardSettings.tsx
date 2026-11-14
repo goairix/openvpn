@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, Input, InputNumber, Space, Switch } from 'antd'
-import type { ApiRequest } from '../../api/client'
-import type { UDPPortRange } from '../../api/types'
+import type { ApiRequest } from '@/api/client'
+import type { UDPPortRange } from '@/api/types'
 
 type Config = {
   MappingPorts?: UDPPortRange

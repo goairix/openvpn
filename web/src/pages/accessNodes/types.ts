@@ -1,4 +1,4 @@
-import type { UDPPortRange } from '../../api/types'
+import type { UDPPortRange } from '@/api/types'
 
 export type AccessNode = {
   Mappings?: { Real: string; Access: string }[]

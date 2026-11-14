@@ -1,7 +1,7 @@
-import { AdminPage, type PageInfo } from '../../layout/AdminPage'
-import { useAdminData } from '../../layout/useAdminState'
-import { useSession } from '../../auth/sessionContext'
-import { WireGuardSettings } from './WireGuardSettings'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { useAdminData } from '@/layout/useAdminState'
+import { useSession } from '@/auth/sessionContext'
+import { WireGuardSettings } from '@/pages/wireguard/WireGuardSettings'
 
 export function WireGuardPage({ page }: { page: PageInfo }) {
   const { request } = useSession()

@@ -1,8 +1,8 @@
 import { Alert, Button, Card, Empty, Tag } from 'antd'
-import { WireGuardDownload } from '../wireguard/WireGuardDownload'
-import { Icon } from '../../components/ui'
+import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
+import { Icon } from '@/components/ui'
 
-import type { MyVPN } from '../../api/types'
+import type { MyVPN } from '@/api/types'
 
 // Link to maintained official pages instead of pinning installer versions that become stale.
 const clients = [

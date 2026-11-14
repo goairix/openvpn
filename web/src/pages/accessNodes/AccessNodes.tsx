@@ -12,14 +12,14 @@ import {
   Typography,
 } from 'antd'
 
-import { handshake } from '../wireguard/handshake'
-import { errorMessage, type ApiRequest } from '../../api/client'
-import { downloadFile } from '../../api/download'
-import { useRemoteData } from '../../shared/useRemoteData'
-import type { AccessNode, AccessNodesStatus } from './types'
-import { AccessNodeForm } from './AccessNodeForm'
-import { WindowsBundleDialog } from './WindowsBundleDialog'
-import { bytes, Icon } from '../../components/ui'
+import { handshake } from '@/pages/wireguard/handshake'
+import { errorMessage, type ApiRequest } from '@/api/client'
+import { downloadFile } from '@/api/download'
+import { useRemoteData } from '@/shared/useRemoteData'
+import type { AccessNode, AccessNodesStatus } from '@/pages/accessNodes/types'
+import { AccessNodeForm } from '@/pages/accessNodes/AccessNodeForm'
+import { WindowsBundleDialog } from '@/pages/accessNodes/WindowsBundleDialog'
+import { bytes, Icon } from '@/components/ui'
 
 const unavailable: AccessNodesStatus = { nodes: [], Available: false }
 

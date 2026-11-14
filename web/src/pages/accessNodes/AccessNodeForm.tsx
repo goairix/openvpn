@@ -1,8 +1,8 @@
 import { Alert, Form, Input, InputNumber, Modal, Select, Switch } from 'antd'
-import { errorMessage } from '../../api/client'
-import { splitAddresses } from '../../shared/addressInput'
-import { useAction } from '../../shared/useAction'
-import type { AccessNode, AccessNodesStatus } from './types'
+import { errorMessage } from '@/api/client'
+import { splitAddresses } from '@/shared/addressInput'
+import { useAction } from '@/shared/useAction'
+import type { AccessNode, AccessNodesStatus } from '@/pages/accessNodes/types'
 
 type AccessNodeFields = {
   Name: string

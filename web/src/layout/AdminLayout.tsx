@@ -11,13 +11,13 @@ import {
   Typography,
 } from 'antd'
 import { Navigate, Outlet, useMatch } from 'react-router'
-import { roleName } from '../auth/access'
-import { useSession } from '../auth/sessionContext'
-import { Icon } from '../components/ui'
-import { useAction } from '../shared/useAction'
-import { visibleRoutes } from '../app/adminRoutes'
-import { Navigation } from './Navigation'
-import { useAdminState } from './useAdminState'
+import { roleName } from '@/auth/access'
+import { useSession } from '@/auth/sessionContext'
+import { Icon } from '@/components/ui'
+import { useAction } from '@/shared/useAction'
+import { visibleRoutes } from '@/app/adminRoutes'
+import { Navigation } from '@/layout/Navigation'
+import { useAdminState } from '@/layout/useAdminState'
 
 const policyLabels: Record<string, string> = {
   pending: '发布中',

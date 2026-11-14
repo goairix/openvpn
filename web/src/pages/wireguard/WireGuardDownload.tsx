@@ -1,5 +1,5 @@
 import { Alert, Button, Card, Popconfirm, Space, Typography } from 'antd'
-import type { MyVPN } from '../../api/types'
+import type { MyVPN } from '@/api/types'
 
 export function WireGuardDownload({
   me,

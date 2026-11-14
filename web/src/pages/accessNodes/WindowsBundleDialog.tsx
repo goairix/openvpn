@@ -1,6 +1,6 @@
 import { Alert, Form, Input, Modal, Typography } from 'antd'
-import { useAction } from '../../shared/useAction'
-import type { AccessNode } from './types'
+import { useAction } from '@/shared/useAction'
+import type { AccessNode } from '@/pages/accessNodes/types'
 
 export function WindowsBundleDialog({
   node,

@@ -1,10 +1,10 @@
 import { Alert, Button, Card, Space, Table, Typography } from 'antd'
-import type { Resource } from '../../api/types'
-import { AdminPage, type PageInfo } from '../../layout/AdminPage'
-import { useAdminData } from '../../layout/useAdminState'
-import { Icon } from '../../components/ui'
-import { WireGuardDownload } from '../wireguard/WireGuardDownload'
-import { useConnectionActions } from './useConnectionActions'
+import type { Resource } from '@/api/types'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { useAdminData } from '@/layout/useAdminState'
+import { Icon } from '@/components/ui'
+import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
+import { useConnectionActions } from '@/pages/connection/useConnectionActions'
 
 export function AdminConnectionPage({ page }: { page: PageInfo }) {
   const { refresh } = useAdminData()

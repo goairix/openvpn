@@ -1,7 +1,7 @@
-import { AdminPage, type PageInfo } from '../../layout/AdminPage'
-import { useAdminData } from '../../layout/useAdminState'
-import { useSession } from '../../auth/sessionContext'
-import { VPNSettings } from './OpenVPNSettings'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { useAdminData } from '@/layout/useAdminState'
+import { useSession } from '@/auth/sessionContext'
+import { VPNSettings } from '@/pages/openvpn/OpenVPNSettings'
 
 export function OpenVPNPage({ page }: { page: PageInfo }) {
   const { request } = useSession()

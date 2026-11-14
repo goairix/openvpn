@@ -6,13 +6,13 @@ import {
   errorMessage,
   type ApiRequest,
   type SessionRealm,
-} from '../api/client'
-import type { MyVPN } from '../api/types'
-import { useAction } from '../shared/useAction'
-import { usePolling } from '../shared/usePolling'
-import { LoginPage } from '../pages/login/LoginPage'
-import type { LoginValues } from './types'
-import { SessionContext } from './sessionContext'
+} from '@/api/client'
+import type { MyVPN } from '@/api/types'
+import { useAction } from '@/shared/useAction'
+import { usePolling } from '@/shared/usePolling'
+import { LoginPage } from '@/pages/login/LoginPage'
+import type { LoginValues } from '@/auth/types'
+import { SessionContext } from '@/auth/sessionContext'
 
 export function SessionProvider({ realm, children }: { realm: SessionRealm; children: ReactNode }) {
   const [session, setSession] = useState<{ token: string; controller: AbortController }>()

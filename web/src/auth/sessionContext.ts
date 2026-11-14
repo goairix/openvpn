@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
-import type { ApiRequest } from '../api/client'
-import type { MyVPN } from '../api/types'
+import type { ApiRequest } from '@/api/client'
+import type { MyVPN } from '@/api/types'
 
 export const SessionContext = createContext<{
   me: MyVPN

@@ -14,10 +14,10 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { can, moduleLabels, roleName, type Module } from '../../auth/access'
-import { Status } from '../../components/ui'
+import { can, moduleLabels, roleName, type Module } from '@/auth/access'
+import { Status } from '@/components/ui'
 
-import type { User, Resource } from '../../api/types'
+import type { User, Resource } from '@/api/types'
 type Detail = {
   User: User
   Membership: { Departments: string[] | null; Groups: string[] | null }

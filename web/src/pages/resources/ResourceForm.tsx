@@ -1,8 +1,8 @@
 import { Alert, Form, Input, Modal, Select } from 'antd'
-import type { AdminState } from '../../api/types'
-import { splitAddresses } from '../../shared/addressInput'
-import { required } from '../../shared/formRules'
-import { useAction } from '../../shared/useAction'
+import type { AdminState } from '@/api/types'
+import { splitAddresses } from '@/shared/addressInput'
+import { required } from '@/shared/formRules'
+import { useAction } from '@/shared/useAction'
 
 export type ResourceDraft = { id?: string; Name: string; SiteID: string; Addresses: string }
 

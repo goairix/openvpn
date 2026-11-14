@@ -1,4 +1,4 @@
-import type { AdminState, Grant } from '../../api/types'
+import type { AdminState, Grant } from '@/api/types'
 
 export const subjectLabels = { user: '用户', department: '部门', group: '目录组' }
 export type SelectOption = { value: string; label: string }

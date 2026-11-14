@@ -1,4 +1,4 @@
-import type { AuditEvent } from '../../api/types'
+import type { AuditEvent } from '@/api/types'
 import { useState } from 'react'
 import { Button, Card, Descriptions, Drawer, Empty, Input, Table, Tag } from 'antd'
 

@@ -1,7 +1,7 @@
 import { Menu, type MenuProps } from 'antd'
 import { useNavigate } from 'react-router'
-import { Icon } from '../components/ui'
-import type { AdminRoute } from '../app/adminRoutes'
+import { Icon } from '@/components/ui'
+import type { AdminRoute } from '@/app/adminRoutes'
 
 const groups = ['运行监控', '访问管理', '网络配置', '系统配置']
 

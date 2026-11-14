@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { errorMessage } from '../api/client'
-import { usePolling } from './usePolling'
+import { errorMessage } from '@/api/client'
+import { usePolling } from '@/shared/usePolling'
 
 export function useRemoteData<T>(
   load: (signal: AbortSignal) => Promise<T>,

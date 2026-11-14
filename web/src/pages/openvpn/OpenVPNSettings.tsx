@@ -1,4 +1,4 @@
-import type { Config } from '../../api/types'
+import type { Config } from '@/api/types'
 import { useState } from 'react'
 import {
   Alert,
@@ -16,7 +16,7 @@ import {
   Typography,
 } from 'antd'
 
-import { Icon } from '../../components/ui'
+import { Icon } from '@/components/ui'
 
 type Preview = { Current: Config | null; Candidate: Config; Revision: string; Redownload: boolean }
 const defaults: Config = {

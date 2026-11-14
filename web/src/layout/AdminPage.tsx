@@ -1,8 +1,8 @@
 import { Alert, Button, Space, Typography } from 'antd'
 import type { ReactNode } from 'react'
-import { Icon } from '../components/ui'
-import { useAction } from '../shared/useAction'
-import { useAdminData } from './useAdminState'
+import { Icon } from '@/components/ui'
+import { useAction } from '@/shared/useAction'
+import { useAdminData } from '@/layout/useAdminState'
 
 export type PageInfo = { title: string; description: string }
 

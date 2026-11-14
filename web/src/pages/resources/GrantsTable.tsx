@@ -1,8 +1,8 @@
 import { Button, Popconfirm, Tag } from 'antd'
-import type { AdminState, Grant } from '../../api/types'
-import { GridTable } from '../../components/GridTable'
-import { matchesSearch } from '../../components/SearchField'
-import { subjectLabels, subjectOptions } from './resourceOptions'
+import type { AdminState, Grant } from '@/api/types'
+import { GridTable } from '@/components/GridTable'
+import { matchesSearch } from '@/components/SearchField'
+import { subjectLabels, subjectOptions } from '@/pages/resources/resourceOptions'
 
 export function GrantsTable({
   data,

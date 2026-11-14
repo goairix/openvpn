@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
-import type { Sessions } from '../../api/types'
-import { useSession } from '../../auth/sessionContext'
-import { useRemoteData } from '../../shared/useRemoteData'
+import type { Sessions } from '@/api/types'
+import { useSession } from '@/auth/sessionContext'
+import { useRemoteData } from '@/shared/useRemoteData'
 
 const unavailable: Sessions = { Available: false, ObservedAt: '' }
 
