@@ -72,6 +72,8 @@ npm --version
 
 ### 2.2 检查、编译与打包
 
+两个入口均由各自目录下的多个 Go 文件组成。构建时传入包路径 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway`，以包含完整的启动代码。下面第一条 `go build` 只检查能否编译，带 `-o` 的交叉编译命令才会把二进制写入发布目录。
+
 下面以 Linux amd64 为例；ARM64 服务器把 `TARGET_ARCH` 改为 `arm64`。不需要在运行服务器安装 Node.js 或 Go。
 
 ```bash

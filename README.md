@@ -159,7 +159,9 @@ npm --prefix web ci
 npm --prefix web run build
 ```
 
-后端产物位于 `bin/`，前端产物位于 `web/dist/`。VPN 数据通路集成测试需要具备网络管理权限的隔离 Linux 环境，不能以普通单元测试结果代替实际隧道验证。
+从仓库根目录按包构建 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway`。每个入口由同目录下的多个 Go 文件组成，单独编译 `main.go` 会遗漏启动代码。上述命令生成 `bin/openvpn-admin` 和 `bin/openvpn-gateway`，前端产物位于 `web/dist/`。
+
+VPN 数据通路集成测试需要具备网络管理权限的隔离 Linux 环境，不能以普通单元测试结果代替实际隧道验证。
 
 ```text
 cmd/                  服务入口
