@@ -91,8 +91,8 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 			params[match[1]] = value
 		}
 		switch code {
-		case "site.save", "site.delete", "site.profile.issue", "site.profile.activate", "site.profile.download", "site.profile.revoke":
-			entry.Operation = map[string]string{"site.save": "保存节点", "site.delete": "删除节点", "site.profile.issue": "签发节点凭证", "site.profile.activate": "启用节点凭证", "site.profile.download": "下载节点配置", "site.profile.revoke": "吊销节点凭证"}[code]
+		case "site.save", "site.delete", "site.profile.issue", "site.profile.activate", "site.profile.download", "site.profile.revoke", "node.address.release":
+			entry.Operation = map[string]string{"site.save": "保存节点", "site.delete": "删除节点", "site.profile.issue": "签发节点凭证", "site.profile.activate": "启用节点凭证", "site.profile.download": "下载节点配置", "site.profile.revoke": "吊销节点凭证", "node.address.release": "释放节点隧道地址"}[code]
 			entry.Target = state.Sites[id].Name
 			if params["name"] != "" {
 				entry.Target = params["name"]
@@ -192,6 +192,8 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 			entry.Target, entry.Detail = "VPN 配置", "此记录不代表网关最终生效状态，请以当前 VPN 状态为准"
 		case "access.migrate":
 			entry.Operation, entry.Target = "升级管理员权限规则", "系统"
+		case "node.migrate":
+			entry.Operation, entry.Target = "升级接入节点配置", "系统"
 		case "profile.issue", "profile.activate", "profile.download", "device.revoke", "device.revoked":
 			entry.Operation = map[string]string{"profile.issue": "申请 VPN 凭证", "profile.activate": "启用 VPN 凭证", "profile.download": "下载 VPN 配置", "device.revoke": "请求吊销 VPN 凭证", "device.revoked": "完成吊销 VPN 凭证"}[code]
 			entry.Target = credentialOwner(id)

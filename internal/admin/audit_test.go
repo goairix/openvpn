@@ -12,6 +12,7 @@ func TestAuditEntriesDescribeOperations(t *testing.T) {
 		Users:           []domain.User{{ID: "local:admin", Username: "admin", DisplayName: "管理员"}, {ID: "local:alice", Username: "alice", DisplayName: "张三", Deleted: true}},
 		ResourceNames:   map[string]string{"r1": "办公网络"},
 		DepartmentNames: map[string]string{"dep1": "研发部"},
+		Sites:           map[string]domain.Site{"node1": {ID: "node1", Name: "运维节点", Deleted: true}},
 	}
 	for _, tc := range []struct{ action, operation, target, detail, result string }{
 		{"user.resources local:alice", "调整资源授权", "张三（alice）", "原记录未保存具体资源清单", "recorded"},
@@ -29,6 +30,9 @@ func TestAuditEntriesDescribeOperations(t *testing.T) {
 		{"openvpn.configure", "保存 VPN 配置", "VPN 配置", "不代表网关最终生效状态", "recorded"},
 		{"openvpn.rollback", "回滚 VPN 配置", "VPN 配置", "不代表网关最终生效状态", "recorded"},
 		{"access.migrate", "升级管理员权限规则", "系统", "", "recorded"},
+		{"node.migrate", "升级接入节点配置", "系统", "", "recorded"},
+		{"node.address.release node1", "释放节点隧道地址", "运维节点", "", "recorded"},
+		{"node.address.release missing", "释放节点隧道地址", "节点（名称未留存）", "", "recorded"},
 		{`session.disconnect.requested client=7 certificate="dev-test" remote="192.0.2.1:80" connected=2026-11-13T00:00:00Z`, "请求断开连接", "192.0.2.1:80", "会话 7", "requested"},
 		{`session.disconnect.succeeded client=7 remote="192.0.2.1:80"`, "断开连接", "192.0.2.1:80", "", "succeeded"},
 		{`session.disconnect.unconfirmed client=7 remote="192.0.2.1:80"`, "断开连接", "192.0.2.1:80", "请查看当前在线会话", "unconfirmed"},

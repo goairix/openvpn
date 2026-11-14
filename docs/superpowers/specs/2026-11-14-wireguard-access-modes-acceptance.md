@@ -48,7 +48,7 @@ unshare -n sh -c 'ip link set lo up; WIREGUARD_INTEGRATION=1 /tmp/wireguard.test
 - Windows 下载弹窗原先仍提示已移除的 `site.ps1`，会阻断安装操作，按重要问题修正为 `install.ps1`，并按两种模式分别说明安装内容。浏览器回归通过。
 - 补充两个独立 Service 共用仓储和密钥运行时的并发下载测试，验证仅存在一个有效节点身份，地址仍为预约地址；竞态检查通过。
 - 修复后重新通过 Go 全量测试、vet、两个入口构建、credential/admin 竞态测试、前端构建及 sites/wireguard 浏览器回归。
-- 暂缓的轻微展示问题：`node.migrate` 和 `node.address.release` 审计事件仍归入“其他操作”，后者目标仍为内部标识；不影响策略执行。没有承诺同一 Windows 主机任意重叠网段的多隧道部署。
+- 审计展示补充回归：`node.migrate` 显示“升级接入节点配置”，`node.address.release` 显示“释放节点隧道地址”，后者优先显示节点名称（含已删除节点）；名称缺失时显示“节点（名称未留存）”。原始事件保留，新增测试先复现未知事件再验证中文展示及名称回退。没有承诺同一 Windows 主机任意重叠网段的多隧道部署。
 
 ## 实现判断
 
