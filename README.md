@@ -146,7 +146,7 @@ Compose 默认使用 SQLite，通过独立数据卷保存业务数据和网关�
 
 ## 开发
 
-需要 Go 1.26 或更高版本、Node.js 22 和 npm。Go 版本及依赖以 `go.mod` 为准，前端依赖使用 `web/package-lock.json`。
+需要 Go 1.26 或更高版本、Node.js 22.13 或更高的 22.x 版本及 npm。Go 版本及依赖以 `go.mod` 为准，前端依赖使用 `web/package-lock.json`。
 
 ```bash
 # 后端检查与构建
@@ -154,8 +154,10 @@ go test ./...
 go vet ./...
 go build -o bin/ ./cmd/openvpn-admin ./cmd/openvpn-gateway
 
-# 前端依赖与构建
+# 前端检查与构建
 npm --prefix web ci
+npm --prefix web run lint
+npm --prefix web run format:check
 npm --prefix web run build
 ```
 
