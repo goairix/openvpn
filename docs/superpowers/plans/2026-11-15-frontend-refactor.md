@@ -70,3 +70,10 @@
 - [ ] 运行 `audit.cjs`、`ldap.cjs`、`sites.cjs`、`mapping.cjs`、`wireguard.cjs`、`openvpn-preview.cjs`，核对浏览器错误和请求结果。对旧脚本中变化的选择器，在核对实际交互后按当前文案更新断言。
 - [ ] 执行 `npm --prefix web ci`、`npm --prefix web run lint`、`npm --prefix web run format:check` 和 `npm --prefix web run build`。用隔离的 Go 后台服务 `web/dist`，检查个人入口和管理深链接的 HTML、静态资源，并运行两端真实 Cookie 隔离用例 `login-realms.cjs`。配置了隔离网关时运行 `console.cjs`，使用专用测试账号；记录 fixture 和真实服务各自覆盖的场景。
 - [ ] 审查相对基线的完整差异，检查两端 realm、权限回退、旧请求隔离、表单稳定和交付文档。完成相关检查后提交。报告实际执行结果和仍需实机验证的场景。
+
+## 实施验证
+
+- Node.js 22.13 下完成 npm 锁文件安装、ESLint、Prettier、TypeScript 和 Vite 生产构建。
+- Chromium 共通过 11 个脚本，覆盖双端登录、直达路径和浏览器历史、权限回退、迟到的会话响应、账号与资源操作、审计、LDAP、接入节点、会话断开和双协议配置下载。
+- 使用临时 SQLite 的 Go 后台验证生产静态资源、管理深链接和真实 Cookie 隔离。控制台冒烟用例通过只读网关配置响应 fixture 验证预览和重置，其余需要实时网关数据的浏览器用例使用 API fixture。
+- Go 1.26 下通过 `go test ./...`、`go vet ./...` 和两个入口构建。真实隧道、规则发布及节点实机部署未参与本次前端验证。

@@ -3,13 +3,24 @@ const assert = require('node:assert/strict')
 const { chromium } = require('playwright-core')
 
 async function main() {
-  const { OPENVPN_TEST_URL: url, OPENVPN_TEST_USERNAME: username, OPENVPN_TEST_PASSWORD: password, CHROME_PATH: executablePath } = process.env
-  assert(url && username && password && executablePath, 'Set OPENVPN_TEST_URL, OPENVPN_TEST_USERNAME, OPENVPN_TEST_PASSWORD and CHROME_PATH')
+  const {
+    OPENVPN_TEST_URL: url,
+    OPENVPN_TEST_USERNAME: username,
+    OPENVPN_TEST_PASSWORD: password,
+    CHROME_PATH: executablePath,
+  } = process.env
+  assert(
+    url && username && password && executablePath,
+    'Set OPENVPN_TEST_URL, OPENVPN_TEST_USERNAME, OPENVPN_TEST_PASSWORD and CHROME_PATH',
+  )
   const browser = await chromium.launch({ executablePath })
   try {
-    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 } })
+    const page = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 1440, height: 1000 },
+    })
     const errors = []
-    page.on('pageerror', error => errors.push(error.message))
+    page.on('pageerror', (error) => errors.push(error.message))
     page.setDefaultTimeout(15000)
     await page.goto(new URL('/admin', url).href)
     await page.getByLabel('账号名', { exact: true }).fill(username)
@@ -17,13 +28,21 @@ async function main() {
     await page.getByRole('button', { name: /^登\s*录$/ }).click()
     await page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
 
-    const go = async name => {
+    const go = async (name) => {
       await page.getByRole('menuitem', { name, exact: true }).click()
       await page.getByRole('heading', { name, exact: true }).waitFor()
     }
-    for (const [group, name] of [['网络配置', 'VPN配置'], ['系统配置', '身份集成']]) {
-      const section = page.locator('.ant-menu-item-group').filter({ has: page.getByText(group, { exact: true }) })
-      assert.deepEqual(await section.getByRole('menuitem').allTextContents(), group==='网络配置'?[name,'站点接入']:[name])
+    for (const [group, name] of [
+      ['网络配置', 'VPN配置'],
+      ['系统配置', '身份集成'],
+    ]) {
+      const section = page
+        .locator('.ant-menu-item-group')
+        .filter({ has: page.getByText(group, { exact: true }) })
+      assert.deepEqual(
+        await section.getByRole('menuitem').allTextContents(),
+        group === '网络配置' ? [name, 'WireGuard配置', '接入节点'] : [name],
+      )
     }
     await go('VPN配置')
     const host = page.getByLabel('客户端连接地址', { exact: true })
@@ -51,33 +70,62 @@ async function main() {
 
     await go('用户管理')
     await page.getByLabel('账号来源筛选', { exact: true }).click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({ hasText: /^本地账号$/ }).click()
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+      .filter({ hasText: /^本地账号$/ })
+      .click()
     await page.getByLabel('角色筛选', { exact: true }).click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({ hasText: /^超级管理员$/ }).click()
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+      .filter({ hasText: /^超级管理员$/ })
+      .click()
     await page.getByLabel('搜索账号或姓名', { exact: true }).fill(username)
-    await page.getByRole('row').filter({ hasText: username }).getByRole('button', { name: '资源授权', exact: true }).click()
+    await page
+      .getByRole('row')
+      .filter({ hasText: username })
+      .getByRole('button', { name: '资源授权', exact: true })
+      .click()
     const drawer = page.getByRole('dialog')
     await drawer.getByRole('heading', { name: '直接授权', exact: true }).waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().width === 0)
-    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'))
+    await page.waitForFunction(
+      () => document.querySelector('.sidebar').getBoundingClientRect().width === 0,
+    )
+    await page.waitForFunction(() =>
+      document.getAnimations().every((animation) => animation.playState !== 'running'),
+    )
     const box = await drawer.boundingBox()
     assert(box.x >= 0 && box.x + box.width <= 391, 'Drawer must fit a narrow viewport')
     await page.keyboard.press('Escape')
     await drawer.waitFor({ state: 'hidden' })
-    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'))
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'No document overflow on mobile')
+    await page.waitForFunction(() =>
+      document.getAnimations().every((animation) => animation.playState !== 'running'),
+    )
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      'No document overflow on mobile',
+    )
     await page.locator('.ant-layout-sider-zero-width-trigger').click()
     await go('VPN配置')
     await page.locator('.ant-layout-sider-zero-width-trigger').click()
-    await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().width === 0)
+    await page.waitForFunction(
+      () => document.querySelector('.sidebar').getBoundingClientRect().width === 0,
+    )
     await page.getByRole('tab', { name: '地址路由', exact: true }).click()
     await page.getByLabel('隧道网段', { exact: true }).waitFor()
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Settings must fit a narrow viewport')
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      'Settings must fit a narrow viewport',
+    )
     assert.deepEqual(errors, [])
-    console.log('PASS: grouped navigation, config preview/reset, hidden-tab validation, user resource drawer, mobile layout; no JS errors')
+    console.log(
+      'PASS: grouped navigation, config preview/reset, hidden-tab validation, user resource drawer, mobile layout; no JS errors',
+    )
   } finally {
     await browser.close()
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1 })
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

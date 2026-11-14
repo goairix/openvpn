@@ -1,0 +1,163 @@
+import { useState } from 'react'
+import { Alert, Button, Card, Popconfirm, Space, Tabs, Typography } from 'antd'
+import { AdminPage, type PageInfo } from '../../app/AdminPage'
+import { useAdminData } from '../../app/useAdminState'
+import { GridTable } from '../../shared/GridTable'
+import { SearchField, matchesSearch } from '../../shared/SearchField'
+import { Icon } from '../../shared/ui'
+import { useAction } from '../../shared/useAction'
+import { GrantForm } from './GrantForm'
+import { GrantsTable } from './GrantsTable'
+import { ResourceForm, type ResourceDraft } from './ResourceForm'
+
+export function ResourcesPage({ page }: { page: PageInfo }) {
+  const { data, mutate } = useAdminData()
+  const [tab, setTab] = useState('resources')
+  const [search, setSearch] = useState('')
+  const [draft, setDraft] = useState<ResourceDraft>()
+  const [grantOpen, setGrantOpen] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const { act, error, busy, clear } = useAction()
+  const state = data?.Data
+  const names = state?.ResourceNames || {}
+  const resources = Object.entries(state?.Resources || {})
+  const resourcesTab = tab === 'resources'
+
+  function edit(resource: ResourceDraft) {
+    clear()
+    setSaved(false)
+    setDraft(resource)
+  }
+
+  const rows = resources
+    .filter(([id, addresses]) => matchesSearch(search, names[id] || id, ...addresses))
+    .map(([id, addresses]) => {
+      const siteID = state?.ResourceSites?.[id] || ''
+      return {
+        id,
+        cells: [
+          <strong>{names[id] || id}</strong>,
+          state?.SiteNames?.[siteID] || '公网网关',
+          <div className="address-list">
+            {addresses.map((value) => (
+              <Typography.Text code key={value}>
+                {value}
+              </Typography.Text>
+            ))}
+            {state?.ResourceAccessAddresses?.[id]?.map((value) => (
+              <Typography.Text key={value}>VPN 访问：{value}</Typography.Text>
+            ))}
+          </div>,
+          <Space size={2}>
+            <Button
+              type="link"
+              onClick={() =>
+                edit({ id, Name: names[id] || '', SiteID: siteID, Addresses: addresses.join('\n') })
+              }
+            >
+              编辑
+            </Button>
+            <Popconfirm
+              title="删除资源及其授权？"
+              onConfirm={() => act(() => mutate('resources/' + encodeURIComponent(id), 'DELETE'))}
+            >
+              <Button type="text" danger disabled={busy}>
+                删除
+              </Button>
+            </Popconfirm>
+          </Space>,
+        ],
+      }
+    })
+
+  return (
+    <AdminPage
+      page={page}
+      actions={
+        <Button
+          type="primary"
+          icon={<Icon name="plus" />}
+          onClick={() => {
+            if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '' })
+            else {
+              clear()
+              setSaved(false)
+              setGrantOpen(true)
+            }
+          }}
+        >
+          {resourcesTab ? '添加资源' : '授予访问'}
+        </Button>
+      }
+    >
+      {error && <Alert type="error" showIcon title={error} />}
+      {saved && <Alert type="success" showIcon title="已保存" />}
+      <Card className="table-card resource-card">
+        <Tabs
+          activeKey={tab}
+          onChange={(key) => {
+            setTab(key)
+            setSearch('')
+          }}
+          items={[
+            {
+              key: 'resources',
+              label: '资源管理',
+              children: (
+                <>
+                  <div className="table-toolbar">
+                    <SearchField label="搜索资源名称或地址" value={search} onChange={setSearch} />
+                  </div>
+                  <GridTable
+                    headings={['资源名称', '关联节点', 'IPv4 地址 / CIDR', '操作']}
+                    rows={rows}
+                  />
+                </>
+              ),
+            },
+            {
+              key: 'grants',
+              label: '授权关系',
+              children: (
+                <>
+                  <div className="table-toolbar">
+                    <SearchField label="搜索授权对象或资源" value={search} onChange={setSearch} />
+                  </div>
+                  <GrantsTable
+                    data={state}
+                    search={search}
+                    busy={busy}
+                    revoke={(grant) => act(() => mutate('grants', 'DELETE', grant))}
+                  />
+                </>
+              ),
+            },
+          ]}
+        />
+      </Card>
+      {draft && (
+        <ResourceForm
+          draft={draft}
+          data={state}
+          save={mutate}
+          close={() => setDraft(undefined)}
+          onSaved={() => {
+            setDraft(undefined)
+            setSaved(true)
+          }}
+        />
+      )}
+      {grantOpen && (
+        <GrantForm
+          data={state}
+          save={mutate}
+          close={() => setGrantOpen(false)}
+          onSaved={() => {
+            setGrantOpen(false)
+            setSaved(true)
+          }}
+        />
+      )}
+    </AdminPage>
+  )
+}
