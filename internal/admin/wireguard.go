@@ -4,8 +4,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtime/wireguard"
+
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 func (a *app) readWireGuard(w http.ResponseWriter, r *http.Request) {

@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"openvpn-management/internal/credential"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/instance"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/instance"
 )
 
 var deviceID = regexp.MustCompile(`^dev-[a-f0-9]{32}$`)

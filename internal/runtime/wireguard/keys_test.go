@@ -2,10 +2,11 @@ package wireguard
 
 import (
 	"context"
-	"openvpn-management/internal/domain"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestWireGuardKeyLifecycle(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"openvpn-management/internal/gateway"
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 // Gateway applies snapshots and reports kernel state.

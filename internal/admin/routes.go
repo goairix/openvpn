@@ -21,16 +21,16 @@ import (
 	"sync"
 	"time"
 
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/credential"
-	"openvpn-management/internal/directory"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/instance"
-	"openvpn-management/internal/policy"
-	"openvpn-management/internal/publish"
-	"openvpn-management/internal/runtime/vpn"
-	"openvpn-management/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/directory"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/instance"
+	"github.com/goairix/openvpn/internal/policy"
+	"github.com/goairix/openvpn/internal/publish"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 // ManagementStore is the application contract used by the administrator API.

@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // ErrLogin is shared by unknown, disabled and incorrectly authenticated accounts.

@@ -2,11 +2,12 @@ package application_test
 
 import (
 	"context"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestAdministratorMigrationRunsOnce(t *testing.T) {

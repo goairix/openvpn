@@ -6,14 +6,15 @@ import (
 	"errors"
 	"net/http/httptest"
 	"net/netip"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/credential"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/publish"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/publish"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestSiteModuleBoundaries(t *testing.T) {

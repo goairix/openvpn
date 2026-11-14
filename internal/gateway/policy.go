@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 type DevicePolicy = domain.DevicePolicy

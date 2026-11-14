@@ -2,8 +2,9 @@ package policy
 
 import (
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestMappedResourcesRemainDistinct(t *testing.T) {

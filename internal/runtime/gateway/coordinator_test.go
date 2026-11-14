@@ -3,10 +3,11 @@ package gateway
 import (
 	"context"
 	"errors"
-	"openvpn-management/internal/domain"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func testCoordinator(t *testing.T, dir string, fail *bool, blocked *bool) *Coordinator {

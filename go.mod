@@ -1,4 +1,4 @@
-module openvpn-management
+module github.com/goairix/openvpn
 
 go 1.26.0
 

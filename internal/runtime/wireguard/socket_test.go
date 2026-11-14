@@ -6,11 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"openvpn-management/internal/gateway"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 func TestWireGuardSocket(t *testing.T) {

@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/directory"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtime/wireguard"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/directory"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 type wgStub struct {

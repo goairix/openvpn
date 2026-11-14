@@ -1,4 +1,4 @@
-# OpenVPN 管理系统部署与运维手册
+# GoAirix OpenVPN 部署与运维手册
 
 文档日期：2026-11-13。适用于本仓库当前实现：Go 管理后台、React 管理界面、单台 Linux 网关、单个 OpenVPN Community 2.6 实例及可选 WireGuard 实例。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
 
@@ -91,6 +91,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_D
 CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-gateway" ./cmd/openvpn-gateway
 cp -R web/dist/. "$RELEASE_DIR/web/"
 cp deploy/linux/*.service "$RELEASE_DIR/systemd/"
+cp LICENSE "$RELEASE_DIR/LICENSE"
 cp docs/operations/*.md "$RELEASE_DIR/docs/"
 git rev-parse HEAD > "$RELEASE_DIR/REVISION"
 (cd "$RELEASE_DIR" && shasum -a 256 bin/* web/index.html > SHA256SUMS)

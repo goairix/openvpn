@@ -2,8 +2,9 @@ package gateway
 
 import (
 	"fmt"
-	"openvpn-management/internal/domain"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // Interfaces binds logical protocol ownership to kernel interfaces, never request-supplied names.

@@ -20,12 +20,16 @@ RUN go build -trimpath -o /out/openvpn-admin ./cmd/openvpn-admin \
  && go build -trimpath -o /out/openvpn-gateway ./cmd/openvpn-gateway
 
 FROM ${RUNTIME_IMAGE}
+LABEL org.opencontainers.image.title="GoAirix OpenVPN" \
+      org.opencontainers.image.source="https://github.com/goairix/openvpn" \
+      org.opencontainers.image.licenses="MIT"
 RUN apt-get update && apt-get install --no-install-recommends -y \
       ca-certificates openssl openvpn nftables iproute2 wireguard-tools \
       python3 supervisor gosu bash procps \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 openvpn-admin \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin openvpn-admin
+COPY LICENSE /usr/local/share/licenses/goairix-openvpn/LICENSE
 COPY --from=backend /out/ /usr/local/bin/
 COPY --from=web /src/web/dist/ /usr/local/share/openvpn-management/web/
 COPY deploy/docker/*.sh deploy/docker/systemctl deploy/docker/healthcheck.py /usr/local/bin/

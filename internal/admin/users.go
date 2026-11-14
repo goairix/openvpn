@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"slices"
 
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/policy"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/policy"
 )
 
 func (a *app) userDetail(w http.ResponseWriter, r *http.Request) {

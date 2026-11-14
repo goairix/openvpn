@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // SetUserResources atomically replaces direct grants while preserving inherited grants.

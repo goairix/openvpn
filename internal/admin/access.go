@@ -2,7 +2,8 @@ package admin
 
 import (
 	"net/http"
-	"openvpn-management/internal/domain"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // Explicit route mapping defaults to deny so new endpoints cannot silently inherit full admin access.

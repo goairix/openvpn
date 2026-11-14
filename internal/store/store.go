@@ -14,7 +14,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 //go:embed migrations/001_initial.sql

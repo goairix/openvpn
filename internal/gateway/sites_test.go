@@ -2,9 +2,10 @@ package gateway
 
 import (
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestSiteForwardingRules(t *testing.T) {

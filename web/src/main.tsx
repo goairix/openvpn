@@ -89,7 +89,7 @@ function App() {
     setData(management)
   }
   useEffect(() => {
-    document.title = adminEntry ? 'OpenVPN 管理端' : '我的 OpenVPN'
+    document.title = adminEntry ? 'GoAirix OpenVPN · 管理端' : 'GoAirix OpenVPN · 个人门户'
     request('session').then(response=>response.json()).then(async result=>{
       setCSRF(result.CSRF)
       await refresh(true).catch(failure=>setError(failure instanceof Error ? failure.message : '页面加载失败'))
@@ -170,7 +170,7 @@ function App() {
       setModal(undefined)
     },'已保存')
   }
-  if (!csrf) return <main className="login"><section className="login-intro"><div className="brand"><span className="brand-mark"><Icon name="shield"/></span><div><strong>OpenVPN</strong><small>{adminEntry?'ACCESS CONSOLE':'MY VPN'}</small></div></div><div className="login-copy"><span className="login-symbol"><Icon name="shield"/></span><h1>安全连接，<br/>从这里开始。</h1><p>{adminEntry?<>统一管理用户身份与网络资源访问，<br/>让每一次远程连接都有明确的权限边界。</>:<>下载你的专属 VPN 配置，<br/>安全访问工作所需的网络资源。</>}</p></div><span className="login-footer">OpenVPN · {adminEntry?'访问管理控制台':'个人连接门户'}</span></section><section className="login-panel"><Card className="login-card">
+  if (!csrf) return <main className="login"><section className="login-intro"><div className="brand"><span className="brand-mark"><Icon name="shield"/></span><div><strong>GoAirix</strong><small>{adminEntry?'OPENVPN CONSOLE':'MY VPN'}</small></div></div><div className="login-copy"><span className="login-symbol"><Icon name="shield"/></span><h1>安全连接，<br/>从这里开始。</h1><p>{adminEntry?<>统一管理用户身份与网络资源访问，<br/>让每一次远程连接都有明确的权限边界。</>:<>下载你的专属 VPN 配置，<br/>安全访问工作所需的网络资源。</>}</p></div><span className="login-footer">GoAirix OpenVPN · {adminEntry?'访问管理控制台':'个人连接门户'}</span></section><section className="login-panel"><Card className="login-card">
     <Typography.Title level={2}>{adminEntry?'登录管理端':'登录我的 VPN'}</Typography.Title><Typography.Paragraph type="secondary">使用本地账号或企业 LDAP 账号登录</Typography.Paragraph>
     {error && <Alert className="login-error" type="error" showIcon title={error}/>}
     <Form layout="vertical" initialValues={{Source:'local'}} onFinish={values=>void act(async()=>{
@@ -220,7 +220,7 @@ function App() {
   return <Layout className="shell">
     {confirmationHolder}
     <Layout.Sider width={222} breakpoint="lg" collapsedWidth={0} theme="dark" className="sidebar">
-      <div className="brand"><span className="brand-mark"><Icon name="shield"/></span><div><strong>OpenVPN</strong><small>ACCESS CONSOLE</small></div></div>
+      <div className="brand"><span className="brand-mark"><Icon name="shield"/></span><div><strong>GoAirix</strong><small>OPENVPN CONSOLE</small></div></div>
       <Navigation user={me?.User} page={page} onChange={changePage}/>
     </Layout.Sider>
     <Layout className="workspace">

@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/instance"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/instance"
 )
 
 func (r *Runtime) readSites() ([]domain.SitePolicy, error) {

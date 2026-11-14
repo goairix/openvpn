@@ -5,9 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"openvpn-management/internal/domain"
 	"slices"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // SaveSite mutates routing ownership atomically with authorization and its audit event.

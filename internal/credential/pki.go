@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"openvpn-management/internal/instance"
+	"github.com/goairix/openvpn/internal/instance"
 )
 
 var (

@@ -3,11 +3,12 @@ package application_test
 import (
 	"context"
 	"net/netip"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestSiteOwnershipAndDisable(t *testing.T) {

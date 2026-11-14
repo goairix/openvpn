@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"openvpn-management/internal/domain"
-	dataplane "openvpn-management/internal/gateway"
-	"openvpn-management/internal/instance"
-	"openvpn-management/internal/runtime/vpn"
-	"openvpn-management/internal/runtime/wireguard"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/goairix/openvpn/internal/domain"
+	dataplane "github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/instance"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 // Coordinator callbacks execute only behind Firewall's lock; they must not reacquire it.

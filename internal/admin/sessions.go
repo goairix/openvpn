@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
 )
 
 func (a *app) disconnectSession(w http.ResponseWriter, r *http.Request) {

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // auditEntry is a read-only presentation; original identifiers/actions remain available as evidence.

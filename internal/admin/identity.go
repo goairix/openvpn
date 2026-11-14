@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"time"
 
-	"openvpn-management/internal/credential"
-	"openvpn-management/internal/directory"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/policy"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/directory"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/policy"
 )
 
 type principalKey struct{}

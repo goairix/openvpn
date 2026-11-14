@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"openvpn-management/internal/domain"
 	"slices"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // SetAdminModules replaces explicit grants. Only super administrators may grant authority.

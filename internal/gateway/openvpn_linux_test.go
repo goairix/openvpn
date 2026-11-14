@@ -5,13 +5,14 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 const (

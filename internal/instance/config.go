@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // Config aliases the managed instance settings.

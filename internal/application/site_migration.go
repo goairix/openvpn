@@ -6,8 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"openvpn-management/internal/domain"
 	"slices"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // initializeSite preserves legacy bindings before allocating any new address.

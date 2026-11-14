@@ -3,13 +3,14 @@ package credential
 import (
 	"context"
 	"net/netip"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 type siteVPN struct{ config gateway.DeviceConfig }

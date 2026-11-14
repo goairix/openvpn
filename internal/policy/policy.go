@@ -7,9 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"openvpn-management/internal/gateway"
-
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 type SubjectKind = domain.SubjectKind

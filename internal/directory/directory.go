@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 var sourceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,48}$`)

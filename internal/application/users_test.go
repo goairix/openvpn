@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/directory"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/store"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/directory"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 type deletedSource struct{}

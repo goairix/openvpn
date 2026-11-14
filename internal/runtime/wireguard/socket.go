@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"openvpn-management/internal/gateway"
+
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 func respond(w http.ResponseWriter, value any, err error) {

@@ -7,17 +7,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/credential"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/publish"
-	"openvpn-management/internal/runtime/wireguard"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/publish"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 type wgAPIGateway struct{ accessGateway }

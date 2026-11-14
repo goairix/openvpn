@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
 	"reflect"
+
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 // DownloadForSite issues a dedicated routing credential; user grants never confer this capability.

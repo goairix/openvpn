@@ -3,7 +3,6 @@ package directory
 import (
 	"context"
 	"errors"
-	"openvpn-management/internal/application"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -11,7 +10,8 @@ import (
 	"github.com/go-ldap/ldap/v3"
 	"testing"
 
-	"openvpn-management/internal/store"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 type sourceStub struct {

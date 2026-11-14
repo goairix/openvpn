@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 const (

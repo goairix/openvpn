@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"openvpn-management/internal/gateway"
-	gatewayruntime "openvpn-management/internal/runtime/gateway"
-	"openvpn-management/internal/runtime/vpn"
-	"openvpn-management/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/gateway"
+	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 func main() {

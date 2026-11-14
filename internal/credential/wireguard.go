@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/policy"
-	"openvpn-management/internal/runtime/wireguard"
 	"reflect"
 	"slices"
 	"strconv"
+
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/policy"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 // WireGuardGateway shares the restricted socket, keeping private keys out of the repository.

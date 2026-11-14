@@ -2,9 +2,10 @@ package policy
 
 import (
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"reflect"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestNormalizeResource(t *testing.T) {

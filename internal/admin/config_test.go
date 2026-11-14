@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestConfigRollbackFailureKeepsForwardingPaused(t *testing.T) {

@@ -1,4 +1,4 @@
-# OpenVPN Management
+# GoAirix OpenVPN
 
 基于 Go 和 React 的 VPN 管理平台，统一管理 OpenVPN、WireGuard、本地与 LDAP 账号、资源授权及连接凭证。
 
@@ -127,3 +127,7 @@ docs/operations/      部署与运维文档
 欢迎通过 Issue 报告问题或提出建议，通过 Pull Request 提交改进。
 
 提交问题时请提供版本、部署方式、复现步骤和经过脱敏的错误信息。不要公开密码、会话令牌、私钥或含私钥的 VPN 配置。提交代码前请阅读 [开发约定](AGENTS.md)，运行与改动相关的检查，并同步更新受影响的文档。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)，版权所有 © 2026 GoAirix contributors。第三方组件遵循各自的许可证。

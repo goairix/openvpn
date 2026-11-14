@@ -3,9 +3,10 @@ package gateway
 import (
 	"fmt"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"slices"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // normalizeWireGuard cross-checks desired peers against firewall source and site ownership.

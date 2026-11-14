@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/instance"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/instance"
 )
 
 func TestSitePublicationRetryKeepsBarrier(t *testing.T) {

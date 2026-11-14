@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"openvpn-management/internal/gateway"
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 func TestDeviceBindingIsUnique(t *testing.T) {

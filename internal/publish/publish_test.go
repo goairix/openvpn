@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"testing"
 
-	"openvpn-management/internal/gateway"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
 )
 
 type fakeGateway struct {

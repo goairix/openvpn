@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"openvpn-management/internal/domain"
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestAuditEntriesDescribeOperations(t *testing.T) {

@@ -14,15 +14,15 @@ import (
 	"syscall"
 	"time"
 
-	"openvpn-management/internal/admin"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/credential"
-	"openvpn-management/internal/directory"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/publish"
-	"openvpn-management/internal/runtime/vpn"
-	"openvpn-management/internal/runtime/wireguard"
-	"openvpn-management/internal/store"
+	"github.com/goairix/openvpn/internal/admin"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/directory"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/publish"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func main() {

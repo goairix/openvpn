@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestWireGuardProfileRoutes(t *testing.T) {

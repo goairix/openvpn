@@ -10,8 +10,8 @@ import (
 	"reflect"
 	"time"
 
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/instance"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/instance"
 )
 
 func configRevision(config *domain.Config) string {

@@ -3,12 +3,13 @@ package store_test
 import (
 	"context"
 	"errors"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/store"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestCreateLocalUser(t *testing.T) {

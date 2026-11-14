@@ -5,13 +5,14 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"openvpn-management/deploy/windows"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtime/wireguard"
 	"reflect"
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/goairix/openvpn/deploy/windows"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 // sitesStatus exposes only site bindings; private profiles use a separate audited POST.

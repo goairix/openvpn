@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/store"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 type vpnStub struct{ issued, revoked int }

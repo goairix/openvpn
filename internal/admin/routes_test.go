@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/runtime/vpn"
-	"openvpn-management/internal/store"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestAdminAccess(t *testing.T) {

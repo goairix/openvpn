@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/instance"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +15,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/instance"
 )
 
 // Each isolated node owns a public socket, veth and NAT conntrack namespace.

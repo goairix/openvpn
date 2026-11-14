@@ -8,9 +8,9 @@ import (
 	"net/netip"
 	"sync"
 
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/gateway"
-	"openvpn-management/internal/policy"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/policy"
 )
 
 // ManagementStore reads and updates device lifecycle state.

@@ -8,7 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
-	"openvpn-management/internal/domain"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 //go:embed install.ps1 forwarding.ps1 README.txt

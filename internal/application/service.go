@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/policy"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/policy"
 )
 
 // Service exposes management use cases over a repository.

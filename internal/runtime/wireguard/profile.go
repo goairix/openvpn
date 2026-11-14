@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // ProfileRequest carries a public binding and already-authorized client routes, never private keys.

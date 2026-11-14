@@ -3,7 +3,8 @@ package application
 import (
 	"context"
 	"fmt"
-	"openvpn-management/internal/domain"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 // SaveWireGuard commits configuration, desired policy and audit through the existing repository.

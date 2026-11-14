@@ -3,13 +3,14 @@ package store_test
 import (
 	"context"
 	"net/netip"
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/store"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestSiteConcurrentRepository(t *testing.T) {

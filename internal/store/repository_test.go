@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"openvpn-management/internal/application"
-	"openvpn-management/internal/domain"
-	"openvpn-management/internal/store"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestRepositoryContract(t *testing.T) {

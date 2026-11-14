@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
-	"openvpn-management/internal/domain"
 	"strings"
 	"testing"
+
+	"github.com/goairix/openvpn/internal/domain"
 )
 
 func TestWireGuardRuntimeValidation(t *testing.T) {
