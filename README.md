@@ -44,6 +44,24 @@
 
 ![接入节点：OpenVPN 与 WireGuard 节点及内网访问范围](docs/images/access-nodes.jpg)
 
+### VPN 配置
+
+按连接设置、地址路由、域名解析和安全会话组织 OpenVPN 配置，设置企业连接域名、接入协议与监听端口，发布前可预览变更。
+
+![VPN 配置：企业连接域名、接入协议与监听设置](docs/images/vpn-settings.jpg)
+
+### WireGuard 配置
+
+配置独立的公网端点、隧道地址池和 MTU，并统一限定地址映射节点可使用的 UDP 端口范围。
+
+![WireGuard 配置：公网端点、隧道地址池与映射端口范围](docs/images/wireguard-settings.jpg)
+
+### 身份集成
+
+通过 LDAP 服务账号连接企业目录，配置安全连接、目录搜索范围与字段映射，支持连接测试和组织同步。
+
+![身份集成：企业 LDAP 安全连接与服务账号配置](docs/images/identity-integration.jpg)
+
 ### 个人门户
 
 用户登录后获取客户端、下载个人连接配置，并按资源名称查看自己的访问范围。
