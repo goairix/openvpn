@@ -3,16 +3,25 @@ const assert = require('node:assert/strict')
 const { chromium } = require('playwright-core')
 
 async function main() {
-  const { OPENVPN_TEST_URL: url, OPENVPN_TEST_USERNAME: username, OPENVPN_TEST_PASSWORD: password, CHROME_PATH: executablePath } = process.env
-  assert(url && username && password && executablePath, 'Set the browser test environment variables; use an isolated super-admin account')
+  const {
+    OPENVPN_TEST_URL: url,
+    OPENVPN_TEST_USERNAME: username,
+    OPENVPN_TEST_PASSWORD: password,
+    CHROME_PATH: executablePath,
+  } = process.env
+  assert(
+    url && username && password && executablePath,
+    'Set the browser test environment variables; use an isolated super-admin account',
+  )
   const browser = await chromium.launch({ executablePath })
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true })
-    const personal = await context.newPage(), admin = await context.newPage()
+    const personal = await context.newPage(),
+      admin = await context.newPage()
     const errors = []
     for (const page of [personal, admin]) {
       page.setDefaultTimeout(15000)
-      page.on('pageerror', error => errors.push(error.message))
+      page.on('pageerror', (error) => errors.push(error.message))
     }
     const login = async (page, title) => {
       await page.getByRole('heading', { name: title, exact: true }).waitFor()
@@ -20,18 +29,27 @@ async function main() {
       await page.getByLabel('密码', { exact: true }).fill(password)
       await page.getByRole('button', { name: /^登\s*录$/ }).click()
     }
-    const status = async realm => (await context.request.get(new URL('/api/session', url).href, { headers: { 'X-Session-Realm': realm } })).status()
+    const status = async (realm) =>
+      (
+        await context.request.get(new URL('/api/session', url).href, {
+          headers: { 'X-Session-Realm': realm },
+        })
+      ).status()
     await personal.goto(new URL('/', url).href)
     await login(personal, '登录我的 VPN')
     await personal.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
     assert.equal(await status('personal'), 200)
-    assert.equal(await status('admin'), 401, 'Personal admin login must not authenticate the management portal')
+    assert.equal(
+      await status('admin'),
+      401,
+      'Personal admin login must not authenticate the management portal',
+    )
     await admin.goto(new URL('/admin', url).href)
     await login(admin, '登录管理端')
     await admin.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
     const cookies = await context.cookies()
-    const personalCookie = cookies.find(cookie => cookie.name === 'openvpn_personal')
-    const adminCookie = cookies.find(cookie => cookie.name === 'openvpn_admin')
+    const personalCookie = cookies.find((cookie) => cookie.name === 'openvpn_personal')
+    const adminCookie = cookies.find((cookie) => cookie.name === 'openvpn_admin')
     assert(personalCookie?.httpOnly && adminCookie?.httpOnly)
     assert.notEqual(personalCookie.value, adminCookie.value)
     await personal.reload()
@@ -54,7 +72,14 @@ async function main() {
     await personal.getByRole('button', { name: '退出登录', exact: true }).click()
     await personal.getByRole('heading', { name: '登录我的 VPN', exact: true }).waitFor()
     assert.deepEqual(errors, [])
-    console.log('PASS: real browser uses distinct tokens; both directions require login and preserve the other portal on logout')
-  } finally { await browser.close() }
+    console.log(
+      'PASS: real browser uses distinct tokens; both directions require login and preserve the other portal on logout',
+    )
+  } finally {
+    await browser.close()
+  }
 }
-main().catch(error => { console.error(error); process.exitCode = 1 })
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

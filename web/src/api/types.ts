@@ -1,0 +1,102 @@
+import type { Module } from '@/auth/access'
+
+export type UserSummary = { ID: string; Username: string; DisplayName: string }
+
+export type User = UserSummary & {
+  Source: string
+  Admin: boolean
+  SuperAdmin: boolean
+  Modules?: Module[] | null
+  Enabled: boolean
+  NeedsReview: boolean
+  SourceDisabled: boolean
+}
+export type Resource = {
+  ID: string
+  Name: string
+  Addresses: string[]
+  RealAddresses?: string[]
+  NodeName?: string
+  AccessMode?: 'lan' | 'tunnel'
+}
+export type MyVPN = {
+  User: User
+  Resources: Resource[]
+  VPNConfigured: boolean
+  WireGuard?: { Configured: boolean; CredentialState: string; RoutesNeedUpdate: boolean }
+}
+export type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
+export type AdminState = {
+  Data: {
+    ResourceAccessAddresses?: Record<string, string[]>
+    SiteOptions?: {
+      ID: string
+      Name: string
+      AccessMode: 'lan' | 'tunnel'
+      TunnelAddress: string
+      Enabled: boolean
+    }[]
+    SiteNames?: Record<string, string>
+    ResourceSites?: Record<string, string>
+    Users?: (User | UserSummary)[] | null
+    Resources?: Record<string, string[]> | null
+    ResourceNames?: Record<string, string> | null
+    DepartmentParents?: Record<string, string> | null
+    DepartmentNames?: Record<string, string> | null
+    Groups?: Record<string, string> | null
+    Grants?: Grant[] | null
+    Instance?: Config | null
+  }
+  Audit?: AuditEvent[] | null
+  Policy?: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
+}
+export type Session = {
+  ClientID: string
+  CommonName: string
+  UserID: string
+  Username: string
+  DisplayName: string
+  RemoteAddress: string
+  TunnelIP: string
+  ConnectedAt: string
+  BytesReceived: number
+  BytesSent: number
+}
+export type Sessions = {
+  Available: boolean
+  ObservedAt: string
+  Sessions?: Session[]
+  OnlineUsers?: number
+}
+
+export type UDPPortRange = { Start: number; End: number }
+
+export type AuditEvent = {
+  At: string
+  Actor: string
+  Action: string
+  ActorName?: string
+  Operation?: string
+  Target?: string
+  Detail?: string
+  Result?: string
+}
+
+export type Config = {
+  ListenIP: string
+  Port: number
+  TunnelNetwork: string
+  Routes: string[] | null
+  DNS: string[] | null
+  Protocol: string
+  PublicHost: string
+  Forwarding: string
+  DNSSearch: string[] | null
+  TLSMinimum: string
+  DataCiphers: string[] | null
+  KeepaliveInterval: number
+  KeepaliveTimeout: number
+  SessionTimeout: number
+  MaxClients: number
+  MTU: number
+}
