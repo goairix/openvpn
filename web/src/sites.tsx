@@ -56,6 +56,14 @@ export function Sites({send,refresh}:{send:(path:string,method:string,body?:unkn
     <Form.Item name="Protocol" label="接入协议" extra="更换协议前须先停用并确认旧凭证已吊销。"><Select onChange={value=>form.setFieldValue('AccessMode',value==='wireguard'?'tunnel':'lan')} options={[{value:'openvpn',label:'OpenVPN'},{value:'wireguard',label:'WireGuard'}]}/></Form.Item>
     {protocol==='wireguard'&&<Form.Item name="AccessMode" label="访问方式"><Select options={[{value:'tunnel',label:'隧道地址访问'},{value:'lan',label:'内网资源访问'}]}/></Form.Item>}
     {protocol==='wireguard'&&mode==='tunnel'?<Alert type="info" showIcon title="通过固定 WireGuard 地址访问节点本机，无需内网地址或转发设置。"/>:<Form.Item name="Prefixes" label="承载 IPv4 网段" rules={[{required:true,message:'填写 CIDR 网段'}]} extra="每行一个 CIDR，不得与 VPN 地址池或其他节点重叠。"><Input.TextArea rows={4} placeholder="例如：192.168.20.0/24"/></Form.Item>}
+    {protocol==='wireguard'&&mode==='lan'&&<Form.Item><Alert type="info" showIcon title="内网资源访问需要配置转发" description={<>
+     <ol style={{paddingLeft:18,margin:'8px 0'}}>
+      <li>在接入节点启用 IPv4 转发，允许流量在 WireGuard 隧道网卡与内网网卡之间转发。</li>
+      <li>在内网网关或目标设备添加回程静态路由：目的网段填本平台 VPN 客户端地址池，下一跳填接入节点的内网 IP，让响应流量经节点返回隧道。</li>
+      <li>节点与目标设备的防火墙需放行相应业务流量及回包。</li>
+     </ol>
+     <span>保存节点不会自动完成内网侧配置；仅建立隧道连接还不能保证资源可达。</span>
+    </>}/></Form.Item>}
     <Form.Item name="Enabled" label="启用节点" valuePropName="checked" extra="停用会撤销访问并吊销旧凭证；重新启用后需下载新配置。"><Switch/></Form.Item>
    </Form>
   </Modal>
