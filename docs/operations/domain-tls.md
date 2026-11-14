@@ -2,9 +2,9 @@
 
 本文适用于已经持有域名、正式服务器证书及其匹配私钥的部署。先按[部署手册第 3 节](deployment.md#3-服务器准备与安装)创建系统账号、安装程序和 systemd 单元。以下命令在目标 Linux 服务器的 **root Bash** 中执行；域名、IP 和文件路径均为示例，需要替换。本文不需要修改程序代码或安装反向代理。
 
-## 1. 域名和端口怎么分配
+## 1. 域名与端口规划
 
-假设你的专属域名是 `vpn.example.com`，可以同时用于以下入口：
+以 `vpn.example.com` 为例，可同时用于以下入口：
 
 | 用途 | 默认配置 | 选择标准 HTTPS 端口后 |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ getent ahostsv4 "$VPN_DOMAIN"
 
 从证书提供方取得 **PEM 格式完整证书链**和**未加密的 PEM 私钥**。有的下载包称为 Nginx 格式，可以使用其中的 PEM 证书和 key，不表示必须安装 Nginx。
 
-- `fullchain.pem`：你的域名证书在前，签发它的中间证书依次在后，通常不附根证书。只有域名证书时，按签发方提供的顺序补齐中间证书。
+- `fullchain.pem`：服务器域名证书在前，签发它的中间证书依次在后，通常不附根证书。只有域名证书时，按签发方提供的顺序补齐中间证书。
 - `privkey.pem`：申请证书时产生的匹配私钥。只有证书文件无法启动 HTTPS；PFX/P12/JKS 文件也不能直接传给本程序。
 - 证书 SAN 必须覆盖实际访问的域名。`*.example.com` 不覆盖 `example.com` 或 `a.b.example.com`。访问时使用证书覆盖的域名，不使用公网 IP 代替。
 
@@ -37,8 +37,8 @@ getent ahostsv4 "$VPN_DOMAIN"
 ```bash
 set -euo pipefail
 VPN_DOMAIN=vpn.example.com
-TLS_CERT_SOURCE=/安全暂存目录/fullchain.pem
-TLS_KEY_SOURCE=/安全暂存目录/privkey.pem
+TLS_CERT_SOURCE=/path/to/certificates/fullchain.pem
+TLS_KEY_SOURCE=/path/to/certificates/privkey.pem
 
 # 查看 SAN、签发者和有效期，确认 SAN 覆盖 VPN_DOMAIN。
 openssl x509 -in "$TLS_CERT_SOURCE" -noout -subject -issuer -dates -ext subjectAltName

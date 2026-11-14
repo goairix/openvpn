@@ -47,11 +47,11 @@ printf '%s\n' "$initial_admin_password" > secrets/admin-password
 unset initial_admin_password
 ```
 
-从证书平台下载 **Nginx 格式**，复制证书链 PEM 和私钥：
+从证书平台下载 **Nginx 格式**，复制证书链 PEM 和私钥；示例路径需替换为实际文件路径：
 
 ```bash
-install -m 600 /你的证书目录/域名.pem secrets/tls.crt
-install -m 600 /你的证书目录/域名.key secrets/tls.key
+install -m 600 /path/to/certificates/fullchain.pem secrets/tls.crt
+install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 ```
 
 `tls.crt` 应包含服务器证书和中间证书链，`tls.key` 为对应的未加密 PEM 私钥。可参照[正式证书说明](../../docs/operations/domain-tls.md)核验域名、有效期和密钥匹配。证书用于管理网页；OpenVPN CA 与 WireGuard 密钥由平台独立生成。
@@ -67,12 +67,12 @@ docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```
 
-默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。若访问 Docker Hub 不畅，使用可信的镜像源或给 Docker 配置镜像加速；不要禁用 TLS 校验。Dockerfile 的 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE` 构建参数允许替换为相应受信任镜像，例如使用 `docker compose build --build-arg GO_IMAGE=你的镜像仓库/golang:1.26.10`。
+默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。若访问 Docker Hub 不畅，使用可信的镜像源或给 Docker 配置镜像加速；不要禁用 TLS 校验。Dockerfile 的 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE` 构建参数允许替换为相应受信任镜像，例如使用 `docker compose build --build-arg GO_IMAGE=registry.example.com/golang:1.26.10`。
 
-打开：
+以下以 `vpn.example.com` 为例，替换为实际域名后打开：
 
-- 个人门户：`https://你的域名/`
-- 管理端：`https://你的域名/admin`
+- 个人门户：`https://vpn.example.com/`
+- 管理端：`https://vpn.example.com/admin`
 
 账号为 `admin`，来源选择“本地账号”，密码为刚才输入的值。如果修改了 HTTPS_PORT，在 URL 上带对应端口。两个入口分别登录。
 
@@ -155,7 +155,7 @@ docker compose up -d --wait --wait-timeout 180
 
 网关使用 `NET_ADMIN` 管理隧道与规则；地址映射使用 `ip netns`，需要 `SYS_ADMIN` 及取消该容器的默认 AppArmor 限制。`systempaths=unconfined` 允许在新网络 namespace 内设置 IPv4 转发，否则 Docker 默认只读的 `/proc/sys` 会使映射发布失败。没有使用 `privileged`、宿主机网络/PID namespace、宿主机根目录或 Docker Socket。取消系统路径保护会扩大网关对内核接口的访问面，因此这仍是高权限容器，镜像和管理员账号须可信；不要给管理端容器相同权限。
 
-默认 Compose 使用 SQLite；底层程序保留 PostgreSQL 支持，本次不附带 PostgreSQL 服务编排。生产部署请在目标 Linux 上完成真实客户端验收，不能只看网页或容器健康状态。
+默认 Compose 使用 SQLite；底层程序保留 PostgreSQL 支持，Compose 不附带 PostgreSQL 服务编排。生产部署请在目标 Linux 上完成真实客户端验收，不能只看网页或容器健康状态。
 
 参考：[Compose 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)、[Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)、[Supervisor 配置](https://supervisord.org/configuration.html)。
 

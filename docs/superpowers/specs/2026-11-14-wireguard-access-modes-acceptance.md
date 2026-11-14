@@ -1,10 +1,12 @@
 # 通用接入节点与双模式验收记录
 
+> 历史设计与验证记录。部署操作以[当前运维手册](../../operations/deployment.md)为准；文中网络示例已通用化，不代表实际部署信息。
+
 日期：2026-11-14。对应[设计](2026-11-14-wireguard-access-modes-design.md)、[实施计划](../plans/2026-11-14-wireguard-access-modes.md)与[部署说明](../../operations/wireguard.md)。
 
 ## 已执行
 
-- Go 1.26.10 显式路径运行 `go test ./...`、`go vet ./...`、两个入口 `go build`；未改变本机 Go 1.25 工具链。
+- Go 1.26.10 显式路径运行 `go test ./...`、`go vet ./...`、两个入口 `go build`；未修改全局工具链。
 - domain/application/credential 测试：旧模式兼容、幂等迁移、地址预约与耗尽、非法资源/用户池目标拒绝、轮换地址不变、删除发布确认失败保留预约、权限与 token 隔离。
 - SQLite 和独立 PostgreSQL 16 空测试库仓储测试；8 个并发节点创建的地址与部署标识互不重复。整套 PostgreSQL 测试修正了新用例对前序测试管理员账号的依赖。
 - application、credential、publish、runtime/gateway、runtime/wireguard 的 race 测试通过。
@@ -39,8 +41,8 @@ unshare -n sh -c 'ip link set lo up; WIREGUARD_INTEGRATION=1 /tmp/wireguard.test
 ## 待实机验证
 
 - 新包在真实 Windows Server 上两种模式的安装、服务启动、接口重建、无人登录重启、卸载恢复和目标服务连通。
-- 实际 LAN 路由器（含 VyOS）回程、其他内网设备防火墙，以及外网 macOS 保持公司 OpenVPN Connect 时的公司业务/DNS 与节点访问。
-- 历史 Windows LAN 地址 RDP 成功只作为旧行为现场证据，不替代本次新包或隧道地址模式验收。没有重启或重新配置用户当前客户端、Windows 或公网部署。
+- 实际 LAN 路由器（含 VyOS）回程、其他内网设备防火墙，以及外网 macOS 保持既有 OpenVPN Connect 时的既有业务/DNS 与节点访问。
+- 历史 Windows LAN 地址 RDP 成功只作为旧行为现场证据，不替代本次新包或隧道地址模式验收。没有重启或重新配置生产客户端、节点或网关。
 
 ## 最终审查与回归
 

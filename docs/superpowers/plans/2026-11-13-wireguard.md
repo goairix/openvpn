@@ -1,21 +1,21 @@
 # WireGuard 并行接入 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> 历史设计与验证记录。部署操作以[当前运维手册](../../operations/deployment.md)为准；文中网络示例已通用化，不代表实际部署信息。
 
-**Goal:** 公司 OpenVPN Connect 保持连接，用户通过独立 WireGuard 隧道访问家庭资源，并复用现有账号、资源授权和管理权限。
+**Goal:** 既有 OpenVPN Connect 保持连接，用户通过独立 WireGuard 隧道访问远端内网资源，并复用现有账号、资源授权和管理权限。
 
-**Architecture:** 同一 Linux 网关运行现有 OpenVPN 和新增 WireGuard，控制面共用 domain/application/store，数据面共用一个 nftables 发布与隔离边界。两种协议分别管理身份、地址池和接口，站点资源支持同协议及跨协议访问。家庭 Windows Server 通过 WireGuard 主动连接公网，VyOS 提供回程。
+**Architecture:** 同一 Linux 网关运行现有 OpenVPN 和新增 WireGuard，控制面共用 domain/application/store，数据面共用一个 nftables 发布与隔离边界。两种协议分别管理身份、地址池和接口，站点资源支持同协议及跨协议访问。Windows Server 节点通过 WireGuard 主动连接公网，内网路由器提供回程。
 
 **Tech Stack:** Go（以 go.mod 为准）、SQLite/PostgreSQL、Linux WireGuard/wireguard-tools/iproute2/nftables/systemd、React/TypeScript/Vite/Ant Design、macOS WireGuard、Windows Server 2025、VyOS。
 
 **Spec:** [已确认设计](../specs/2026-11-13-wireguard-design.md)。结合[首版设计](../specs/2026-11-13-openvpn-management-design.md)、[站点设计](../specs/2026-11-13-site-access-design.md)和 [AGENTS.md](../../../AGENTS.md)执行。
 
-状态：实施中；完成项及验证记录见各任务复选框。任务按依赖顺序排列；每项通过自己的检查后单独提交。建议在当前会话逐项执行，避免同时改动共享凭证和发布接口。
+状态：实施中；完成项及验证记录见各任务复选框。任务按依赖顺序排列；每项通过自己的检查后单独提交。共享凭证和发布接口的修改应按依赖顺序执行。
 
 ## Global Constraints
 
-- 用户的 macOS OpenVPN Connect 始终连接公司 VPN；不主动断开、切换、重启或修改它，不修改公司 DNS、路由和安全策略。
-- 家庭 Windows Server 2025 为 `192.168.10.10`，VyOS 为 `192.168.10.1`，家庭网段为 `192.168.10.0/24`。公网服务器和 Windows 尚未部署本项目，开发期间不远程修改它们。
+- 与已有 VPN 共存时，不修改其连接、DNS、路由和安全策略。
+- 节点 LAN 地址、承载网段与回程网关由部署者提供，开发使用隔离测试环境。
 - IPv4 only；用户配置 Address 为单一 `/32`，AllowedIPs 仅为有效资源前缀，不生成 `0.0.0.0/0`、`::/0`、DNS 或任意脚本钩子。遇到无法安全导出的范围，明确拒绝下载，不能静默扩大或截断授权。
 - 生产地址池与公网端点由部署信息确定；不复用演示 OpenVPN 地址池，不将测试地址作为生产默认值。地址池与两协议地址、站点、网关本地网络冲突时拒绝配置。
 - 相同账号每种协议各有一个可重复下载的凭证；同名本地/LDAP 账号仍是不同身份。站点只有一种协议归属，切换前须停用并确认旧凭证吊销。
@@ -23,14 +23,14 @@
 - 网关固定管理接口 `wg-vpn`；后台只通过现有受限 Unix Socket 发送结构化请求。私钥仅留在网关受限文件和即时下载响应中，不写数据库、日志、审计或命令行参数。
 - 一个协调器串行发布两协议状态和防火墙；peer、路由、规则全部读回确认才报告生效。撤权、失败隔离、启动默认拒绝覆盖两接口，回滚不能恢复旧权限或旧密钥。
 - 保留现有个人端/管理端独立 token、CSRF、模块权限、中文审计及 OpenVPN 操作流程；不把管理角色当作资源授权。
-- 开发验证与 Windows/VyOS/macOS 实机验收分开记录；没有执行证据不能勾选通过。不得为了测试公司 VPN 共存而自动切换用户网络。
+- 开发验证与 Windows/VyOS/macOS 实机验收分开记录；没有执行证据不能勾选通过。不得为了测试其他 VPN 共存而自动切换用户网络。
 
 ## Review Focus
 
 1. 升级时旧快照摘要变化会导致同版本冲突：缺省/显式 OpenVPN 规范化保持旧摘要，SQLite/PostgreSQL 旧数据原样恢复（任务 1、2）。
 2. 一次新增或撤销授权同时涉及两协议：旧配置不得保留访问权，新增路由提示不能冒称已在客户端导入，跨接口回复不能绕过撤权（任务 2、5、7、8）。
 3. peer 已更新而 nftables 未更新，或成功响应丢失：不得仅凭 nftables 版本宣告成功，重启也不能恢复已吊销 key（任务 3、4、8）。
-4. 家庭路由消失、接口被重建或源地址伪造：不得走公网默认出口、借另一接口冒用身份，NAT 不得隐藏站点回程问题（任务 2、3、8）。
+4. 远端内网路由消失、接口被重建或源地址伪造：不得走公网默认出口、借另一接口冒用身份，NAT 不得隐藏站点回程问题（任务 2、3、8）。
 5. 双 VPN 聚合路由、相同目标 IP、公网端点自路由及 Windows 未登录启动：配置安全不等于实机可达，必须保留独立的共存与重启验收（任务 3、7、9）。
 
 ---
@@ -190,11 +190,10 @@
   ```js
   assert.equal(wireGuardConfigVisibleForUnauthorizedAdmin, false);
   assert.equal(downloadedFilename.endsWith('.conf'), true);
-  assert.equal(portalText.includes('公司 OpenVPN Connect 保持连接'), true);
   assert.equal(staleHandshakeText.includes('已离线'), false);
   ```
 - [x] **观察失败：** 沿用浏览器测试所需 `NODE_PATH`、`CHROME_PATH`、`OPENVPN_TEST_URL` 环境运行 `node web/tests/wireguard.cjs`，预期缺少页面/下载入口；未准备浏览器依赖时先准备隔离测试站点，不使用用户生产账号。
-- [x] **实现交互：** 表单说明 UDP 监听、公网端点、独立地址池和 MTU；不展示任意脚本/DNS 输入。下载卡片明确只连接家庭资源、配置含私钥、路由变化需重新导入；继续使用原本账号来源 Tab、两端登录和菜单风格。站点及运行监控标注协议、最近握手与流量，不按 peer 存在推断在线。销毁 key 的操作说明影响且需要明确操作确认。
+- [x] **实现交互：** 表单说明 UDP 监听、公网端点、独立地址池和 MTU；不展示任意脚本/DNS 输入。下载卡片明确只连接远端内网资源、配置含私钥、路由变化需重新导入；继续使用原本账号来源 Tab、两端登录和菜单风格。站点及运行监控标注协议、最近握手与流量，不按 peer 存在推断在线。销毁 key 的操作说明影响且需要明确操作确认。
 - [x] **验证：** `npm --prefix web ci`、`npm --prefix web run build`，运行新增及受影响的 portal/sites 浏览器测试；检查窄屏、键盘操作、表单错误、权限动态撤回和普通用户不请求管理 API。
 - [x] **提交：** `feat: add WireGuard configuration and personal access UI`。
 
@@ -212,7 +211,7 @@
   ```
 - [x] **观察并修复失败：** 在隔离 Linux 运行 `sudo unshare --mount --net env WIREGUARD_INTEGRATION=1 OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway -run 'Test(WireGuard|SiteOpenVPNRevocation|OpenVPNOnlineRevocation)'`。实际 Linux 内核/wg/ip/nft/OpenVPN 版本和完整退出码留存；缺依赖或 skip 不能视为验收通过。
 - [x] **覆盖攻击与异常路径：** 用户/站点伪造其他源、站点主动探测、网关本机访问、同/跨接口、站点接口消失、路由移除、宽泛 established 规则、流量卸载检查；持续流量下停用账号、吊销与换 key，旧 key 均不可恢复。grant-only 不重启已有隧道，公网发出的加密 WG 握手不被管理接口规则误阻断。
-- [x] **真实 systemd：** 专用 VM 运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py prepare`，记录 nft/peer/路由阶段故障和丢失响应后的安全状态；重启该 VM 后运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py verify`。验证双接口启动默认拒绝、最新策略恢复、私钥不重生、旧 peer 不复活、WG-only 启动以及 OpenVPN 原有 systemd 回归。脚本不得在用户公网服务器上运行。
+- [x] **真实 systemd：** 专用 VM 运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py prepare`，记录 nft/peer/路由阶段故障和丢失响应后的安全状态；重启该 VM 后运行 `sudo python3 deploy/linux/tests/wireguard-systemd.py verify`。验证双接口启动默认拒绝、最新策略恢复、私钥不重生、旧 peer 不复活、WG-only 启动以及 OpenVPN 原有 systemd 回归。脚本不得在生产服务器上运行。
 - [x] **全量检查：** `go test ./...`、`go vet ./...`、`go build ./cmd/openvpn-admin ./cmd/openvpn-gateway`；相关有状态包 race，SQLite/PostgreSQL 契约，前端 ci/build 和受影响浏览器流程。安全用例失败继续修复，记录各次小步提交，不以 mock 代替真实验收。
 - [x] **提交：** `test: verify WireGuard isolation revocation and boot recovery`；记录已通过与待实机项目。
 
@@ -220,23 +219,23 @@
 
 **Files:** 新增 `docs/operations/wireguard.md`；更新 `docs/operations/deployment.md`、`docs/operations/site-windows-server.md`、`README.md`、`AGENTS.md`、首版/站点设计及任务 8 验收记录。
 
-**Interfaces:** 沿用两个 Go 入口和现有 systemd/Unix Socket 路径。部署文档定义 `WG_ENDPOINT_HOST`、`WG_PORT`、`WG_POOL` 为部署者填写的参数，不能带未核实的生产默认值；Windows 隧道服务名固定为文档配置名 `home-site` 对应的 `WireGuardTunnel$home-site`。
+**Interfaces:** 沿用两个 Go 入口和现有 systemd/Unix Socket 路径。部署文档定义 `WG_ENDPOINT_HOST`、`WG_PORT`、`WG_POOL` 为部署者填写的参数，不能带未核实的生产默认值；Windows 隧道服务名由配置文件名生成；后续通用部署包使用持久化部署标识，见[双模式设计](../specs/2026-11-14-wireguard-access-modes-design.md)。
 
-- [x] **先准备可复核检查单：** 编译交付→Linux 依赖与 UDP 防火墙→管理端配置→家庭站点签发→Windows→VyOS→外部 Mac→维护/回退；缺部署条件的步骤标记“待部署后验收”。以下为实机必须满足的断言，不预先勾选：
+- [x] **先准备可复核检查单：** 编译交付→Linux 依赖与 UDP 防火墙→管理端配置→远端节点签发→Windows→VyOS→外部 Mac→维护/回退；缺部署条件的步骤标记“待部署后验收”。以下为实机必须满足的断言，不预先勾选：
   ```text
-  公司 VPN：家庭隧道开启前/开启后/关闭后，既有公司业务与 DNS 均正常，未操作 Connect。
-  家庭 VPN：外部网络可访问 192.168.10.10 和另一台已授权 LAN 设备；未授权地址不可达。
+  其他 VPN：远端内网隧道开启前/开启后/关闭后，既有业务与 DNS 均正常，未操作 Connect。
+  远端内网 VPN：外部网络可访问节点 LAN 地址和另一台已授权 LAN 设备；未授权地址不可达。
   Windows：重启后无人登录桌面，WireGuard 服务与转发恢复；旧 key/旧授权仍无效。
   ```
 - [x] **编写可执行步骤：** Windows 官方客户端 `/installtunnelservice <配置路径>`、受限配置文件和服务检查；通过实际接口名/地址查询定位隧道与 LAN，不硬编码索引。配置 IPv4 转发、必要的本机防火墙及弱主机收发检查；解释本机目标与经 LAN 转发的差异，保留重连后的接口核验步骤，不全局关闭防火墙。
-- [x] **提供 VyOS 命令和回退：** 先查看现有静态路由；`configure` → `set protocols static route <WG_POOL> next-hop 192.168.10.10` → `compare` → `commit` → `save`。回退仅删除本次新增下一跳，不删除其他路由；跨协议用户访问 WG 家庭站点时同步列出 OpenVPN 用户池的回程要求，解释同 LAN 回程和 VyOS 状态规则检查。
+- [x] **提供 VyOS 命令和回退：** 先查看现有静态路由；`configure` → `set protocols static route <WG_POOL> next-hop <节点LAN_IPv4>` → `compare` → `commit` → `save`。回退仅删除本次新增下一跳，不删除其他路由；跨协议用户访问 WG 远端节点时同步列出 OpenVPN 用户池的回程要求，解释同 LAN 回程和 VyOS 状态规则检查。
 - [x] **补齐日常维护：** WG peer/握手/计数、路由及 nft 发布状态诊断；peer 没握手不直接判定服务故障。备份数据库和网关私钥目录需一致且受限；恢复先封锁再核对最新吊销和授权。升级/回退不覆盖当前 key 与授权；旧二进制不认识 WG 状态时禁止直接降级放行，先在屏障下清理 WG 并验证撤权。公开端点域名解析后不得进入 AllowedIPs，真实网段重叠明确记为限制。
 - [x] **核对文档并提交：** 检查所有链接、参数和命令与实际代码一致；将 WireGuard 加入已实现范围的时机必须晚于任务 8 开发验收。提交 `docs: document WireGuard deployment and operations`；未部署仍可交付文档，但不能宣称实机验收完成。
-- [ ] **部署后实机验收：** 在用户准备好外部网络及真实部署信息后，按上述检查单验证；公司 Connect 全程维持原连接。分别记录 Linux、Windows/VyOS、macOS 共存证据和限制，补交验收记录。用户未授权实际部署前不修改公网/家庭主机。
+- [ ] **部署后实机验收：** 准备好外部网络及实际部署信息后，按上述检查单验证；既有 OpenVPN Connect 全程维持原连接。分别记录 Linux、Windows/VyOS、macOS 共存证据和限制，补交验收记录。实际部署需按维护窗口执行。
 
 ## 计划自检与完成定义
 
-- 设计中的路由共存由任务 3/7/9覆盖；旧数据、账号、模块由任务 1/5/6覆盖；同/跨协议授权由任务 2/8覆盖；密钥及阶段恢复由任务 3/4/5/8覆盖；页面、维护及家庭拓扑由任务 7/9覆盖。
+- 设计中的路由共存由任务 3/7/9覆盖；旧数据、账号、模块由任务 1/5/6覆盖；同/跨协议授权由任务 2/8覆盖；密钥及阶段恢复由任务 3/4/5/8覆盖；页面、维护及远端内网拓扑由任务 7/9覆盖。
 - 五类 Review Focus 均有对应测试或独立实机断言；任务间沿用同一组类型、方法和 API，现有 OpenVPN 默认入口保持兼容。
-- 任务 1–8完成只能称“开发与隔离 Linux 验收完成”。Windows/VyOS 和 macOS 公司 VPN 共存必须按任务 9 留存实际证据，缺一项就列为待验收。
-- 本轮不实现家庭分流 DNS、IPv6、重叠地址转换、多网关、高可用、设备登记或自研客户端。
+- 任务 1–8完成只能称“开发与隔离 Linux 验收完成”。Windows/VyOS 和 macOS 其他 VPN 共存必须按任务 9 留存实际证据，缺一项就列为待验收。
+- 本轮不实现远端内网分流 DNS、IPv6、重叠地址转换、多网关、高可用、设备登记或自研客户端。

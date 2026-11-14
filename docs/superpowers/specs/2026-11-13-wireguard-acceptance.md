@@ -1,6 +1,8 @@
 # WireGuard 开发验收与待部署检查
 
-日期：2026-11-13。对应[设计](2026-11-13-wireguard-design.md)、[实施计划](../plans/2026-11-13-wireguard.md)及[部署文档](../../operations/wireguard.md)。本记录区分隔离开发验收与用户实际网络验收。
+> 历史设计与验证记录。部署操作以[当前运维手册](../../operations/deployment.md)为准；文中网络示例已通用化，不代表实际部署信息。
+
+日期：2026-11-13。对应[设计](2026-11-13-wireguard-design.md)、[实施计划](../plans/2026-11-13-wireguard.md)及[部署文档](../../operations/wireguard.md)。本记录区分隔离开发验收与现场网络验证。现场身份、地址和服务名已隐去；保留问题机制与验证边界。
 
 ## 已执行检查
 
@@ -18,7 +20,7 @@
 | systemd 故障 | `wireguard-systemd.py prepare` 四处故障注入（peer、route、nft、解除屏障）均保持两个接口阻断；同版本重试恢复。丢弃 HTTP 响应后读回恢复，旧 peer 吊销/换 key，WG-only 独立 systemd 服务重启通过 |
 | systemd 重启 | 实际重启专用 QEMU VM，控制面先停用以检查启动默认拒绝，再启动控制面；`verify` 通过，server key 摘要不变、已吊销 peer 未复活、站点路由及发布恢复、OpenVPN 服务 active |
 
-隔离环境：Ubuntu 22.04.5 ARM64，Linux 5.15.0-203-generic、OpenVPN 2.6.22、wireguard-tools 1.0.20210914。所有命名空间、systemd 故障和重启都在 hostname=`openvpn-systemd-test` 的专用虚拟机运行；未修改用户公网/家庭服务器、公司 OpenVPN Connect、macOS 路由或 DNS。
+隔离环境：Ubuntu 22.04.5 ARM64，Linux 5.15.0-203-generic、OpenVPN 2.6.22、wireguard-tools 1.0.20210914。所有命名空间、systemd 故障和重启都在 hostname=`openvpn-systemd-test` 的专用虚拟机运行；未修改生产服务器、既有 OpenVPN Connect、macOS 路由或 DNS。
 
 真实测试发现并修复：iproute2 在创建接口时忽略 alias（改为单独设置并核验）；wg AllowedIPs 输出以空格分隔；iproute2 将路由协议 186 显示为名称（强制数字读回）；OpenVPN 站点下载补上 WireGuard 用户池回程。测试回显服务使用 IP_PKTINFO 保留 UDP 目标资源地址，避免误把另一资源的回包当作同一资源。
 
@@ -40,13 +42,13 @@ sudo python3 deploy/linux/tests/wireguard-systemd.py verify
 
 ## 2026-11-14 Windows 本机 RDP 实机联调
 
-- 环境：Windows Server 2025，站点 `home-site`（`10.68.0.2`），LAN `192.168.10.10`；Mac 用户 `10.68.0.3`。Mac 当前位于家庭 LAN，公司 OpenVPN 保持连接，未切换外部网络。
+- 环境：Windows Server 2025 节点与 macOS 客户端；客户端与目标处于同一 LAN，另有既有 VPN 连接。未进行外部网络测试。
 - 失败证据：公网 IPv4 forwarding 为 1，站点 AllowedIPs 和授权正确，抓包确认 SYN 从 `wg-vpn` 进入并发出。Windows WireGuard 接口收到 SYN，RDP 在 IPv4 3389 监听并生成 SYN-ACK，但回复从 VirtIO LAN 接口发送，随后从 LAN 返回被标记 `Not locally destined` 丢弃。
-- 定位：未指定源地址的路由查询选择 WireGuard；指定业务源 `192.168.10.10` 后选择 LAN 默认路由 `192.168.10.1`。仅在隧道启用 WeakHostReceive/WeakHostSend 不足以完成本机服务回程。
-- 修正：用户在 Windows 按 LAN IP 唯一定位接口，临时启用该接口的 WeakHostSend。修改后的带源地址 Find-NetRoute 查询报错，但不影响随后真实连接成功。
-- 通过：助手直接在用户 Mac 确认 `route -n get 192.168.10.10` 使用 `utun7`，`nc -vz -G 3 192.168.10.10 3389` 成功，用户独立复测成功。结合公网与 Windows 抓包，验证了经公网隧道访问 Windows 本机 TCP 3389，非 LAN 直连。
-- 脚本同步：站点脚本补齐 LAN WeakHostSend，沿用现有 SYSTEM 启动/周期任务。完整更新脚本及任务尚未部署到用户 Windows，也未验证重启恢复。
-- 未验收：RDP 登录、其他家庭设备转发、外部网络、公司业务/DNS、真实链路撤权与重启恢复。不能据本次单端口成功勾选下列整项验收。
+- 定位：未指定源地址的路由查询选择 WireGuard；指定节点 LAN 地址为业务源后选择 LAN 默认路由。仅在隧道启用 WeakHostReceive/WeakHostSend 不足以完成本机服务回程。
+- 修正：在 Windows 按 LAN IP 唯一定位接口，临时启用该接口的 WeakHostSend。修改后的带源地址 Find-NetRoute 查询报错，但不影响随后真实连接成功。
+- 结果：macOS 路由查询确认目标经 WireGuard 接口，TCP 3389 连接成功并经复测确认。结合公网与 Windows 抓包，验证了经公网隧道访问 Windows 本机端口，而非 LAN 直连。
+- 脚本同步：站点脚本补齐 LAN WeakHostSend，沿用现有 SYSTEM 启动/周期任务。完整更新脚本及任务尚未完成 Windows 实机验证，也未验证重启恢复。
+- 未验收：RDP 登录、其他远端内网设备转发、外部网络、既有业务/DNS、真实链路撤权与重启恢复。不能据本次单端口成功勾选下列整项验收。
 
 ## 2026-11-14 Windows 部署包开发验证
 
@@ -54,23 +56,23 @@ sudo python3 deploy/linux/tests/wireguard-systemd.py verify
 - API 测试覆盖个人会话/无模块权限拒绝、站点范围外地址、IPv6、命令片段、网络/广播地址拒绝；ZIP 内文件权限、凭证只存在于配置文件、响应禁止缓存及普通下载回归。
 - PowerShell 在隔离 Linux 容器中进行语法检查和模拟 Windows cmdlet 测试：接口精确选择、LAN 回程属性、隧道属性、错误别名/同一网卡拒绝、新建/复用匹配隧道、重复安装保留原备份、卸载恢复、不同公钥拒绝及检查设置缺失时明确失败。
 - Go 全量 test/vet、双入口本机与 Linux amd64 build、admin race 通过；前端 npm ci/build、WireGuard 与站点浏览器流程通过，覆盖部署包必填校验、请求参数、ZIP 文件名及原配置下载回归。构建仍有已有的大包提示。文档相对链接与 diff 检查通过。
-- 完整安装包尚未在用户 Windows 安装；真实服务/ACL/任务调度、重启后无人登录恢复、其他 LAN 设备转发仍列为待验收。
+- 完整安装包尚未完成 Windows 实机安装验证；真实服务/ACL/任务调度、重启后无人登录恢复、其他 LAN 设备转发仍列为待验收。
 
 ## 待实际部署后验收
 
 以下尚未执行，不能据 Linux 结果勾选：
 
 - [ ] 公网真实域名/IP、UDP 安全组、独立用户池确认；域名全部解析结果不落入客户端 AllowedIPs。
-- [ ] 家庭 Windows Server 2025 安装服务，密钥 ACL 与签名/执行策略正确，SYSTEM 转发任务实际运行。
-- [ ] Windows 重启且无人登录后隧道建立，转发与弱主机设置在接口重建后恢复；访问本机 `192.168.10.10` 和另一台真实家庭设备。
-- [ ] VyOS `192.168.10.1` 实际版本/过滤器核验；用户池经 `192.168.10.10` 回程正确，重启后路由保留。
-- [ ] macOS 在非家庭 LAN 的外部网络，**公司 Connect 全程维持连接**；开启/关闭家庭 WireGuard 前后公司业务与 DNS不变，家庭授权资源正确选路。
+- [ ] Windows Server 2025 节点安装服务，密钥 ACL 与签名/执行策略正确，SYSTEM 转发任务实际运行。
+- [ ] Windows 重启且无人登录后隧道建立，转发与弱主机设置在接口重建后恢复；访问节点本机 LAN 地址和另一台内网设备。
+- [ ] 内网路由器版本/过滤器核验；用户池经节点 LAN 地址回程正确，重启后路由保留。
+- [ ] macOS 在与目标内网不同的外部网络，**既有 OpenVPN Connect 全程维持连接**；开启/关闭远端内网 WireGuard 前后既有业务与 DNS不变，远端内网授权资源正确选路。
 - [ ] 实际 Windows/VyOS 链路中保持 TCP/UDP 后撤权、保留其他授权资源、吊销旧 key、站点断线恢复。
 
-限制：IPv4、单 WG 接口、每账号每协议一份凭证；不自动处理目标地址重叠，不实现家庭 DNS 分流，不推送新增 WireGuard 路由。新增范围/端点变更需重新下载导入。Windows 修正命令已实机验证，完整脚本和计划任务仍待实机执行，必须完成上述剩余验收。
+限制：IPv4、单 WG 接口、每账号每协议一份凭证；此历史版本不处理目标地址重叠，不实现内网 DNS 分流，不推送新增 WireGuard 路由。新增范围/端点变更需重新下载导入。Windows 修正命令已实机验证，完整脚本和计划任务仍待实机执行，必须完成上述剩余验收。
 
 ## 独立审查
 
 完整分支审查发现一项 Important：仅修改 WireGuard 公网端点时，内核状态不变，原核验跳过了导出所依赖的持久化元数据，导致新配置下载失败。现将端点和 peer 身份绑定元数据纳入生效核验；真实 Linux 测试先复现失败，再验证端点更新、元数据写入故障与重试恢复。修复后全量 Go 测试、vet、两个入口 build 及 `runtime/wireguard` 与 `runtime/gateway` 的 race 通过。没有延期处理的 Minor 项。
 
-实施决策：沿用当前功能分支；技能脚本不可执行时手工记录验证；OpenVPN 区分下发路由与本机站点路由，避免跨协议出口冲突；内核故障验收集中在隔离 Linux；导出范围记录复用现有事务及确认发布，避免增加仓储接口；Windows 接口重建后由 SYSTEM 定时任务重设转发。前述选择分别需要保持工作区不混入无关改动、保留验收记录、验证跨协议选路、区分隔离与实机证据、确保发布幂等，以及在 Windows 实机核验任务与接口行为。
+实现说明：OpenVPN 区分下发路由与本机站点路由，避免跨协议出口冲突；内核故障验收集中在隔离 Linux；导出范围记录复用现有事务及确认发布，避免增加仓储接口；Windows 接口重建后由 SYSTEM 定时任务重设转发。相关行为需验证跨协议选路、发布幂等和 Windows 任务及接口恢复。

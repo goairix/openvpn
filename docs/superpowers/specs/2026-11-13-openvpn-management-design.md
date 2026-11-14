@@ -1,5 +1,7 @@
 # OpenVPN 管理系统首版设计
 
+> 历史设计与验证记录。部署操作以[当前运维手册](../../operations/deployment.md)为准；文中网络示例已通用化，不代表实际部署信息。
+
 ## 范围
 
 首版采用 React 管理端、Go 管理后台、SQLite、OpenVPN Community Edition 和 nftables，部署在单台 Linux 网关，管理一个 OpenVPN 实例。管理员管理实例配置、本地账号和企业目录、IPv4 资源、访问授权及账号凭证。首版接入一个有测试环境的企业目录，飞书、企业微信和 LDAP 共用同一套目录数据模型。首接目录在实施计划前按可用的测试组织和读取权限确定。
@@ -87,7 +89,7 @@
 
 ## 远端站点扩展
 
-单公网实例可通过独立站点凭证承载家庭或分支网络。站点不是登录用户；资源显式选择公网网关或一个站点，站点内地址仍按原用户/部门/组授权。Linux 内核检查同 TUN 接口转发，禁止站点主动访问用户或其他站点；站点离线时禁止沿其他出口泄漏。详见[站点设计](2026-11-13-site-access-design.md)、[验收记录](2026-11-13-site-access-acceptance.md)及[Windows/VyOS 操作手册](../../operations/site-windows-server.md)。
+单公网实例可通过独立站点凭证承载远端内网或分支网络。站点不是登录用户；资源显式选择公网网关或一个站点，站点内地址仍按原用户/部门/组授权。Linux 内核检查同 TUN 接口转发，禁止站点主动访问用户或其他站点；站点离线时禁止沿其他出口泄漏。详见[站点设计](2026-11-13-site-access-design.md)、[验收记录](2026-11-13-site-access-acceptance.md)及[Windows/VyOS 操作手册](../../operations/site-windows-server.md)。
 
 ## WireGuard 扩展
 

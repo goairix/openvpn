@@ -111,12 +111,12 @@ docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```
 
-默认 HTTPS 端口为 `443`：
+默认 HTTPS 端口为 `443`。以下以 `vpn.example.com` 为示例，部署时替换为实际域名：
 
 | 入口 | 地址 | 用途 |
 | --- | --- | --- |
-| 个人门户 | `https://你的域名/` | 查看资源、下载个人 VPN 配置 |
-| 管理端 | `https://你的域名/admin` | 配置网关、管理账号与授权 |
+| 个人门户 | `https://vpn.example.com/` | 查看资源、下载个人 VPN 配置 |
+| 管理端 | `https://vpn.example.com/admin` | 配置网关、管理账号与授权 |
 
 使用本地账号 `admin` 和准备好的初始密码登录管理端，配置 VPN 协议，创建资源与用户并分配权限。用户随后在个人门户下载配置并导入对应客户端。管理员访问两个入口也需要分别登录。
 

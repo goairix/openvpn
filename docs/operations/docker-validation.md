@@ -13,7 +13,7 @@
 
 1. `docker compose config --quiet`、Bash/sh 语法、Python 编译检查与 `git diff --check`。
 2. Dockerfile 完整多阶段构建：`npm ci`、TypeScript/Vite 构建及两个 Go 可执行文件编译。保留现有前端 bundle 大小提示。
-3. `go test ./...`、`go vet ./...`、两个入口 `go build`、`go test -race ./internal/runtime/wireguard`。均用独立的 Go 1.26.10 执行，未改全局 Go 1.25。
+3. `go test ./...`、`go vet ./...`、两个入口 `go build`、`go test -race ./internal/runtime/wireguard`。均用独立的 Go 1.26.10 执行，未修改全局工具链。
 4. `TestMappedNamespacesEmptyInstallation`：先复现新系统没有 `/run/netns` 时的空输出解析失败，再验证空输出/空数组/已有 namespace/损坏 JSON/命令失败各分支。
 
 ## Compose 流程

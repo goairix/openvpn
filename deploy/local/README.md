@@ -1,6 +1,6 @@
 # 本地 Docker 演示环境
 
-仅用于本机功能体验，生产环境使用 [Linux systemd 部署](../linux/)。这里的 `systemctl` 是单个 OpenVPN 实例的演示适配脚本，不是真实 systemd，也不能用它验收生产配置回滚。
+仅用于本机功能体验，正式部署使用 [Docker Compose 指南](../docker/README.md)或 [Linux systemd 手册](../../docs/operations/deployment.md)。这里的 `systemctl` 是单个 OpenVPN 实例的演示适配脚本，不是真实 systemd，也不能用它验收生产配置回滚。
 
 准备权限为 `0700` 的持久目录并挂载到 `/demo`，其中包含 Linux 目标架构的 `openvpn-admin`、`openvpn-gateway`，本目录的三个脚本，以及 `password`、`tls.crt`、`tls.key`。口令和私钥使用 `0600` 权限。已有环境保留数据库、证书与口令，不能重新初始化。另将网关数据目录持久挂载到 `/var/lib/openvpn-demo`，将前端构建目录只读挂载到 `/web`。
 

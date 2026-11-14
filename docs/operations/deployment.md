@@ -4,7 +4,7 @@
 
 本文示例域名、地址、版本号均需按实际环境替换。Linux 安装、服务操作和备份命令在目标服务器的 root Bash 中执行；编译命令在源码根目录以普通用户执行。除明确标注外，不在正在运行的生产服务器上执行测试环境命令。
 
-WireGuard 家庭接入、Windows 服务、VyOS 回程和双 VPN 共存步骤见 [WireGuard 部署补充](wireguard.md)。两协议共用账号、资源授权和发布屏障。
+WireGuard 接入节点、Windows 服务、内网回程和双 VPN 共存步骤见 [WireGuard 部署补充](wireguard.md)。两协议共用账号、资源授权和发布屏障。
 
 已有专属域名和正式 SSL/TLS 证书时，参阅[正式域名与 HTTPS 配置](domain-tls.md)：包含 DNS、完整证书链与私钥核验、8443/443 配置、个人与管理入口、VPN 域名及证书续期步骤。
 
@@ -48,7 +48,7 @@ VPN 客户端 ── UDP/TCP 指定端口 ── openvpn-managed ── 业务�
 - Node.js：可使用 Node.js 22，配套 npm；使用仓库的 `web/package-lock.json` 安装依赖。
 - Git，以及访问 Go 模块和 npm 镜像源的网络条件。不要通过关闭 TLS 校验解决下载失败。
 
-如果本机默认工具链仍需保留 Go 1.25，使用独立安装的 Go 1.26.10 执行本文的 Go 命令，例如：
+需要与其他项目使用不同 Go 版本时，可指定独立安装的工具链，例如：
 
 ```bash
 GOTOOLCHAIN=local "$HOME/go/go1.26.10/bin/go" version
@@ -289,9 +289,25 @@ TLS 模式验证系统信任链及 SAN 中的域名/IP。私有 CA 可在 Debian
 
 填写绑定 DN、密码、Base DN。Base DN 每段须包含属性名，例如 `cn=Members,ou=Users,dc=example,dc=com`；如果用户和组位于不同分支，可使用共同根 `dc=example,dc=com`。更改地址、StartTLS 或绑定账号需重新输入密码。
 
-默认用户过滤器 `(objectClass=inetOrgPerson)`，用户 ID `entryUUID`，登录名 `uid`，显示名 `cn`；可按目录改为 `cn` 登录、`givenName` 显示。不要使用 JumpServer 的 `(cn=%(user)s)` 登录模板作为本系统的同步过滤器；本系统登录时会自动加上登录名条件。
+默认用户过滤器 `(objectClass=inetOrgPerson)`，用户 ID `entryUUID`，登录名 `uid`，显示名 `cn`；可按目录改为 `cn` 登录、`givenName` 显示。不要将 `(cn=%(user)s)` 这类登录模板作为本系统的同步过滤器；本系统登录时会自动加上登录名条件。
 
-目录组默认为 `groupOfNames` / `member` / `dn`；POSIX 组使用 `(objectClass=posixGroup)`、`memberUid` 和 `username`。部门默认 `organizationalUnit` / `ou`，空部门映射只匹配直接父 DN，不会跨过中间容器自动寻找祖先部门。字段完整说明见[README](../../README.md#ldap-字段映射)。
+目录组默认为 `groupOfNames` / `member` / `dn`；POSIX 组使用 `(objectClass=posixGroup)`、`memberUid` 和 `username`。部门默认 `organizationalUnit` / `ou`，空部门映射只匹配直接父 DN，不会跨过中间容器自动寻找祖先部门。字段映射如下，属性名应与实际目录 schema 一致：
+
+| 映射项（配置字段） | 默认值 | 含义 |
+| --- | --- | --- |
+| 用户稳定 ID（`UserID`） | `entryUUID` | 关联目录身份，必须非空且唯一 |
+| 登录名（`Username`） | `uid` | 用户登录平台时填写的账号 |
+| 显示名（`UserName`） | `cn` | 页面展示名称 |
+| 用户部门（`UserDepartment`） | 空 | 留空按用户 DN 的直接父目录匹配部门；自定义属性值为部门 ID |
+| 部门稳定 ID（`DepartmentID`） | `entryUUID` | 部门唯一标识 |
+| 部门名称（`DepartmentName`） | `ou` | 页面展示名称 |
+| 上级部门（`DepartmentParent`） | 空 | 留空按部门 DN 的直接父目录匹配；自定义属性值为上级部门 ID |
+| 组稳定 ID（`GroupID`） | `entryUUID` | 目录组唯一标识 |
+| 组名称（`GroupName`） | `cn` | 页面展示名称 |
+| 组成员（`GroupMember`） | `member` | 包含成员引用的多值属性 |
+| 成员引用方式（`GroupMemberBy`） | `dn` | 可选 `dn`、`id`、`username`，分别按用户 DN、稳定 ID、登录名匹配 |
+| 停用属性（`Disabled`） | `pwdAccountLockedTime` | 与停用值配套配置 |
+| 停用值（`DisabledValue`） | `000001010000Z` | 精确匹配才判定停用；不代表任意临时锁定 |
 
 按「测试连接 → 保存配置 → 立即同步」执行。同步后核对人数、停用状态、组和部门，再授予资源权限。当前没有部署层定时同步配置，日常需按组织变更执行同步，不能假设离职状态会自动即时生效。身份源 ID 和外部稳定 ID 映射不得随意更换，否则会改变身份关联。
 
@@ -502,11 +518,11 @@ nft list table inet openvpn_management
 
 本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
 
-每次正式部署应留存：源码提交号、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。本次编写进行了路径/参数核对与文档命令语法检查，没有在生产服务器重新执行安装、停服备份或恢复操作。
+每次正式部署应留存：源码提交号、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。文档中的命令需在目标环境核对后执行；历史测试结果不替代生产部署验收。
 
-## 家庭或分支网络接入
+## 远端内网接入
 
-公网网关不必与目标资源处于同一 LAN。使用独立站点节点接入远端网络，资源选择所属站点后继续按用户授权。Windows Server 2025 + VyOS 的安装、服务启动、路由、回退及实机验收见[家庭站点接入](site-windows-server.md)。站点发布会重启单个 OpenVPN 实例，安排维护窗口。备份网关完整状态目录时必须包含 `sites.json` 和存在时的 `sites.pending`；故障恢复不得删除暂停标记来强行开放转发。
+公网网关不必与目标资源处于同一 LAN。通过专用接入节点连接远端网络，资源选择关联节点后继续按用户授权。OpenVPN 节点的安装、服务启动、路由、回退及验收见[Windows Server 接入节点](site-windows-server.md)。站点发布会重启单个 OpenVPN 实例，安排维护窗口。备份网关完整状态目录时必须包含 `sites.json` 和存在时的 `sites.pending`；故障恢复不得删除暂停标记来强行开放转发。
 
 ### WireGuard 重叠内网映射升级补充
 
