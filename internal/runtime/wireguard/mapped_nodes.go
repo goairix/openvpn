@@ -107,6 +107,10 @@ func (r *Runtime) mappedNamespaces(ctx context.Context) (map[string]bool, error)
 	if e != nil {
 		return nil, e
 	}
+	// iproute2 emits no JSON when /run/netns does not exist on a fresh host.
+	if strings.TrimSpace(string(b)) == "" {
+		return map[string]bool{}, nil
+	}
 	var rows []struct{ Name string }
 	if e = json.Unmarshal(b, &rows); e != nil {
 		return nil, e
