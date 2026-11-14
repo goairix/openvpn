@@ -1,0 +1,105 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/goairix/openvpn/internal/admin"
+	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/publish"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/store"
+)
+
+func run(cfg config) error {
+	if err := admin.ValidateListener(cfg.listen, cfg.cert, cfg.key); err != nil {
+		return err
+	}
+	password, err := admin.LoadPassword(cfg.passwordFile)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	db, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	management := application.New(db)
+	if err := management.MigrateSites(ctx); err != nil {
+		return err
+	}
+	if err := management.BootstrapAdmin(ctx, "admin", password); err != nil {
+		return err
+	}
+	source, err := loadLDAP()
+	if err != nil {
+		return err
+	}
+
+	gw := gateway.NewClient(cfg.socket)
+	publisher := publish.New(management, gw)
+	vpnClient := vpn.Client{Gateway: gw}
+	wgClient := wireguard.Client{Socket: gw}
+	devices := &credential.Service{
+		DB:        management,
+		VPN:       vpnClient,
+		WireGuard: wgClient,
+		Publish: func(ctx context.Context) error {
+			result := publisher.PublishLatest(ctx)
+			if result.State != "applied" {
+				return fmt.Errorf("gateway state %s: %v", result.State, result.Err)
+			}
+			return nil
+		},
+	}
+	handler := admin.New(admin.Options{
+		DB:             management,
+		Publisher:      publisher,
+		Devices:        devices,
+		Directory:      source,
+		PublishConfig:  vpnClient.PublishConfig,
+		ReadConfig:     vpnClient.ReadConfig,
+		Sessions:       vpnClient.Sessions,
+		WireGuardPeers: wgClient.Peers,
+		Disconnect:     vpnClient.Disconnect,
+		ConfigBarrier:  gw.ConfigBarrier,
+		ConfigReady:    vpnClient.Ready,
+		StaticDir:      cfg.static,
+		SecureCookie:   cfg.cert != "",
+	})
+
+	reconcileDone := make(chan struct{})
+	go func() {
+		defer close(reconcileDone)
+		reconcile(ctx, handler.Reconcile)
+	}()
+	// Wait for the reconciler before closing its database.
+	defer func() { stop(); <-reconcileDone }()
+	return serveHTTP(ctx, cfg, handler)
+}
+
+func openStore(ctx context.Context, cfg config) (*store.Store, error) {
+	switch cfg.driver {
+	case "sqlite":
+		return store.Open(ctx, cfg.database)
+	case "postgres":
+		dsn, err := os.ReadFile(cfg.dsnFile)
+		if err != nil {
+			return nil, fmt.Errorf("read PostgreSQL DSN file: %w", err)
+		}
+		return store.OpenPostgres(ctx, strings.TrimSpace(string(dsn)))
+	default:
+		return nil, fmt.Errorf("unsupported repository backend %q", cfg.driver)
+	}
+}

@@ -1,0 +1,54 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+)
+
+func reconcile(ctx context.Context, reconcileOnce func(context.Context) error) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		request, cancel := context.WithTimeout(ctx, 15*time.Second)
+		if err := reconcileOnce(request); err != nil && ctx.Err() == nil {
+			log.Printf("reconcile gateway: %v", err)
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func serveHTTP(ctx context.Context, cfg config, handler http.Handler) error {
+	server := &http.Server{
+		Addr:              cfg.listen,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+	stop := context.AfterFunc(ctx, func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	})
+	defer stop()
+
+	var err error
+	if cfg.cert != "" {
+		err = server.ListenAndServeTLS(cfg.cert, cfg.key)
+	} else {
+		err = server.ListenAndServe()
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
