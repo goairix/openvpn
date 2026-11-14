@@ -100,3 +100,13 @@
 ## 可选重叠内网映射
 
 WireGuard 内网节点可按[重叠网段设计](2026-11-14-wireguard-overlapping-networks-design.md)启用地址映射。每个映射节点使用独立 namespace、前缀 NAT 与范围内唯一 UDP 端口；主接口继续承载个人客户端及原直连节点。资源保存原始地址与节点 ID，策略按节点转换为全局唯一访问地址后授权，复用双向逐包检查和发布屏障。旧节点默认关闭映射，不自动更改账号、密钥或授权。实际验证边界见[验收记录](../../operations/wireguard-overlap-validation.md)。
+
+## Docker 全新部署
+
+新增 [Docker Compose 交付](../../../deploy/docker/README.md)，保留 systemd 方式。管理端与网关分容器，通过受限 Unix Socket 通信；管理端在初始化私有文件后降为 UID 10001。网关使用独立 bridge 网络 namespace，NET_ADMIN 管理双协议与规则，SYS_ADMIN 供映射节点 network namespace 操作，取消该容器的 AppArmor 默认限制。OpenVPN 由 Supervisor 管理，固定服务操作适配器保持现有发布/回滚契约；不开放通用进程控制 API。
+
+数据库与网关 PKI/密钥/发布状态分别持久化，HTTPS 密钥与初始密码在构建上下文之外。启动先建立网关默认拒绝，再由管理端恢复期望策略。健康检查分为网关就绪与管理端策略生效，避免首次启动互相等待。Compose 发布端口与管理页面配置必须一致；远端节点转发及回程路由仍由节点侧配置。
+
+验收覆盖干净卷启动、账号与授权、OpenVPN 发布失败回滚、WireGuard 及映射节点发布、容器重建后数据/凭证保留、网关崩溃恢复和隔离环境内权限校验。真实公网/Windows 客户端验收独立记录。
+
+容器网关还需 `systempaths=unconfined`，允许在新建 namespace 中修改 IPv4 转发参数。此设置扩大对内核接口的访问面；不授予管理端容器，也不挂载宿主机网络或 PID namespace。

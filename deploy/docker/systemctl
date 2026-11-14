@@ -1,0 +1,15 @@
+#!/bin/sh
+# Container-only adapter for the runtime's three fixed OpenVPN service actions.
+set -eu
+case "$*" in
+  'reset-failed openvpn-managed.service') exit 0 ;;
+  'restart openvpn-managed.service')
+    exec supervisorctl -c /etc/openvpn-supervisord.conf restart openvpn ;;
+  'is-failed --quiet openvpn-managed.service')
+    status=$(supervisorctl -c /etc/openvpn-supervisord.conf status openvpn 2>/dev/null) || true
+    case "$status" in
+      *FATAL*|*BACKOFF*|*EXITED*|*STOPPED*) exit 0 ;;
+      *) exit 1 ;;
+    esac ;;
+  *) echo 'Unsupported service operation' >&2; exit 2 ;;
+esac

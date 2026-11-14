@@ -4,6 +4,8 @@
 
 正式安装、升级和维护请参阅[部署与运维手册](docs/operations/deployment.md)，涵盖编译打包、systemd、SQLite/PostgreSQL、LDAP、备份恢复、巡检及故障排查。
 
+全新服务器可以直接使用 [Docker Compose 部署](deploy/docker/README.md)：准备域名、HTTPS 证书和初始密码，在镜像内完成编译，通过两个容器运行管理端与网关，数据卷保存账号、授权和 VPN 凭证。
+
 已有专属域名和正式证书：按[域名与 HTTPS 配置指南](docs/operations/domain-tls.md)安装证书，选择 8443 或标准 443 入口，并配置 VPN 连接域名。
 
 ## 构建与检查

@@ -1,0 +1,166 @@
+# Docker Compose 全新部署
+
+适用于全新的 Linux 服务器，使用 Docker Engine 与 Compose v2。默认 SQLite，前端、Go 程序及运行依赖在镜像内构建、安装；服务器不需要 Go、Node.js 或 systemd 单元。本方案不迁移现有服务。
+
+管理端和网关使用同一镜像、两个容器：管理 API 以 UID/GID `10001` 运行；网关通过共享卷中的 Unix Socket 接收结构化操作，运行 OpenVPN、WireGuard 和 nftables。仅网关拥有网络管理权限。OpenVPN 由 Supervisor 管理，容器内的 `systemctl` 适配器只接受该实例的三种固定操作，不依赖宿主机 systemd 或 Docker Socket。
+
+## 1. 准备服务器与端口
+
+- Linux 内核支持 TUN、WireGuard、nftables、network namespace。宿主机先执行 `sudo modprobe tun wireguard`，确认 `test -c /dev/net/tun` 成功；模块加载由宿主机负责。
+- 安装 Docker Engine 和 Compose v2：`docker version`、`docker compose version` 均可用。使用普通 Docker Engine，不使用 rootless Docker。
+- 把域名解析到服务器公网 IPv4。HTTPS 证书必须覆盖该域名。
+- 确认服务器未运行另一套使用同端口的 VPN 服务。Docker 网关使用独立网络 namespace，不接管宿主机的 `tun-vpn`、`wg-vpn` 或 nftables 表。
+
+默认需要放行：
+
+| 用途 | 端口 |
+| --- | --- |
+| 个人门户和管理端 | TCP 443 |
+| OpenVPN | UDP 1194；切换 TCP 时放行 TCP 1194 |
+| WireGuard 个人客户端、普通节点 | UDP 51820 |
+| WireGuard 地址映射节点 | UDP 52000–52199，仅使用地址映射时需要 |
+
+Compose 同时发布 OpenVPN 的 TCP/UDP 端口；实际仅配置的协议监听。端口必须同时满足 Compose、管理页面、云安全组/服务器防火墙三处配置。Docker 发布端口可能绕过部分主机防火墙前端规则，来源限制应结合云安全组和 Docker 转发链规则核验。
+
+macOS/Windows Docker Desktop 可以用于功能体验，但实际隧道和转发在其 Linux 虚拟机内，不能代替 Linux 服务器网络验收。内核缺少 WireGuard 或 namespace 能力时，安装客户端软件不能补足内核能力。
+
+## 2. 准备配置、初始密码和证书
+
+获取源码后进入部署目录，后续所有 Compose 命令均在此目录执行：
+
+```bash
+cd openvpn/deploy/docker
+cp .env.example .env
+mkdir -p secrets
+chmod 700 secrets
+```
+
+编辑 `.env`，至少设置 `VPN_PUBLIC_HOST`，例如 `vpn.example.com`，不带 `https://`、端口或路径。默认管理网页使用 HTTPS 443；如冲突可改 `HTTPS_PORT=8443`。
+
+在 Bash 中输入初始管理员密码（至少 8 个字符，不会回显）：
+
+```bash
+umask 077
+read -r -s -p '初始管理员密码: ' initial_admin_password
+printf '\n'
+printf '%s\n' "$initial_admin_password" > secrets/admin-password
+unset initial_admin_password
+```
+
+从证书平台下载 **Nginx 格式**，复制证书链 PEM 和私钥：
+
+```bash
+install -m 600 /你的证书目录/域名.pem secrets/tls.crt
+install -m 600 /你的证书目录/域名.key secrets/tls.key
+```
+
+`tls.crt` 应包含服务器证书和中间证书链，`tls.key` 为对应的未加密 PEM 私钥。可参照[正式证书说明](../../docs/operations/domain-tls.md)核验域名、有效期和密钥匹配。证书用于管理网页；OpenVPN CA 与 WireGuard 密钥由平台独立生成。
+
+密码与私钥不放入 `.env` 或镜像。`secrets/` 已忽略，构建上下文采用允许列表，不包含该目录。管理容器启动时将输入文件复制到内存目录并限制为 UID 10001、0600；原文件仍须妥善保管。初始密码只用于首次创建 `admin`，之后改密码使用管理页面，修改该文件不会重置已有账号密码。
+
+## 3. 构建与启动
+
+```bash
+docker compose config --quiet
+docker compose build
+docker compose up -d --wait --wait-timeout 180
+docker compose ps
+```
+
+默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。若访问 Docker Hub 不畅，使用可信的镜像源或给 Docker 配置镜像加速；不要禁用 TLS 校验。Dockerfile 的 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE` 构建参数允许替换为相应受信任镜像，例如使用 `docker compose build --build-arg GO_IMAGE=你的镜像仓库/golang:1.26.10`。
+
+打开：
+
+- 个人门户：`https://你的域名/`
+- 管理端：`https://你的域名/admin`
+
+账号为 `admin`，来源选择“本地账号”，密码为刚才输入的值。如果修改了 HTTPS_PORT，在 URL 上带对应端口。两个入口分别登录。
+
+新安装尚未配置 VPN，没有在线用户属于正常情况。`gateway` 健康表示本地网关接口可用、已配置的 OpenVPN 实例就绪；`admin` 健康还要求数据库期望策略已生效、没有隔离或发布屏障、HTTPS 与未登录接口校验正常。
+
+## 4. 在管理页面配置 VPN
+
+只使用 WireGuard 时可跳过 OpenVPN 配置。
+
+1. **VPN配置**：公网地址填实际域名；监听地址 `0.0.0.0`；端口与 `.env` 的 `OPENVPN_PORT` 一致。选择不与业务网络冲突的 VPN 地址池，预览、保存并发布。
+2. **WireGuard配置**：启用，公网地址填实际域名，端口与 `WIREGUARD_PORT` 一致；地址池不要与 OpenVPN/业务网段重叠。映射端口范围必须与 `MAPPING_PORT_RANGE` 对应。
+3. 添加专用接入节点、资源和账号，分配资源后由用户登录个人门户下载配置。节点配置在接入节点页面下载。
+4. 验证客户端连接、授权访问以及在线撤权，确认页面策略为“已生效”。
+
+`.env` 中的端口只控制 Docker 对外发布，不会覆盖数据库里的 VPN 配置。修改监听端口时需同步修改 `.env` 与页面配置，再执行 `docker compose up -d --wait`；客户端需要下载新配置。公网域名变更也需要更新已保存的 VPN 配置。
+
+容器内 IPv4 转发由 Compose 开启。访问**远端节点承载的内网**时，仍需在节点开启转发，并配置内网返回 VPN 地址池的路由，或在节点使用适当的 SNAT；Docker 不会自动修改远端路由器。访问节点本机隧道 IP 不需要配置其内网路由。参阅[WireGuard 手册](../../docs/operations/wireguard.md)。
+
+若资源直接位于公网网关可达的网络，须考虑 Docker bridge 的额外一跳。NAT 模式较易部署；路由模式需同时规划宿主机、业务网络到容器/VPN 地址池的回程路由，不要只在上游添加一条指向宿主机的路由就认为配置完成。
+
+## 5. 状态、日志与重启
+
+```bash
+docker compose ps
+docker compose logs --tail=100 admin gateway
+docker compose exec admin healthcheck.py admin
+docker compose exec gateway healthcheck.py gateway
+docker compose exec gateway supervisorctl -c /etc/openvpn-supervisord.conf status openvpn
+docker compose restart
+docker compose up -d --wait --wait-timeout 180
+```
+
+日志输出到 Docker 日志，默认每容器最多保留 3 个 10 MB 文件。审计仍保存在数据库。`restart: unless-stopped` 用于 Docker/主机重启后恢复，手动停止的容器不会自动启动。仅 `unhealthy` 不会触发 Docker 自动重启，应查看日志、策略状态和实际故障；网关主进程或 Supervisor 退出会让网关容器退出并重启，OpenVPN 意外退出由 Supervisor 重启。
+
+没有配置 OpenVPN 时，Supervisor 中的 OpenVPN 启动包装进程会等待配置，这是正常行为。管理页面配置回滚由现有运行时执行，Supervisor 负责真正停止和重新启动对应进程。
+
+## 6. 持久化、备份与镜像更新
+
+| Compose 卷 | 内容 |
+| --- | --- |
+| `admin-data` | SQLite 数据库：账号、授权、配置、审计等 |
+| `gateway-data` | CA、证书、WireGuard 私钥、下载材料、发布状态与 VPN 配置 |
+| `gateway-socket` | 网关通信 Socket 与锁文件，无需作为业务备份 |
+
+默认项目名是 `openvpn-management`，实际卷名带这个前缀。不要随意修改 Compose 项目名，否则会指向一组新卷。**不要执行 `docker compose down -v` 或删除上述数据卷。** 普通 `down` 后再 `up` 会保留数据，但会中断 VPN。
+
+进行一致性备份时停止两项服务，连同密钥、`.env` 和 secrets 一起保护：
+
+```bash
+mkdir -p backups
+chmod 700 backups
+backup_stamp=$(date +%Y%m%d-%H%M%S)
+docker compose stop
+docker compose run --rm --no-deps --user root --entrypoint tar \
+  -v "$PWD/backups:/backup" admin \
+  -czf "/backup/admin-$backup_stamp.tar.gz" -C /var/lib/openvpn-admin .
+docker compose run --rm --no-deps --user root --entrypoint tar \
+  -v "$PWD/backups:/backup" gateway \
+  -czf "/backup/gateway-$backup_stamp.tar.gz" -C /var/lib/openvpn-management .
+tar -czf "backups/config-$backup_stamp.tar.gz" .env secrets
+chmod 600 backups/*"$backup_stamp"*.tar.gz
+docker compose up -d --wait --wait-timeout 180
+```
+
+备份包含私钥，需放入受限、加密的备份存储。恢复时停止容器，在原卷中恢复**同一时间点**的数据库和网关备份，保持文件属主/权限，然后启动；不要混用不同时间的两份备份。
+
+全新 Docker 部署后的版本更新：先备份，保留当前镜像标签，获取所需源码版本后构建新标签，再启动：
+
+```bash
+# 修改 .env 中 IMAGE_TAG，例如 release-20261114；保留旧标签便于回退。
+docker compose build
+docker compose up -d --wait --wait-timeout 180
+```
+
+更新会短暂中断连接。不使用 `down -v`，不重新初始化数据。数据库迁移后不要只切回旧镜像；需要回退时还原更新前的配套数据备份。
+
+证书续期：替换 `secrets/tls.crt` 和 `secrets/tls.key`，执行 `docker compose restart admin`，再核验证书有效期；无需重启网关或重建 VPN 凭证。
+
+## 权限与实现边界
+
+网关使用 `NET_ADMIN` 管理隧道与规则；地址映射使用 `ip netns`，需要 `SYS_ADMIN` 及取消该容器的默认 AppArmor 限制。`systempaths=unconfined` 允许在新网络 namespace 内设置 IPv4 转发，否则 Docker 默认只读的 `/proc/sys` 会使映射发布失败。没有使用 `privileged`、宿主机网络/PID namespace、宿主机根目录或 Docker Socket。取消系统路径保护会扩大网关对内核接口的访问面，因此这仍是高权限容器，镜像和管理员账号须可信；不要给管理端容器相同权限。
+
+默认 Compose 使用 SQLite；底层程序保留 PostgreSQL 支持，本次不附带 PostgreSQL 服务编排。生产部署请在目标 Linux 上完成真实客户端验收，不能只看网页或容器健康状态。
+
+参考：[Compose 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)、[Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)、[Supervisor 配置](https://supervisord.org/configuration.html)。
+
+## 开发验收
+
+构建后可运行 `python3 deploy/docker/tests/smoke.py openvpn-management:local`。脚本只创建随机名称 `openvpn-docker-test-*` 的项目与数据卷，测试结束删除这些专用测试卷，不访问已有部署。需要空闲的本机 18445/TCP、1196/TCP+UDP、51829/UDP、52200–52201/UDP；不要修改脚本项目名指向现有部署。测试会注入 OpenVPN 端口冲突、杀掉测试网关进程并重建容器。
+
+构建和实际执行的检查、环境差异见 [Docker 验收记录](../../docs/operations/docker-validation.md)。

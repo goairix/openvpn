@@ -1,0 +1,75 @@
+name: openvpn-management
+services:
+  gateway:
+    image: openvpn-management:${IMAGE_TAG:-local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    command: [gateway]
+    init: true
+    restart: unless-stopped
+    # NET_ADMIN manages tunnels/firewall; SYS_ADMIN and the AppArmor exception
+    # allow ip netns for overlapping-network nodes, inside this container only.
+    cap_add: [NET_ADMIN, SYS_ADMIN]
+    # New netns instances need writable /proc/sys/net to enable forwarding.
+    security_opt: [apparmor:unconfined, systempaths=unconfined]
+    devices: [/dev/net/tun:/dev/net/tun]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    environment:
+      OPENVPN_PUBLIC_HOST: ${VPN_PUBLIC_HOST:?Set VPN_PUBLIC_HOST in .env}
+    ports:
+      - "${VPN_BIND_IP:-0.0.0.0}:${OPENVPN_PORT:-1194}:${OPENVPN_PORT:-1194}/udp"
+      - "${VPN_BIND_IP:-0.0.0.0}:${OPENVPN_PORT:-1194}:${OPENVPN_PORT:-1194}/tcp"
+      - "${VPN_BIND_IP:-0.0.0.0}:${WIREGUARD_PORT:-51820}:${WIREGUARD_PORT:-51820}/udp"
+      - "${VPN_BIND_IP:-0.0.0.0}:${MAPPING_PORT_RANGE:-52000-52199}:${MAPPING_PORT_RANGE:-52000-52199}/udp"
+    volumes:
+      - gateway-data:/var/lib/openvpn-management
+      - gateway-socket:/run/openvpn-management
+    # Namespace bind mounts vanish on restart; their marker files must vanish too.
+    tmpfs:
+      - /run/netns:mode=0700
+      - /run/supervisor:mode=0700
+    healthcheck:
+      test: [CMD, /usr/local/bin/healthcheck.py, gateway]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging: &logging
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  admin:
+    image: openvpn-management:${IMAGE_TAG:-local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    command: [admin]
+    init: true
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    # Root only prepares private files at entry; gosu runs the API as UID 10001.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "${HTTPS_BIND_IP:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+    volumes:
+      - admin-data:/var/lib/openvpn-admin
+      - gateway-socket:/run/openvpn-management:ro
+      - ./secrets:/run/input-secrets:ro
+    tmpfs:
+      - /run/admin-private:mode=0700
+    healthcheck:
+      test: [CMD, /usr/local/bin/healthcheck.py, admin]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging: *logging
+volumes:
+  admin-data:
+  gateway-data:
+  gateway-socket:

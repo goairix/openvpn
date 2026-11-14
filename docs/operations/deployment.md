@@ -8,6 +8,8 @@ WireGuard 家庭接入、Windows 服务、VyOS 回程和双 VPN 共存步骤见 
 
 已有专属域名和正式 SSL/TLS 证书时，参阅[正式域名与 HTTPS 配置](domain-tls.md)：包含 DNS、完整证书链与私钥核验、8443/443 配置、个人与管理入口、VPN 域名及证书续期步骤。
 
+需要全新容器部署时，使用 [Docker Compose 部署](../../deploy/docker/README.md)：镜像内编译、分容器运行、独立数据卷和 HTTPS 证书挂载。本文以下仍为 Linux systemd 部署步骤。
+
 ## 1. 部署结构与前置规划
 
 ```text
