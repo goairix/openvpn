@@ -87,6 +87,42 @@ func TestSiteConcurrentRepository(t *testing.T) {
 			if len(ips) != 8 {
 				t.Fatal(len(ips))
 			}
+			// Two independent repository instances contend for the same UDP reservation.
+			start := make(chan struct{})
+			results := make(chan error, 2)
+			for i, app := range []*application.Service{a, b} {
+				go func(i int, app *application.Service) {
+					<-start
+					alias := []string{"172.22.102.0/24", "172.22.103.0/24"}[i]
+					real := netip.MustParsePrefix("192.168.10.0/24")
+					_, err := app.SaveSite(ctx, "local:admin", domain.Site{Name: "mapped", Protocol: domain.ProtocolWireGuard, MappingPort: 52000, Prefixes: []netip.Prefix{real}, Mappings: []domain.PrefixMapping{{Real: real, Access: netip.MustParsePrefix(alias)}}})
+					results <- err
+				}(i, app)
+			}
+			close(start)
+			successes := 0
+			for range 2 {
+				if <-results == nil {
+					successes++
+				}
+			}
+			if successes != 1 {
+				t.Fatalf("same port committed %d times", successes)
+			}
+			persisted, err := b.State(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reserved := 0
+			for _, site := range persisted.Sites {
+				if site.MappingPort == 52000 {
+					reserved++
+				}
+			}
+			if reserved != 1 {
+				t.Fatalf("persisted port owners: %d", reserved)
+			}
+
 			if err = a.MigrateSites(ctx); err != nil {
 				t.Fatal(err)
 			}

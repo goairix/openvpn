@@ -118,7 +118,7 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
 			site := state.Sites[d.SiteID]
 			if site.Enabled && !site.Deleted {
-				activeSites[d.SiteID] = domain.SitePolicy{Protocol: d.Protocol, AccessMode: site.AccessMode, ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
+				activeSites[d.SiteID] = domain.SitePolicy{Mappings: site.Mappings, MappingPort: site.MappingPort, Protocol: d.Protocol, AccessMode: site.AccessMode, ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
 			}
 		}
 	}
@@ -143,7 +143,13 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 					continue
 				}
 			}
-			destinations = append(destinations, state.Resources[id]...)
+			for _, real := range state.Resources[id] {
+				access, err := state.Sites[state.ResourceSites[id]].AccessPrefix(real)
+				if err != nil {
+					return gateway.Snapshot{}, err
+				}
+				destinations = append(destinations, access)
+			}
 		}
 		userAccess[user.ID] = compactPrefixes(destinations)
 	}
@@ -171,6 +177,8 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 				if !ok {
 					continue
 				}
+				peer.Mappings = site.Mappings
+				peer.MappingPort = site.MappingPort
 				peer.SiteID = site.ID
 				peer.AccessMode = site.AccessMode
 				peer.SitePrefixes = site.Prefixes
@@ -219,6 +227,7 @@ func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {
 
 // Resource carries the identity and display name of an authorized network resource.
 type Resource struct {
+	RealAddresses domain.ResourceAddresses `json:",omitempty"` // Retained only when VPN access addresses differ.
 	// NodeName and AccessMode describe the authorized target, without exposing credentials.
 	NodeName   string                `json:",omitempty"`
 	AccessMode domain.SiteAccessMode `json:",omitempty"`
@@ -256,6 +265,16 @@ func UserResources(state domain.State, user domain.User) ([]Resource, error) {
 		}
 		row := Resource{ID: id, Name: name, Addresses: slices.Clone(addresses)}
 		if owner := state.ResourceSites[id]; owner != "" {
+			if len(state.Sites[owner].Mappings) > 0 {
+				row.RealAddresses = slices.Clone(addresses)
+				for i, p := range addresses {
+					access, err := state.Sites[owner].AccessPrefix(p)
+					if err != nil {
+						return nil, err
+					}
+					row.Addresses[i] = access
+				}
+			}
 			row.NodeName = state.Sites[owner].Name
 			row.AccessMode = state.Sites[owner].AccessMode.Effective()
 		}

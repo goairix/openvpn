@@ -25,6 +25,7 @@ func (p VPNProtocol) Valid() bool { return p.Effective() == ProtocolOpenVPN || p
 
 // WireGuardConfig intentionally excludes client DNS and default routes.
 type WireGuardConfig struct {
+	MappingPorts  *UDPPortRange `json:",omitempty"` // Nil keeps old snapshots byte-compatible; effective default is 52000–52199.
 	Enabled       bool
 	Port          uint16 // UDP listen port; zero is not a configured listener.
 	PublicHost    string // IPv4 literal or DNS hostname, without scheme or port.
@@ -34,9 +35,11 @@ type WireGuardConfig struct {
 
 // WireGuardPeer is the desired source binding, containing only public identity data.
 type WireGuardPeer struct {
-	SiteID              string         `json:",omitempty"` // Explicit dedicated node identity; empty means user.
-	AccessMode          SiteAccessMode `json:",omitempty"`
-	Destinations        []netip.Prefix `json:",omitempty"` // Authorized export routes, not peer source AllowedIPs.
+	Mappings            []PrefixMapping `json:",omitempty"`
+	MappingPort         uint16          `json:",omitempty"`
+	SiteID              string          `json:",omitempty"` // Explicit dedicated node identity; empty means user.
+	AccessMode          SiteAccessMode  `json:",omitempty"`
+	Destinations        []netip.Prefix  `json:",omitempty"` // Authorized export routes, not peer source AllowedIPs.
 	DeviceID, PublicKey string
 	TunnelIP            netip.Addr
 	SitePrefixes        []netip.Prefix `json:",omitempty"`
@@ -61,6 +64,10 @@ func ValidWireGuardKey(key string) bool {
 }
 
 func (c WireGuardConfig) Validate() error {
+	ports := c.EffectiveMappingPorts()
+	if ports.Start < 1024 || ports.Start > ports.End {
+		return fmt.Errorf("映射 UDP 端口范围必须在 1024–65535 内且起始不大于结束")
+	}
 	p := c.TunnelNetwork
 	if !p.IsValid() || !p.Addr().Is4() || p != p.Masked() || p.Bits() < 8 || p.Bits() > 29 || p.Addr().IsUnspecified() || p.Addr().IsMulticast() || p.Addr().IsLoopback() {
 		return fmt.Errorf("WireGuard 地址池必须为规范 IPv4 CIDR（/8–/29）")

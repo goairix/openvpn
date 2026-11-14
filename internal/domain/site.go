@@ -29,10 +29,12 @@ func ValidDeploymentID(id string) bool { return deploymentIDPattern.MatchString(
 
 // Site is a dedicated access node, never a login account.
 type Site struct {
-	AccessMode    SiteAccessMode `json:",omitempty"`
-	TunnelAddress netip.Addr     `json:",omitempty"` // Reserved independently of key rotation; only WG nodes use it.
-	DeploymentID  string         `json:",omitempty"` // Stable safe service/configuration name, not the display name.
-	Protocol      VPNProtocol    `json:",omitempty"`
+	Mappings      []PrefixMapping `json:",omitempty"`
+	MappingPort   uint16          `json:",omitempty"` // Reserved until deletion is confirmed, including disabled nodes.
+	AccessMode    SiteAccessMode  `json:",omitempty"`
+	TunnelAddress netip.Addr      `json:",omitempty"` // Reserved independently of key rotation; only WG nodes use it.
+	DeploymentID  string          `json:",omitempty"` // Stable safe service/configuration name, not the display name.
+	Protocol      VPNProtocol     `json:",omitempty"`
 	ID            string
 	Name          string
 	Prefixes      []netip.Prefix
@@ -55,6 +57,9 @@ func (s Site) ContainsPrefix(resource netip.Prefix) bool {
 
 // ValidateSites protects ownership even when a resource or instance changes elsewhere.
 func (s State) ValidateSites() error {
+	if err := s.ValidateMappingPorts(); err != nil {
+		return err
+	}
 	for id, site := range s.Sites {
 		if site.Deleted {
 			continue
@@ -74,11 +79,21 @@ func (s State) ValidateSites() error {
 					return fmt.Errorf("节点内网段重叠")
 				}
 			}
+		}
+		for _, p := range site.AccessPrefixes() {
+			if s.WireGuard != nil && p.Overlaps(s.WireGuard.TunnelNetwork) || s.Instance != nil && p.Overlaps(s.Instance.TunnelNetwork) {
+				return fmt.Errorf("访问网段与 VPN 地址池冲突")
+			}
+			for _, q := range site.AccessPrefixes() {
+				if p != q && p.Overlaps(q) {
+					return fmt.Errorf("节点访问网段重叠")
+				}
+			}
 			for otherID, other := range s.Sites {
-				if otherID == id || other.Deleted {
+				if otherID == id || other.Deleted && other.MappingPort == 0 {
 					continue
 				}
-				for _, q := range other.Prefixes {
+				for _, q := range other.AccessPrefixes() {
 					if p.Overlaps(q) {
 						return fmt.Errorf("节点网段与 %s 重叠", other.Name)
 					}
@@ -114,11 +129,19 @@ func (s State) ValidateSites() error {
 			}
 		}
 		for id, site := range s.Sites {
-			if site.Deleted || s.ResourceSites[resource] == id {
+			if site.Deleted && site.MappingPort == 0 || s.ResourceSites[resource] == id {
 				continue
 			}
-			for _, p := range addresses {
-				for _, q := range site.Prefixes {
+			for _, original := range addresses {
+				p := original
+				if owner := s.ResourceSites[resource]; owner != "" {
+					var err error
+					p, err = s.Sites[owner].AccessPrefix(original)
+					if err != nil {
+						return err
+					}
+				}
+				for _, q := range site.AccessPrefixes() {
 					if p.Overlaps(q) {
 						return fmt.Errorf("资源与节点 %s 网段重叠，请先关联节点或调整资源范围", site.Name)
 					}
@@ -162,12 +185,14 @@ func AllocateTunnelIP(network netip.Prefix, devices []Device) (netip.Addr, error
 
 // SitePolicy is the active, certificate-bound route carried in a versioned policy snapshot.
 type SitePolicy struct {
-	AccessMode SiteAccessMode `json:",omitempty"`
-	Protocol   VPNProtocol    `json:",omitempty"`
-	ID         string
-	DeviceID   string
-	TunnelIP   netip.Addr
-	Prefixes   []netip.Prefix
+	Mappings    []PrefixMapping `json:",omitempty"`
+	MappingPort uint16          `json:",omitempty"`
+	AccessMode  SiteAccessMode  `json:",omitempty"`
+	Protocol    VPNProtocol     `json:",omitempty"`
+	ID          string
+	DeviceID    string
+	TunnelIP    netip.Addr
+	Prefixes    []netip.Prefix
 }
 
 // Destinations are resource targets, not peer source prefixes.
@@ -175,7 +200,7 @@ func (s SitePolicy) Destinations() []netip.Prefix {
 	if s.AccessMode == SiteAccessTunnel {
 		return []netip.Prefix{netip.PrefixFrom(s.TunnelIP, 32)}
 	}
-	return s.Prefixes
+	return (Site{Prefixes: s.Prefixes, Mappings: s.Mappings}).AccessPrefixes()
 }
 
 // AllocateWireGuardIP protects reservations even when no current node key exists.

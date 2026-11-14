@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"openvpn-management/internal/domain"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +17,9 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 		return domain.Site{}, fmt.Errorf("请填写节点名称；内网方式需 1–64 个 IPv4 网段")
 	}
 	creating := site.ID == ""
+	if creating && len(site.Mappings) == 0 && site.MappingPort != 0 {
+		return domain.Site{}, fmt.Errorf("仅地址映射节点需要独立 UDP 端口")
+	}
 	if creating {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
@@ -26,7 +30,7 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 	for i := range site.Prefixes {
 		site.Prefixes[i] = site.Prefixes[i].Masked()
 	}
-	err := s.Update(ctx, actor, fmt.Sprintf("site.save %s name=%q", site.ID, site.Name), func(state *domain.State) error {
+	err := s.Update(ctx, actor, fmt.Sprintf("site.save %s name=%q mapping=%t mapping_port=%d mappings=%q", site.ID, site.Name, len(site.Mappings) > 0, site.MappingPort, fmt.Sprint(site.Mappings)), func(state *domain.State) error {
 		if !state.User(actor).Can(domain.ModuleSites) {
 			return domain.ErrForbidden
 		}
@@ -37,6 +41,22 @@ func (s *Service) SaveSite(ctx context.Context, actor string, site domain.Site) 
 			}
 			if site.DeploymentID != "" && site.DeploymentID != old.DeploymentID || site.TunnelAddress.IsValid() && site.TunnelAddress != old.TunnelAddress {
 				return fmt.Errorf("节点地址和部署标识由系统管理")
+			}
+			if len(site.Mappings) == 0 && len(old.Mappings) == 0 && site.MappingPort == 0 {
+				site.MappingPort = old.MappingPort
+			}
+			if !slices.Equal(site.Mappings, old.Mappings) || site.MappingPort != old.MappingPort {
+				if old.Enabled {
+					return fmt.Errorf("请先停用节点并吊销旧凭证，再修改地址映射或 UDP 端口")
+				}
+				for _, d := range state.Devices {
+					if d.SiteID == site.ID && !d.Revoked {
+						return fmt.Errorf("请先吊销旧节点凭证")
+					}
+				}
+				if len(site.Mappings) == 0 {
+					site.MappingPort = old.MappingPort
+				}
 			}
 			site.DeploymentID = old.DeploymentID
 			site.TunnelAddress = old.TunnelAddress
