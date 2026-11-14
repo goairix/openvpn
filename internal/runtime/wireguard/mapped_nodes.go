@@ -2,6 +2,7 @@ package wireguard
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,11 +22,12 @@ import (
 // Each isolated node owns a public socket, veth and NAT conntrack namespace.
 // The inventory precedes changes; failures retain ownership and keep publication blocked.
 type mappedRecord struct {
-	Port        uint16
-	Peer        domain.WireGuardPeer
-	Config      domain.WireGuardConfig
-	RulesHash   string
-	NamespaceID string // Kernel identity prevents cleanup of a replaced, foreign namespace.
+	Port          uint16
+	Peer          domain.WireGuardPeer
+	Config        domain.WireGuardConfig
+	RulesHash     string
+	NamespaceName string // Persisted random reservation before namespace creation.
+	NamespaceID   string // Kernel identity prevents cleanup of a replaced, foreign namespace.
 }
 
 func directPolicy(d *domain.WireGuardPolicy) *domain.WireGuardPolicy {
@@ -60,8 +63,33 @@ func (r *Runtime) saveMapped(rows []mappedRecord) error {
 	}
 	return instance.WriteFile(filepath.Join(r.dir, "mapped.json"), b, 0600)
 }
+
+var reservedNamespace = regexp.MustCompile(`^openvpn-map-[0-9]+-[a-f0-9]{16}$`)
+
+func namespaceName(row mappedRecord) string {
+	if row.NamespaceName != "" {
+		return row.NamespaceName
+	}
+	return mappedNamespace(row.Port)
+}
+func (r *Runtime) mappedName(port uint16) (string, error) {
+	rows, err := r.mappedInventory()
+	if err != nil {
+		return "", err
+	}
+	for _, row := range rows {
+		if row.Port == port {
+			return namespaceName(row), nil
+		}
+	}
+	return "", fmt.Errorf("missing namespace reservation")
+}
 func (r *Runtime) ns(ctx context.Context, port uint16, name string, args ...string) ([]byte, error) {
-	command := []string{"netns", "exec", mappedNamespace(port), name}
+	namespace, err := r.mappedName(port)
+	if err != nil {
+		return nil, err
+	}
+	command := []string{"netns", "exec", namespace, name}
 	command = append(command, args...)
 	return r.run(ctx, "ip", command...)
 }
@@ -94,19 +122,26 @@ func (r *Runtime) removeMapped(ctx context.Context, row mappedRecord) error {
 	if e != nil {
 		return e
 	}
-	ns := mappedNamespace(row.Port)
+	ns := namespaceName(row)
 	dev := domain.MappingInterface(row.Port)
 	if namespaces[ns] {
 		id, err := r.ns(ctx, row.Port, "readlink", "/proc/self/ns/net")
-		if err != nil || row.NamespaceID == "" || strings.TrimSpace(string(id)) != row.NamespaceID {
-			return fmt.Errorf("refusing replaced or unverified namespace %s", ns)
+		if err != nil {
+			return err
+		}
+		if row.NamespaceID != "" && strings.TrimSpace(string(id)) != row.NamespaceID {
+			return fmt.Errorf("refusing replaced namespace %s", ns)
+		}
+		incomplete := row.NamespaceID == ""
+		if incomplete && (!reservedNamespace.MatchString(row.NamespaceName) || !strings.HasPrefix(row.NamespaceName, mappedNamespace(row.Port)+"-")) {
+			return fmt.Errorf("refusing unverified namespace %s", ns)
 		}
 		links, e := r.mappedLinks(ctx, row.Port)
 		if e != nil {
 			return e
 		}
 		for _, l := range links {
-			if !kernelFallback(l) && l.Alias != interfaceOwner {
+			if !kernelFallback(l) && (incomplete || l.Alias != interfaceOwner) {
 				return fmt.Errorf("refusing foreign link in %s", ns)
 			}
 		}
@@ -185,7 +220,10 @@ func (r *Runtime) mappedRuleHash(ctx context.Context, port uint16) (string, erro
 }
 func (r *Runtime) createMapped(ctx context.Context, config domain.WireGuardConfig, p domain.WireGuardPeer) (string, error) {
 	port := p.MappingPort
-	ns := mappedNamespace(port)
+	ns, err := r.mappedName(port)
+	if err != nil {
+		return "", err
+	}
 	dev := domain.MappingInterface(port)
 	transit := domain.MappingTransit(port)
 	rootIP, insideIP := transit.Addr(), transit.Addr().Next()
@@ -315,18 +353,23 @@ func (r *Runtime) applyMapped(ctx context.Context, d *domain.WireGuardPolicy) er
 		if e != nil {
 			return e
 		}
-		if namespaces[mappedNamespace(p.MappingPort)] {
+		var nonce [8]byte
+		if _, e = rand.Read(nonce[:]); e != nil {
+			return e
+		}
+		name := fmt.Sprintf("%s-%x", mappedNamespace(p.MappingPort), nonce)
+		if namespaces[name] {
 			return fmt.Errorf("refusing foreign mapped namespace")
 		}
 		if e = r.checkMappedRoutes(ctx, p); e != nil {
 			return e
 		}
-		row := mappedRecord{Port: p.MappingPort, Peer: p, Config: d.Config}
+		row := mappedRecord{Port: p.MappingPort, Peer: p, Config: d.Config, NamespaceName: name}
 		kept = append(kept, row)
 		if e = r.saveMapped(kept); e != nil {
 			return e
 		}
-		if _, e = r.run(ctx, "ip", "netns", "add", mappedNamespace(p.MappingPort)); e != nil {
+		if _, e = r.run(ctx, "ip", "netns", "add", name); e != nil {
 			return e
 		}
 		identity, e := r.ns(ctx, p.MappingPort, "readlink", "/proc/self/ns/net")

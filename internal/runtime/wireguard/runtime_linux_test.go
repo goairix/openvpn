@@ -3,6 +3,7 @@ package wireguard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/netip"
 	"openvpn-management/internal/domain"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -133,6 +135,21 @@ func TestMappedRuntimeLinux(t *testing.T) {
 			t.Error("cleanup", e)
 		}
 	})
+	normalRun := r.run
+	r.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "ip" && slices.Contains(args, "readlink") {
+			return nil, errors.New("injected ownership read failure")
+		}
+		return normalRun(ctx, name, args...)
+	}
+	if err = r.Apply(ctx, d); err == nil {
+		t.Fatal("identity failure accepted")
+	}
+	r.run = normalRun
+	if err = r.Apply(ctx, nil); err != nil {
+		t.Fatal("recover namespace created before identity persisted", err)
+	}
+
 	occupied, err := net.ListenPacket("udp4", "0.0.0.0:52000")
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +190,7 @@ func TestMappedRuntimeLinux(t *testing.T) {
 	if err = reopened.Verify(ctx, d); err != nil {
 		t.Fatal("reopen", err)
 	}
-	if _, err = exec.Command("ip", "netns", "exec", "openvpn-map-52000", "nft", "flush", "table", "ip", "node_mapping").Output(); err != nil {
+	if _, err = r.ns(ctx, 52000, "nft", "flush", "table", "ip", "node_mapping"); err != nil {
 		t.Fatal(err)
 	}
 	if err = r.Verify(ctx, d); err == nil {

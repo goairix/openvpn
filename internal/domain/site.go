@@ -81,6 +81,20 @@ func (s State) ValidateSites() error {
 			}
 		}
 		for _, p := range site.AccessPrefixes() {
+			if len(site.Mappings) > 0 {
+				hosts := []string{}
+				if s.WireGuard != nil {
+					hosts = append(hosts, s.WireGuard.PublicHost)
+				}
+				if s.Instance != nil {
+					hosts = append(hosts, s.Instance.PublicHost)
+				}
+				for _, host := range hosts {
+					if ip, err := netip.ParseAddr(host); err == nil && p.Contains(ip) {
+						return fmt.Errorf("映射访问网段不得包含公网 VPN 端点 %s", host)
+					}
+				}
+			}
 			if s.WireGuard != nil && p.Overlaps(s.WireGuard.TunnelNetwork) || s.Instance != nil && p.Overlaps(s.Instance.TunnelNetwork) {
 				return fmt.Errorf("访问网段与 VPN 地址池冲突")
 			}

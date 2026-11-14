@@ -53,3 +53,17 @@ func TestMappingPortAndAddressValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestMappingRejectsPublicEndpoints(t *testing.T) {
+	p := netip.MustParsePrefix
+	node := Site{ID: "a", Name: "A", Protocol: ProtocolWireGuard, Prefixes: []netip.Prefix{p("192.168.10.0/24")}, Mappings: []PrefixMapping{{Real: p("192.168.10.0/24"), Access: p("203.0.113.0/24")}}, MappingPort: 52000}
+	s := State{WireGuard: &WireGuardConfig{Enabled: true, PublicHost: "203.0.113.9", Port: 51820, TunnelNetwork: p("10.68.0.0/24"), MTU: 1420}, Sites: map[string]Site{"a": node}}
+	if s.ValidateVPNs() == nil {
+		t.Fatal("mapping hides WireGuard public endpoint")
+	}
+	s.WireGuard.PublicHost = "vpn.example.com"
+	s.Instance = &Config{PublicHost: "203.0.113.8", Port: 1194, TunnelNetwork: p("10.8.0.0/24")}
+	if s.ValidateVPNs() == nil {
+		t.Fatal("mapping hides OpenVPN public endpoint")
+	}
+}
