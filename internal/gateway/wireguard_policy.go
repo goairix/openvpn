@@ -36,6 +36,13 @@ func normalizeWireGuard(s *Snapshot) error {
 	if !wg.Config.Enabled && (len(wg.Peers)+len(users)+len(sites) > 0) {
 		return fmt.Errorf("disabled WireGuard has active bindings")
 	}
+	mappingState := domain.State{WireGuard: &wg.Config, Sites: map[string]domain.Site{}}
+	for _, site := range s.Sites {
+		mappingState.Sites[site.ID] = domain.Site{ID: site.ID, Protocol: site.Protocol, AccessMode: site.AccessMode, TunnelAddress: site.TunnelIP, Prefixes: site.Prefixes, Mappings: site.Mappings, MappingPort: site.MappingPort}
+	}
+	if err := mappingState.ValidateSites(); err != nil {
+		return err
+	}
 	ids := map[string]bool{}
 	keys := map[string]bool{}
 	ips := map[netip.Addr]bool{}
@@ -51,7 +58,7 @@ func normalizeWireGuard(s *Snapshot) error {
 		slices.SortFunc(p.SitePrefixes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
 
 		if site, ok := sites[p.TunnelIP]; ok {
-			if p.DeviceID != site.DeviceID || !slices.Equal(p.SitePrefixes, site.Prefixes) || (p.SiteID != "" && p.SiteID != site.ID) || (p.AccessMode != "" && p.AccessMode.Effective() != site.AccessMode.Effective()) || len(p.Destinations) > 0 {
+			if !slices.Equal(p.Mappings, site.Mappings) || p.MappingPort != site.MappingPort || p.DeviceID != site.DeviceID || !slices.Equal(p.SitePrefixes, site.Prefixes) || (p.SiteID != "" && p.SiteID != site.ID) || (p.AccessMode != "" && p.AccessMode.Effective() != site.AccessMode.Effective()) || len(p.Destinations) > 0 {
 				return fmt.Errorf("WireGuard site ownership mismatch")
 			}
 			p.SiteID = site.ID
@@ -59,7 +66,7 @@ func normalizeWireGuard(s *Snapshot) error {
 			delete(sites, p.TunnelIP)
 		} else {
 			user, ok := users[p.TunnelIP]
-			if !ok || len(p.SitePrefixes) > 0 || p.SiteID != "" || p.AccessMode != "" {
+			if !ok || len(p.Mappings) > 0 || p.MappingPort != 0 || len(p.SitePrefixes) > 0 || p.SiteID != "" || p.AccessMode != "" {
 				return fmt.Errorf("WireGuard user binding mismatch")
 			}
 			if len(p.Destinations) > 0 && !slices.Equal(p.Destinations, user.Destinations) {

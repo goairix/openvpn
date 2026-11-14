@@ -71,7 +71,11 @@ func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (wiregu
 			if siteID != "" {
 				keepalive = 25
 			}
-			return wireguard.ProfileRequest{DeviceID: id, PublicKey: d.PublicKey, Address: d.TunnelIP, Endpoint: net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(st.WireGuard.Port))), AllowedIPs: routes, KeepaliveSeconds: keepalive}, nil
+			port := st.WireGuard.Port
+			if siteID != "" && len(st.Sites[siteID].Mappings) > 0 {
+				port = st.Sites[siteID].MappingPort
+			}
+			return wireguard.ProfileRequest{DeviceID: id, PublicKey: d.PublicKey, Address: d.TunnelIP, Endpoint: net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(port))), AllowedIPs: routes, KeepaliveSeconds: keepalive}, nil
 		}
 	}
 	return wireguard.ProfileRequest{}, fmt.Errorf("WireGuard 凭证状态已变更")

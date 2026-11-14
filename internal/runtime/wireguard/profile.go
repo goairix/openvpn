@@ -53,7 +53,11 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 	if index < 0 {
 		return "", fmt.Errorf("WireGuard 凭证绑定尚未生效")
 	}
-	endpoint := net.JoinHostPort(desired.Config.PublicHost, strconv.Itoa(int(desired.Config.Port)))
+	port := desired.Config.Port
+	if len(desired.Peers[index].Mappings) > 0 {
+		port = desired.Peers[index].MappingPort
+	}
+	endpoint := net.JoinHostPort(desired.Config.PublicHost, strconv.Itoa(int(port)))
 	if q.Endpoint != endpoint || len(q.AllowedIPs) == 0 || len(q.AllowedIPs) > 4096 || q.KeepaliveSeconds != 0 && q.KeepaliveSeconds != 25 {
 		return "", fmt.Errorf("invalid profile routes or endpoint")
 	}

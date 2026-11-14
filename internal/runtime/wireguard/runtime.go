@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -107,6 +108,15 @@ func validateDesired(d *domain.WireGuardPolicy) error {
 	if !d.Config.Enabled && len(d.Peers) > 0 {
 		return fmt.Errorf("disabled WireGuard has peers")
 	}
+	mappingState := domain.State{WireGuard: &d.Config, Sites: map[string]domain.Site{}}
+	for _, p := range d.Peers {
+		if p.SiteID != "" {
+			mappingState.Sites[p.SiteID] = domain.Site{ID: p.SiteID, Protocol: domain.ProtocolWireGuard, AccessMode: p.AccessMode, TunnelAddress: p.TunnelIP, Prefixes: p.SitePrefixes, Mappings: p.Mappings, MappingPort: p.MappingPort}
+		}
+	}
+	if err := mappingState.ValidateSites(); err != nil {
+		return err
+	}
 	used := map[string]bool{}
 	keys := map[string]bool{}
 	var owned []netip.Prefix
@@ -119,7 +129,14 @@ func validateDesired(d *domain.WireGuardPolicy) error {
 		}
 		used[p.DeviceID] = true
 		keys[p.PublicKey] = true
-		prefixes := append([]netip.Prefix{netip.PrefixFrom(p.TunnelIP, 32)}, p.SitePrefixes...)
+		node := domain.Site{Protocol: domain.ProtocolWireGuard, AccessMode: p.AccessMode, Prefixes: p.SitePrefixes, Mappings: p.Mappings, MappingPort: p.MappingPort}
+		if (len(p.Mappings) > 0 || p.MappingPort != 0) && p.SiteID == "" {
+			return fmt.Errorf("mapped peer must be a dedicated node")
+		}
+		if err := node.ValidateMappings(); err != nil {
+			return err
+		}
+		prefixes := append([]netip.Prefix{netip.PrefixFrom(p.TunnelIP, 32)}, node.AccessPrefixes()...)
 		for i, prefix := range prefixes {
 			if !prefix.IsValid() || !prefix.Addr().Is4() || prefix.Bits() == 0 || prefix != prefix.Masked() || i > 0 && prefix.Overlaps(d.Config.TunnelNetwork) {
 				return fmt.Errorf("invalid WireGuard route")
@@ -137,6 +154,7 @@ func validateDesired(d *domain.WireGuardPolicy) error {
 
 type kernelRoute struct {
 	Destination string `json:"dst"`
+	Gateway     string `json:"gateway"`
 	Device      string `json:"dev"`
 	Protocol    any    `json:"protocol"`
 }
@@ -202,6 +220,18 @@ func (r *Runtime) Apply(ctx context.Context, d *domain.WireGuardPolicy) error {
 	if err := validateDesired(d); err != nil {
 		return err
 	}
+	if err := r.applyMapped(ctx, d); err != nil {
+		return err
+	}
+	if err := r.applyDirect(ctx, directPolicy(d)); err != nil {
+		return err
+	}
+	return r.saveApplied(d)
+}
+func (r *Runtime) applyDirect(ctx context.Context, d *domain.WireGuardPolicy) error {
+	if err := validateDesired(d); err != nil {
+		return err
+	}
 	link, err := r.link(ctx)
 	if err != nil {
 		return err
@@ -212,7 +242,7 @@ func (r *Runtime) Apply(ctx context.Context, d *domain.WireGuardPolicy) error {
 				return err
 			}
 		}
-		return r.saveApplied(d)
+		return nil
 	}
 	if err = r.checkLocalPool(ctx, d.Config.TunnelNetwork); err != nil {
 		return err
@@ -293,10 +323,10 @@ func (r *Runtime) Apply(ctx context.Context, d *domain.WireGuardPolicy) error {
 			return err
 		}
 	}
-	if err = r.verify(ctx, d); err != nil {
+	if err = r.verifyDirect(ctx, d); err != nil {
 		return err
 	}
-	return r.saveApplied(d)
+	return nil
 }
 func (r *Runtime) saveApplied(d *domain.WireGuardPolicy) error {
 	data, err := json.Marshal(d)
@@ -322,14 +352,23 @@ func (r *Runtime) Verify(ctx context.Context, d *domain.WireGuardPolicy) error {
 	if applied == nil && d == nil {
 		return nil
 	}
-	if applied == nil || d == nil || applied.Config != d.Config || !slices.EqualFunc(applied.Peers, d.Peers, func(a, b domain.WireGuardPeer) bool {
-		return a.SiteID == b.SiteID && a.AccessMode == b.AccessMode && slices.Equal(a.Destinations, b.Destinations) && a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && slices.Equal(a.SitePrefixes, b.SitePrefixes)
+	if applied == nil || d == nil || !reflect.DeepEqual(applied.Config, d.Config) || !slices.EqualFunc(applied.Peers, d.Peers, func(a, b domain.WireGuardPeer) bool {
+		return a.MappingPort == b.MappingPort && slices.Equal(a.Mappings, b.Mappings) && a.SiteID == b.SiteID && a.AccessMode == b.AccessMode && slices.Equal(a.Destinations, b.Destinations) && a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && slices.Equal(a.SitePrefixes, b.SitePrefixes)
 	}) {
 		return fmt.Errorf("WireGuard public metadata mismatch")
 	}
 	return nil
 }
 func (r *Runtime) verify(ctx context.Context, d *domain.WireGuardPolicy) error {
+	if err := validateDesired(d); err != nil {
+		return err
+	}
+	if err := r.verifyDirect(ctx, directPolicy(d)); err != nil {
+		return err
+	}
+	return r.verifyMapped(ctx, d)
+}
+func (r *Runtime) verifyDirect(ctx context.Context, d *domain.WireGuardPolicy) error {
 	if err := validateDesired(d); err != nil {
 		return err
 	}
@@ -449,36 +488,50 @@ func (r *Runtime) Peers(ctx context.Context) ([]PeerStatus, error) {
 	for _, peer := range d.Peers {
 		rows[peer.PublicKey] = &PeerStatus{DeviceID: peer.DeviceID}
 	}
-	for _, field := range []string{"latest-handshakes", "transfer"} {
-		data, err := r.run(ctx, "wg", "show", interfaceName, field)
-		if err != nil {
-			return nil, err
+	sources := []uint16{0}
+	for _, peer := range d.Peers {
+		if len(peer.Mappings) > 0 {
+			sources = append(sources, peer.MappingPort)
 		}
-		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-			if line == "" {
-				continue
-			}
-			parts := strings.Fields(line)
-			if len(parts) < 2 || rows[parts[0]] == nil {
-				return nil, fmt.Errorf("invalid WireGuard observation")
-			}
-			first, e := strconv.ParseUint(parts[1], 10, 64)
-			if e != nil {
-				return nil, e
-			}
-			row := rows[parts[0]]
-			if field == "latest-handshakes" {
-				if first > 0 {
-					row.LastHandshake = time.Unix(int64(first), 0).UTC()
-				}
+	}
+	for _, port := range sources {
+		for _, field := range []string{"latest-handshakes", "transfer"} {
+			var data []byte
+			var err error
+			if port == 0 {
+				data, err = r.run(ctx, "wg", "show", interfaceName, field)
 			} else {
-				if len(parts) != 3 {
-					return nil, fmt.Errorf("invalid transfer counters")
+				data, err = r.ns(ctx, port, "wg", "show", "wg-node", field)
+			}
+			if err != nil {
+				return nil, err
+			}
+			for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+				if line == "" {
+					continue
 				}
-				row.ReceiveBytes = first
-				row.TransmitBytes, e = strconv.ParseUint(parts[2], 10, 64)
+				parts := strings.Fields(line)
+				if len(parts) < 2 || rows[parts[0]] == nil {
+					return nil, fmt.Errorf("invalid WireGuard observation")
+				}
+				first, e := strconv.ParseUint(parts[1], 10, 64)
 				if e != nil {
 					return nil, e
+				}
+				row := rows[parts[0]]
+				if field == "latest-handshakes" {
+					if first > 0 {
+						row.LastHandshake = time.Unix(int64(first), 0).UTC()
+					}
+				} else {
+					if len(parts) != 3 {
+						return nil, fmt.Errorf("invalid transfer counters")
+					}
+					row.ReceiveBytes = first
+					row.TransmitBytes, e = strconv.ParseUint(parts[2], 10, 64)
+					if e != nil {
+						return nil, e
+					}
 				}
 			}
 		}

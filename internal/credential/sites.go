@@ -148,6 +148,8 @@ func (s *Service) ReleaseDeletedSiteAddress(ctx context.Context, actor, siteID s
 		}
 		n := st.Sites[siteID]
 		n.TunnelAddress = netip.Addr{}
+		n.MappingPort = 0
+		n.Mappings = nil
 		st.Sites[siteID] = n
 		return nil
 	})

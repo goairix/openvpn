@@ -114,5 +114,14 @@ func (r *Runtime) RemoveKey(ctx context.Context, id string) error {
 			}
 		}
 	}
+	rows, e := r.mappedInventory()
+	if e != nil {
+		return e
+	}
+	for _, row := range rows {
+		if row.Peer.PublicKey == public {
+			return fmt.Errorf("mapped WireGuard peer cleanup not confirmed")
+		}
+	}
 	return os.Remove(filepath.Join(r.dir, id+".key"))
 }

@@ -2,8 +2,11 @@ package wireguard
 
 import (
 	"context"
+	"encoding/json"
+	"net"
 	"net/netip"
 	"openvpn-management/internal/domain"
+	"openvpn-management/internal/gateway"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,4 +107,136 @@ func TestWireGuardRuntimeLinux(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("PASS: actual wg syncconf, key compatibility, public readback, profiles, route repair and peer removal")
+}
+
+func TestMappedRuntimeLinux(t *testing.T) {
+	if os.Getenv("WIREGUARD_INTEGRATION") != "1" {
+		t.Skip("requires isolated Linux")
+	}
+	ctx := context.Background()
+	r, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := netip.MustParsePrefix
+	d := &domain.WireGuardPolicy{Config: domain.WireGuardConfig{Enabled: true, Port: 51821, PublicHost: "203.0.113.9", TunnelNetwork: p("10.68.0.0/24"), MTU: 1420}}
+	for i, id := range []string{"dev-a", "dev-b"} {
+		key, e := r.EnsureKey(ctx, id)
+		if e != nil {
+			t.Fatal(e)
+		}
+		alias := []string{"172.22.102.0/24", "172.22.103.0/24"}[i]
+		d.Peers = append(d.Peers, domain.WireGuardPeer{DeviceID: id, PublicKey: key, SiteID: id, AccessMode: domain.SiteAccessLAN, TunnelIP: netip.AddrFrom4([4]byte{10, 68, 0, byte(i + 2)}), SitePrefixes: []netip.Prefix{p("192.168.10.0/24")}, MappingPort: uint16(52000 + i), Mappings: []domain.PrefixMapping{{Real: p("192.168.10.0/24"), Access: p(alias)}}})
+	}
+	t.Cleanup(func() {
+		if e := r.Apply(ctx, nil); e != nil {
+			t.Error("cleanup", e)
+		}
+	})
+	occupied, err := net.ListenPacket("udp4", "0.0.0.0:52000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	if err = r.Apply(ctx, d); err == nil {
+		t.Fatal("occupied UDP port accepted")
+	}
+	if err = r.Apply(ctx, nil); err != nil {
+		t.Fatal("failed creation cleanup", err)
+	}
+	if _, err = occupied.WriteTo([]byte("alive"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 52000}); err != nil {
+		t.Fatal("foreign socket damaged", err)
+	}
+	occupied.Close()
+	if err = r.Apply(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Verify(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := r.Profile(ctx, ProfileRequest{DeviceID: "dev-a", PublicKey: d.Peers[0].PublicKey, Address: d.Peers[0].TunnelIP, Endpoint: "203.0.113.9:52000", AllowedIPs: []netip.Prefix{d.Config.TunnelNetwork}})
+	if err != nil || !strings.Contains(profile, "Endpoint = 203.0.113.9:52000") {
+		t.Fatal("mapped endpoint export", err)
+	}
+
+	got, _ := exec.Command("wg", "show", "wg-vpn", "allowed-ips").Output()
+	if strings.Contains(string(got), "192.168.10") {
+		t.Fatal("real subnet in main peer")
+	}
+	if err = r.RemoveKey(ctx, "dev-a"); err == nil {
+		t.Fatal("removed active mapped key")
+	}
+	reopened, err := Open(filepath.Dir(r.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reopened.Verify(ctx, d); err != nil {
+		t.Fatal("reopen", err)
+	}
+	if _, err = exec.Command("ip", "netns", "exec", "openvpn-map-52000", "nft", "flush", "table", "ip", "node_mapping").Output(); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Verify(ctx, d); err == nil {
+		t.Fatal("lost NAT accepted")
+	}
+	if err = r.Apply(ctx, d); err != nil {
+		t.Fatal("recover", err)
+	}
+	d.Peers = d.Peers[1:]
+	if err = r.Apply(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.RemoveKey(ctx, "dev-a"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMappingHarness is invoked by the isolated traffic script with public policy input.
+func TestMappingHarness(t *testing.T) {
+	path := os.Getenv("WIREGUARD_MAPPING_FIXTURE")
+	if path == "" {
+		t.Skip("isolated traffic fixture only")
+	}
+	if os.Getenv("WIREGUARD_INTEGRATION") != "1" {
+		t.Fatal("integration gate required")
+	}
+	var req struct {
+		Root     string
+		Snapshot domain.Snapshot
+		Cleanup  bool
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &req); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(req.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw, err := gateway.NewFirewall(gateway.Interfaces{WireGuard: "wg-vpn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err = fw.BlockOnStart(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if req.Cleanup {
+		if err = r.Apply(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err = r.Apply(ctx, req.Snapshot.WireGuard); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Verify(ctx, req.Snapshot.WireGuard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fw.ApplyPolicy(ctx, req.Snapshot); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -224,7 +224,11 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		credentialIDs[site.DeviceID] = true
 		seen[site.TunnelIP] = true
 		site.Prefixes = slices.Clone(site.Prefixes)
-		for _, p := range site.Prefixes {
+		node := domain.Site{Protocol: site.Protocol, AccessMode: site.AccessMode, Prefixes: site.Prefixes, Mappings: site.Mappings, MappingPort: site.MappingPort}
+		if err := node.ValidateMappings(); err != nil {
+			return Snapshot{}, "", err
+		}
+		for _, p := range node.AccessPrefixes() {
 			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() {
 				return Snapshot{}, "", fmt.Errorf("invalid site prefix")
 			}

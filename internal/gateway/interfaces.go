@@ -35,5 +35,6 @@ func (i Interfaces) drops() string {
 	for _, n := range i.names() {
 		fmt.Fprintf(&b, "iifname %q drop; oifname %q drop; ", n, n)
 	}
+	b.WriteString(`iifname "wgm-*" drop; oifname "wgm-*" drop; `)
 	return b.String()
 }

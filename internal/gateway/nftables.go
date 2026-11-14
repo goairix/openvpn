@@ -42,6 +42,12 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			return "", PolicyStatus{}, fmt.Errorf("missing site interface")
 		}
 	}
+	managedNames := interfaces.names()
+	for _, site := range snapshot.Sites {
+		if len(site.Mappings) > 0 {
+			managedNames = append(managedNames, domain.MappingInterface(site.MappingPort))
+		}
+	}
 	var rules strings.Builder
 	if replace {
 		fmt.Fprintf(&rules, "delete table inet %s\n", managedTable)
@@ -54,13 +60,14 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	}
 	for _, hook := range []string{"input", "output"} {
 		fmt.Fprintf(&rules, " chain vpn_%s { type filter hook %s priority -5; policy accept;\n", hook, hook)
-		for _, iface := range interfaces.names() {
+		for _, iface := range managedNames {
 			direction := "iifname"
 			if hook == "output" {
 				direction = "oifname"
 			}
 			fmt.Fprintf(&rules, " %s %q drop\n", direction, iface)
 		}
+		fmt.Fprintf(&rules, " %s %q drop\n", map[string]string{"input": "iifname", "output": "oifname"}[hook], "wgm-*")
 		rules.WriteString(" }\n")
 	}
 	if len(snapshot.Sites) > 0 {
@@ -77,6 +84,9 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			}
 			for j, site := range snapshot.Sites {
 				source, target := interfaces.name(d.Protocol), interfaces.name(site.Protocol)
+				if len(site.Mappings) > 0 {
+					target = domain.MappingInterface(site.MappingPort)
+				}
 				fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d accept\n", source, target, d.TunnelIP, j, n)
 				fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
 			}
@@ -84,8 +94,8 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		rules.WriteString(" drop\n }\n")
 	}
 	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
-	for _, from := range interfaces.names() {
-		for _, to := range interfaces.names() {
+	for _, from := range managedNames {
+		for _, to := range managedNames {
 			action := "drop"
 			if len(snapshot.Sites) > 0 {
 				action = "jump site_forward"
@@ -93,12 +103,13 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			fmt.Fprintf(&rules, " iifname %q oifname %q %s\n", from, to, action)
 		}
 	}
-	for _, iface := range interfaces.names() {
+	for _, iface := range managedNames {
 		if len(snapshot.Sites) > 0 {
 			fmt.Fprintf(&rules, " iifname %q ip daddr @site_networks drop\n oifname %q ip saddr @site_networks drop\n", iface, iface)
 		}
 		fmt.Fprintf(&rules, " iifname %q ip saddr @isolated drop\n oifname %q ip daddr @isolated drop\n", iface, iface)
 	}
+	rules.WriteString(" iifname \"wgm-*\" drop\n oifname \"wgm-*\" drop\n")
 	for n, d := range snapshot.Devices {
 		if len(d.Destinations) == 0 {
 			continue
@@ -107,7 +118,7 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, d.TunnelIP, n)
 		fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
 	}
-	for _, iface := range interfaces.names() {
+	for _, iface := range managedNames {
 		fmt.Fprintf(&rules, " iifname %q drop\n oifname %q drop\n", iface, iface)
 	}
 	rules.WriteString(" }\n")
@@ -118,10 +129,10 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				continue
 			}
 			fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
-			for _, iface := range interfaces.names() {
+			for _, iface := range managedNames {
 				fmt.Fprintf(&rules, " oifname != %q", iface)
 			}
-			fmt.Fprintf(&rules, " ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
+			fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
 		}
 		rules.WriteString(" }\n")
 	}
