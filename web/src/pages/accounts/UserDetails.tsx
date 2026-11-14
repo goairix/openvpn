@@ -15,7 +15,7 @@ import {
   Typography,
 } from 'antd'
 import { can, moduleLabels, roleName, type Module } from '../../auth/access'
-import { Status } from '../../shared/ui'
+import { Status } from '../../components/ui'
 
 import type { User, Resource } from '../../api/types'
 type Detail = {

@@ -16,7 +16,7 @@ import {
   Typography,
 } from 'antd'
 
-import { Icon } from '../../shared/ui'
+import { Icon } from '../../components/ui'
 
 type Preview = { Current: Config | null; Candidate: Config; Revision: string; Redownload: boolean }
 const defaults: Config = {

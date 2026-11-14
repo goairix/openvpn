@@ -10,7 +10,8 @@ import {
 import type { MyVPN } from '../api/types'
 import { useAction } from '../shared/useAction'
 import { usePolling } from '../shared/usePolling'
-import { LoginPage, type LoginValues } from './LoginPage'
+import { LoginPage } from '../pages/login/LoginPage'
+import type { LoginValues } from './types'
 import { SessionContext } from './sessionContext'
 
 export function SessionProvider({ realm, children }: { realm: SessionRealm; children: ReactNode }) {

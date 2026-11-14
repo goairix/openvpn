@@ -19,7 +19,7 @@ import { useRemoteData } from '../../shared/useRemoteData'
 import type { Site, SitesStatus } from './types'
 import { SiteForm } from './SiteForm'
 import { WindowsBundleDialog } from './WindowsBundleDialog'
-import { bytes, Icon } from '../../shared/ui'
+import { bytes, Icon } from '../../components/ui'
 
 const unavailable: SitesStatus = { Sites: [], Available: false }
 

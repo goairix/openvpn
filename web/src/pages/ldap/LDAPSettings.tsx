@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, Grid, Input, Space, Spin, Switch, Tabs } from 'antd'
 
 import type { ApiRequest } from '../../api/client'
-import { Icon } from '../../shared/ui'
+import { Icon } from '../../components/ui'
 
 const mappings = [
   ['UserID', '用户 ID', 'entryUUID'],

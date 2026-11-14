@@ -13,9 +13,9 @@ import {
 import { Navigate, Outlet, useMatch } from 'react-router'
 import { roleName } from '../auth/access'
 import { useSession } from '../auth/sessionContext'
-import { Icon } from '../shared/ui'
+import { Icon } from '../components/ui'
 import { useAction } from '../shared/useAction'
-import { visibleRoutes } from './adminRoutes'
+import { visibleRoutes } from '../app/adminRoutes'
 import { Navigation } from './Navigation'
 import { useAdminState } from './useAdminState'
 

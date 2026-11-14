@@ -1,12 +1,16 @@
 import type { ComponentType } from 'react'
 import { can, type ManagementUser, type Module } from '../auth/access'
-import { AccountsPage } from '../features/accounts/AccountsPage'
-import { AdminConnectionPage } from '../features/connection/ConnectionPages'
-import { ResourcesPage } from '../features/resources/ResourcesPage'
-import { SessionsPage } from '../features/sessions/SessionsPage'
-import type { Icon } from '../shared/ui'
-import type { PageInfo } from './AdminPage'
-import { AuditPage, DirectoryPage, OpenVPNPage, SitesRoute, WireGuardPage } from './SettingsPages'
+import { AccountsPage } from '../pages/accounts/AccountsPage'
+import { AdminConnectionPage } from '../pages/connection/AdminConnectionPage'
+import { ResourcesPage } from '../pages/resources/ResourcesPage'
+import { SessionsPage } from '../pages/sessions/SessionsPage'
+import type { Icon } from '../components/ui'
+import type { PageInfo } from '../layout/AdminPage'
+import { AuditPage } from '../pages/audit/AuditPage'
+import { DirectoryPage } from '../pages/ldap/DirectoryPage'
+import { OpenVPNPage } from '../pages/openvpn/OpenVPNPage'
+import { WireGuardPage } from '../pages/wireguard/WireGuardPage'
+import { SitesPage } from '../pages/sites/SitesPage'
 
 export type AdminRoute = PageInfo & {
   path: string
@@ -78,7 +82,7 @@ export const adminRoutes: AdminRoute[] = [
     group: '网络配置',
     description: '管理专用接入节点，通过隧道地址或内网地址访问授权资源。',
     icon: 'resources',
-    Page: SitesRoute,
+    Page: SitesPage,
   },
   {
     path: 'directory',

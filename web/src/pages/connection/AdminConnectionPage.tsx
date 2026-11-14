@@ -1,61 +1,10 @@
 import { Alert, Button, Card, Space, Table, Typography } from 'antd'
 import type { Resource } from '../../api/types'
-import { downloadFile } from '../../api/download'
-import { useSession } from '../../auth/sessionContext'
-import { AdminPage, type PageInfo } from '../../app/AdminPage'
-import { useAdminData } from '../../app/useAdminState'
-import { Icon } from '../../shared/ui'
-import { useAction } from '../../shared/useAction'
+import { AdminPage, type PageInfo } from '../../layout/AdminPage'
+import { useAdminData } from '../../layout/useAdminState'
+import { Icon } from '../../components/ui'
 import { WireGuardDownload } from '../wireguard/WireGuardDownload'
-import { PersonalPortal } from './PersonalPortal'
-
-function useConnectionActions(refreshAdmin?: () => Promise<void>) {
-  const { me, request, refresh, logout } = useSession()
-  const reload = refreshAdmin || (() => refresh(true))
-  const { act, busy, error } = useAction()
-  const profile = (path: string, filename: string) =>
-    void act(async () => {
-      try {
-        await downloadFile(await request(path, 'POST'), filename)
-      } finally {
-        await reload().catch(() => {})
-      }
-    })
-
-  return {
-    me,
-    busy,
-    logout,
-    error,
-    downloadOpenVPN: () => profile('me/profile', 'client.ovpn'),
-    downloadWireGuard: () => profile('me/wireguard/profile', 'home.conf'),
-    revokeWireGuard: () =>
-      void act(async () => {
-        try {
-          await request('me/wireguard/profile', 'DELETE')
-        } finally {
-          await reload().catch(() => {})
-        }
-      }),
-  }
-}
-
-export function PersonalConnectionPage() {
-  const { error: sessionError } = useSession()
-  const { me, busy, error, logout, downloadOpenVPN, downloadWireGuard, revokeWireGuard } =
-    useConnectionActions()
-  return (
-    <PersonalPortal
-      me={me}
-      busy={busy}
-      error={error || sessionError}
-      onDownload={downloadOpenVPN}
-      onLogout={logout}
-      onDownloadWireGuard={downloadWireGuard}
-      onRevokeWireGuard={revokeWireGuard}
-    />
-  )
-}
+import { useConnectionActions } from './useConnectionActions'
 
 export function AdminConnectionPage({ page }: { page: PageInfo }) {
   const { refresh } = useAdminData()

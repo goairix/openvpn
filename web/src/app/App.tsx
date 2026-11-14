@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { SessionProvider } from '../auth/SessionProvider'
-import { PersonalConnectionPage } from '../features/connection/ConnectionPages'
-import { AdminLayout } from './AdminLayout'
+import { PersonalConnectionPage } from '../pages/connection/PersonalConnectionPage'
+import { AdminLayout } from '../layout/AdminLayout'
 import { adminRoutes } from './adminRoutes'
 import { AppProviders } from './AppProviders'
 

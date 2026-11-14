@@ -1,6 +1,6 @@
 import { Alert, Button, Space, Typography } from 'antd'
 import type { ReactNode } from 'react'
-import { Icon } from '../shared/ui'
+import { Icon } from '../components/ui'
 import { useAction } from '../shared/useAction'
 import { useAdminData } from './useAdminState'
 

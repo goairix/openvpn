@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Empty, Tag } from 'antd'
 import { WireGuardDownload } from '../wireguard/WireGuardDownload'
-import { Icon } from '../../shared/ui'
+import { Icon } from '../../components/ui'
 
 import type { MyVPN } from '../../api/types'
 

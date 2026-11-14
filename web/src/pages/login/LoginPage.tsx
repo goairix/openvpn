@@ -1,9 +1,9 @@
 import { Alert, Button, Card, Form, Input, Radio, Typography } from 'antd'
-import { Icon } from '../shared/ui'
-import { required } from '../shared/formRules'
-import type { SessionRealm } from '../api/client'
+import { Icon } from '../../components/ui'
+import { required } from '../../shared/formRules'
+import type { SessionRealm } from '../../api/client'
 
-export type LoginValues = { Username: string; Password: string; Source: 'local' | 'ldap' }
+import type { LoginValues } from '../../auth/types'
 
 export function LoginPage({
   realm,
