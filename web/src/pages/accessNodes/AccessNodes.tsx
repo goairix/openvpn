@@ -16,28 +16,38 @@ import { handshake } from '../wireguard/handshake'
 import { errorMessage, type ApiRequest } from '../../api/client'
 import { downloadFile } from '../../api/download'
 import { useRemoteData } from '../../shared/useRemoteData'
-import type { Site, SitesStatus } from './types'
-import { SiteForm } from './SiteForm'
+import type { AccessNode, AccessNodesStatus } from './types'
+import { AccessNodeForm } from './AccessNodeForm'
 import { WindowsBundleDialog } from './WindowsBundleDialog'
 import { bytes, Icon } from '../../components/ui'
 
-const unavailable: SitesStatus = { Sites: [], Available: false }
+const unavailable: AccessNodesStatus = { nodes: [], Available: false }
 
-export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Promise<void> }) {
+export function AccessNodes({ send, refresh }: { send: ApiRequest; refresh: () => Promise<void> }) {
   const read = useCallback(
-    async (signal: AbortSignal): Promise<SitesStatus> =>
-      (await send('sites', 'GET', undefined, undefined, signal)).json(),
+    async (signal: AbortSignal): Promise<AccessNodesStatus> => {
+      const {
+        Sites,
+        Available,
+        MappingPorts,
+      }: {
+        Sites: AccessNode[]
+        Available: boolean
+        MappingPorts?: AccessNodesStatus['MappingPorts']
+      } = await (await send('sites', 'GET', undefined, undefined, signal)).json()
+      return { nodes: Sites, Available, MappingPorts }
+    },
     [send],
   )
-  const { data: status, error: readError, refresh: readSites } = useRemoteData(read)
+  const { data: status, error: readError, refresh: readNodes } = useRemoteData(read)
   const data = status || unavailable
-  const [editing, setEditing] = useState<Partial<Site>>()
+  const [editing, setEditing] = useState<Partial<AccessNode>>()
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
-  const [windowsSite, setWindowsSite] = useState<Site>()
+  const [windowsNode, setWindowsNode] = useState<AccessNode>()
   const [confirmation, confirmationHolder] = Modal.useModal()
   async function reload() {
-    await readSites(true)
+    await readNodes(true)
     await refresh()
   }
 
@@ -61,14 +71,14 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
     }
   }
 
-  function edit(site: Partial<Site>) {
+  function edit(node: Partial<AccessNode>) {
     setError('')
-    setEditing(site)
+    setEditing(node)
   }
 
-  const download = async (site: Site, windows = false, lanAddress?: string) => {
+  const download = async (node: AccessNode, windows = false, lanAddress?: string) => {
     const response = await send(
-      'sites/' + site.ID + '/profile' + (windows ? '?format=windows' : ''),
+      'sites/' + node.ID + '/profile' + (windows ? '?format=windows' : ''),
       'POST',
       windows ? { LanAddress: lanAddress || '' } : undefined,
     )
@@ -83,7 +93,7 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
         className="table-card node-card"
         title={
           <Space>
-            节点列表<span className="count">{data.Sites.length}</span>
+            节点列表<span className="count">{data.nodes.length}</span>
           </Space>
         }
         extra={
@@ -105,12 +115,12 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
           tableLayout="fixed"
           scroll={{ x: 1080 }}
           pagination={{ hideOnSinglePage: true }}
-          dataSource={data.Sites}
+          dataSource={data.nodes}
           columns={[
             {
               title: '节点',
               width: 210,
-              render: (_, s: Site) => (
+              render: (_, s: AccessNode) => (
                 <div className="node-cell">
                   <strong className="node-name" title={s.Name}>
                     {s.Name}
@@ -127,7 +137,7 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
             {
               title: '访问范围',
               width: 230,
-              render: (_, s: Site) => (
+              render: (_, s: AccessNode) => (
                 <div className="node-cell">
                   <Typography.Text type="secondary">
                     {s.Mappings?.length
@@ -161,7 +171,7 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
             {
               title: '状态',
               width: 140,
-              render: (_, s: Site) => (
+              render: (_, s: AccessNode) => (
                 <div className="node-cell">
                   <Tag color={s.Deleted ? 'orange' : s.Enabled ? 'green' : undefined}>
                     {s.Deleted ? '删除待清理' : s.Enabled ? '启用' : '停用'}
@@ -173,7 +183,7 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
             {
               title: '连接情况',
               width: 270,
-              render: (_, s: Site) => (
+              render: (_, s: AccessNode) => (
                 <div className="node-cell">
                   {s.Protocol === 'wireguard' ? (
                     <>
@@ -206,7 +216,7 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
             {
               title: '操作',
               width: 230,
-              render: (_, s: Site) =>
+              render: (_, s: AccessNode) =>
                 s.Deleted ? (
                   <Button
                     type="link"
@@ -240,7 +250,7 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
                                   key: 'windows',
                                   label: 'Windows 部署包',
                                   disabled: !s.Enabled,
-                                  onClick: () => setWindowsSite(s),
+                                  onClick: () => setWindowsNode(s),
                                 },
                               ]
                             : []),
@@ -288,16 +298,16 @@ export function Sites({ send, refresh }: { send: ApiRequest; refresh: () => Prom
           ]}
         />
       </Card>
-      {windowsSite && (
+      {windowsNode && (
         <WindowsBundleDialog
-          site={windowsSite}
-          close={() => setWindowsSite(undefined)}
-          download={(address) => perform(() => download(windowsSite, true, address))}
+          node={windowsNode}
+          close={() => setWindowsNode(undefined)}
+          download={(address) => perform(() => download(windowsNode, true, address))}
         />
       )}
       {editing && (
-        <SiteForm
-          site={editing}
+        <AccessNodeForm
+          node={editing}
           status={data}
           close={() => setEditing(undefined)}
           save={(path, method, body) => perform(() => send(path, method, body))}

@@ -85,8 +85,9 @@ async function main() {
         await route.fulfill({ json })
       },
     )
-    await page.goto(new URL('/admin', process.env.OPENVPN_TEST_URL).href)
-    await page.getByRole('menuitem', { name: '接入节点', exact: true }).click()
+    await page.goto(new URL('/admin/sites', process.env.OPENVPN_TEST_URL).href)
+    await page.waitForURL('**/admin/access-nodes', { timeout: 3000 })
+    await page.getByRole('heading', { name: '接入节点', exact: true }).waitFor()
     await page.getByRole('button', { name: '添加节点', exact: true }).click()
     await page.getByLabel('节点名称', { exact: true }).fill('家庭网络')
     assert.equal(await page.getByText('内网资源访问需要配置转发', { exact: true }).count(), 0)
@@ -258,7 +259,8 @@ async function main() {
       animations: 'disabled',
     })
     user = { ...user, Modules: ['resources'] }
-    await page.reload()
+    await page.goto(new URL('/admin/sites', process.env.OPENVPN_TEST_URL).href)
+    await page.waitForURL('**/admin/resources')
     await page.getByRole('heading', { name: '资源授权', exact: true }).waitFor()
     assert.equal(await page.getByRole('menuitem', { name: '接入节点', exact: true }).count(), 0)
     assert.deepEqual(errors, [])

@@ -10,10 +10,11 @@ import { AuditPage } from '../pages/audit/AuditPage'
 import { DirectoryPage } from '../pages/ldap/DirectoryPage'
 import { OpenVPNPage } from '../pages/openvpn/OpenVPNPage'
 import { WireGuardPage } from '../pages/wireguard/WireGuardPage'
-import { SitesPage } from '../pages/sites/SitesPage'
+import { AccessNodesPage } from '../pages/accessNodes/AccessNodesPage'
 
 export type AdminRoute = PageInfo & {
   path: string
+  legacyPath?: string
   module?: Module
   group: string
   icon: Parameters<typeof Icon>[0]['name']
@@ -76,13 +77,14 @@ export const adminRoutes: AdminRoute[] = [
     Page: WireGuardPage,
   },
   {
-    path: 'sites',
+    path: 'access-nodes',
+    legacyPath: 'sites',
     module: 'sites',
     title: '接入节点',
     group: '网络配置',
     description: '管理专用接入节点，通过隧道地址或内网地址访问授权资源。',
     icon: 'resources',
-    Page: SitesPage,
+    Page: AccessNodesPage,
   },
   {
     path: 'directory',

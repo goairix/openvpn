@@ -1,6 +1,6 @@
 import type { UDPPortRange } from '../../api/types'
 
-export type Site = {
+export type AccessNode = {
   Mappings?: { Real: string; Access: string }[]
   MappingPort?: number
   Deleted?: boolean
@@ -20,4 +20,8 @@ export type Site = {
   CredentialState: string
   Online: boolean
 }
-export type SitesStatus = { Sites: Site[]; Available: boolean; MappingPorts?: UDPPortRange }
+export type AccessNodesStatus = {
+  nodes: AccessNode[]
+  Available: boolean
+  MappingPorts?: UDPPortRange
+}

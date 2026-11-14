@@ -2,12 +2,12 @@ import { Alert, Form, Input, InputNumber, Modal, Select, Switch } from 'antd'
 import { errorMessage } from '../../api/client'
 import { splitAddresses } from '../../shared/addressInput'
 import { useAction } from '../../shared/useAction'
-import type { Site, SitesStatus } from './types'
+import type { AccessNode, AccessNodesStatus } from './types'
 
-type SiteFields = {
+type AccessNodeFields = {
   Name: string
-  Protocol: NonNullable<Site['Protocol']>
-  AccessMode: NonNullable<Site['AccessMode']>
+  Protocol: NonNullable<AccessNode['Protocol']>
+  AccessMode: NonNullable<AccessNode['AccessMode']>
   Prefixes?: string
   Enabled: boolean
   Mapped: boolean
@@ -15,35 +15,35 @@ type SiteFields = {
   MappingPort?: number
 }
 
-export function SiteForm({
-  site,
+export function AccessNodeForm({
+  node,
   status,
   close,
   save,
 }: {
-  site: Partial<Site>
-  status: SitesStatus
+  node: Partial<AccessNode>
+  status: AccessNodesStatus
   close: () => void
   save: (path: string, method: string, body: unknown) => Promise<void>
 }) {
-  const initialValues: Partial<SiteFields> = {
-    Name: site.Name,
-    Enabled: site.Enabled,
-    Protocol: site.Protocol || 'openvpn',
-    AccessMode: site.AccessMode || 'lan',
-    Prefixes: site.Prefixes?.join('\n'),
-    Mapped: Boolean(site.Mappings?.length),
-    MappingText: site.Mappings?.map((item) => item.Access).join('\n'),
-    MappingPort: site.MappingPort,
+  const initialValues: Partial<AccessNodeFields> = {
+    Name: node.Name,
+    Enabled: node.Enabled,
+    Protocol: node.Protocol || 'openvpn',
+    AccessMode: node.AccessMode || 'lan',
+    Prefixes: node.Prefixes?.join('\n'),
+    Mapped: Boolean(node.Mappings?.length),
+    MappingText: node.Mappings?.map((item) => item.Access).join('\n'),
+    MappingPort: node.MappingPort,
   }
-  const [form] = Form.useForm<SiteFields>()
+  const [form] = Form.useForm<AccessNodeFields>()
   const protocol = Form.useWatch('Protocol', form) ?? initialValues.Protocol
   const mode = Form.useWatch('AccessMode', form) ?? initialValues.AccessMode
   const mapped = Form.useWatch('Mapped', form) ?? initialValues.Mapped
   const portRange = status.MappingPorts
   const { act, busy, error } = useAction()
 
-  function submit(values: SiteFields) {
+  function submit(values: AccessNodeFields) {
     void act(async () => {
       const accessMode = values.Protocol === 'wireguard' ? values.AccessMode : 'lan'
       const prefixes = accessMode === 'tunnel' ? [] : splitAddresses(values.Prefixes)
@@ -51,8 +51,8 @@ export function SiteForm({
       const access = splitAddresses(values.MappingText)
       try {
         await save(
-          site.ID ? 'sites/' + encodeURIComponent(site.ID) : 'sites',
-          site.ID ? 'PUT' : 'POST',
+          node.ID ? 'sites/' + encodeURIComponent(node.ID) : 'sites',
+          node.ID ? 'PUT' : 'POST',
           {
             Protocol: values.Protocol,
             Name: values.Name,
@@ -78,7 +78,7 @@ export function SiteForm({
   return (
     <Modal
       open
-      title={site.ID ? '编辑节点' : '添加节点'}
+      title={node.ID ? '编辑节点' : '添加节点'}
       okText="保存并发布"
       cancelText="取消"
       confirmLoading={busy}
@@ -87,7 +87,7 @@ export function SiteForm({
     >
       {error && <Alert type="error" title={error} showIcon />}
       <Form
-        name="site"
+        name="node"
         form={form}
         layout="vertical"
         initialValues={initialValues}
@@ -186,7 +186,7 @@ export function SiteForm({
                           v > portRange.End
                         )
                           return Promise.reject(new Error('端口必须是允许范围内的整数'))
-                        if (status.Sites.some((s) => s.ID !== site.ID && s.MappingPort === v))
+                        if (status.nodes.some((s) => s.ID !== node.ID && s.MappingPort === v))
                           return Promise.reject(new Error('UDP 端口已被其他节点占用'))
                         return Promise.resolve()
                       },

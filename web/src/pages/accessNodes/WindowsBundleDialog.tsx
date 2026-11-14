@@ -1,13 +1,13 @@
 import { Alert, Form, Input, Modal, Typography } from 'antd'
 import { useAction } from '../../shared/useAction'
-import type { Site } from './types'
+import type { AccessNode } from './types'
 
 export function WindowsBundleDialog({
-  site,
+  node,
   close,
   download,
 }: {
-  site: Site
+  node: AccessNode
   close: () => void
   download: (address?: string) => Promise<void>
 }) {
@@ -30,7 +30,7 @@ export function WindowsBundleDialog({
         title="安装到专用 Windows 接入节点"
         description={
           '安装官方 WireGuard 后，解压部署包，以管理员身份运行 install.ps1。' +
-          (site.AccessMode === 'tunnel'
+          (node.AccessMode === 'tunnel'
             ? '仅安装隧道服务，无需内网地址或转发设置。'
             : '按指定内网地址配置接口转发、开机服务和重连恢复。')
         }
@@ -45,9 +45,9 @@ export function WindowsBundleDialog({
           })
         }
         layout="vertical"
-        name="windows-site"
+        name="windows-node"
       >
-        {site.AccessMode === 'tunnel' ? (
+        {node.AccessMode === 'tunnel' ? (
           <Alert
             type="info"
             showIcon
@@ -58,7 +58,7 @@ export function WindowsBundleDialog({
             name="LanAddress"
             label="Windows 内网 IPv4"
             rules={[{ required: true, message: '填写 Windows 的内网 IPv4 地址' }]}
-            extra={'应位于本节点承载网段：' + (site.Prefixes?.join('、') || '')}
+            extra={'应位于本节点承载网段：' + (node.Prefixes?.join('、') || '')}
           >
             <Input placeholder="填写此节点实际内网地址" />
           </Form.Item>

@@ -61,11 +61,16 @@ function AdminWorkspace() {
   const { me, logout, error: sessionError } = useSession()
   const match = useMatch('/admin/:page')
   const routes = visibleRoutes(me.User)
-  const current = routes.find((route) => route.path === match?.params.page?.toLowerCase())
+  const path = match?.params.page?.toLowerCase()
+  const current = routes.find(
+    (route) => route.path === path || (route.legacyPath === path && path !== undefined),
+  )
   const context = useAdminState()
   const policy = context.data?.Policy
   const { busy, act, error } = useAction()
-  if (!current) return <Navigate to={'/admin/' + routes[0].path} replace />
+  if (!current || current.path !== path) {
+    return <Navigate to={'/admin/' + (current || routes[0]).path} replace />
+  }
 
   return (
     <Layout className="shell">
