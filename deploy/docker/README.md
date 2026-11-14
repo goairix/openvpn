@@ -60,6 +60,8 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 
 ## 3. 构建与启动
 
+Compose 使用仓库根目录作为构建上下文。[Dockerfile](Dockerfile) 会复制整个 `cmd/` 目录，按包编译 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway`，并将两个二进制放入镜像的 `/usr/local/bin/`。
+
 ```bash
 docker compose config --quiet
 docker compose build
