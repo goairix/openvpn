@@ -100,6 +100,12 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 			if entry.Target == "" {
 				entry.Target = "节点（名称未留存）"
 			}
+			if code == "site.save" && params["mapping"] != "" {
+				entry.Detail = "地址映射：关闭"
+				if params["mapping"] == "true" {
+					entry.Detail = "地址映射：开启；节点 UDP 端口：" + params["mapping_port"] + "；真实网段 → 访问网段：" + params["mappings"]
+				}
+			}
 		case "local-user.bootstrap", "local-user.create", "local-user.password", "user.delete":
 			entry.Operation = map[string]string{"local-user.bootstrap": "初始化本地管理员", "local-user.create": "创建本地账号", "local-user.password": "重置登录密码", "user.delete": "删除用户"}[code]
 			entry.Target = userName(id)

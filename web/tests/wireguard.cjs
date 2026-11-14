@@ -17,7 +17,7 @@ async function main(){
    else if(path==='/api/wireguard/peers')json={Available:false,Peers:[]}
    else if(path==='/api/sessions')json={Available:true,Sessions:[],OnlineUsers:0}
    else if(path==='/api/sites'&&method==='POST'){saved=req.postDataJSON();sites=[{...saved,ID:'home',CredentialState:'待签发',Available:true,LastHandshake:'0001-01-01T00:00:00Z'}]}
-   else if(path==='/api/sites')json={Available:true,Sites:sites}
+   else if(path==='/api/sites')json={Available:true,Sites:sites,MappingPorts:{Start:52000,End:52199}}
    else if(path==='/api/sites/home/profile'){if(new URL(req.url()).searchParams.get('format')==='windows'){assert.deepEqual(req.postDataJSON(),{LanAddress:'192.168.10.10'});await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef-windows.zip"'},contentType:'application/zip',body:'zip-fixture'});return}await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef.conf"'},contentType:'text/plain',body:'fixture'});return}
    else if(path==='/api/me/wireguard/profile'&&method==='POST'){assert.equal(req.headers()['x-session-realm'],personal?'personal':'admin');await route.fulfill({contentType:'text/plain',headers:{'content-disposition':'attachment; filename="home.conf"'},body:'fixture'});return}
    else if(path==='/api/me/wireguard/profile'&&method==='DELETE')revoked=true

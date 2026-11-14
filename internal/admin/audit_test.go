@@ -32,6 +32,8 @@ func TestAuditEntriesDescribeOperations(t *testing.T) {
 		{"access.migrate", "升级管理员权限规则", "系统", "", "recorded"},
 		{"node.migrate", "升级接入节点配置", "系统", "", "recorded"},
 		{"node.address.release node1", "释放节点隧道地址", "运维节点", "", "recorded"},
+		{`site.save node1 name="运维节点" mapping=true mapping_port=52000 mappings="192.168.10.0/24 → 172.22.102.0/24"`, "保存节点", "运维节点", "节点 UDP 端口：52000", "recorded"},
+		{`site.save node1 mapping=false`, "保存节点", "运维节点", "地址映射：关闭", "recorded"},
 		{"node.address.release missing", "释放节点隧道地址", "节点（名称未留存）", "", "recorded"},
 		{`session.disconnect.requested client=7 certificate="dev-test" remote="192.0.2.1:80" connected=2026-11-13T00:00:00Z`, "请求断开连接", "192.0.2.1:80", "会话 7", "requested"},
 		{`session.disconnect.succeeded client=7 remote="192.0.2.1:80"`, "断开连接", "192.0.2.1:80", "", "succeeded"},

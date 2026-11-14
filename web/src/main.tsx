@@ -17,7 +17,7 @@ import { AuditLog, type AuditEvent } from './audit'
 
 type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
 type State = {
-  Data: { SiteOptions?:{ID:string;Name:string;AccessMode:'lan'|'tunnel';TunnelAddress:string;Enabled:boolean}[]; SiteNames?:Record<string,string>; ResourceSites?:Record<string,string>; Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
+  Data: { ResourceAccessAddresses?:Record<string,string[]>; SiteOptions?:{ID:string;Name:string;AccessMode:'lan'|'tunnel';TunnelAddress:string;Enabled:boolean}[]; SiteNames?:Record<string,string>; ResourceSites?:Record<string,string>; Users: User[] | null; Resources: Record<string, string[]> | null; ResourceNames: Record<string, string> | null; DepartmentParents: Record<string, string> | null; DepartmentNames: Record<string, string> | null; Groups: Record<string, string> | null; Grants: Grant[] | null; Instance: Config | null }
   Audit: AuditEvent[] | null
   Policy: { State: string; Active: { Version: number }; DesiredVersion: number; Error: string }
 }
@@ -299,7 +299,7 @@ function App() {
               {key:'resources',label:'资源管理',children:<>
                 {toolbar('搜索资源名称或地址')}
                 <GridTable headings={['资源名称','关联节点','IPv4 地址 / CIDR','操作']} rows={resources.filter(([id,address])=>matches(names[id]||id,...address)).map(([id,address])=>({
-                  id,cells:[<strong>{names[id]||id}</strong>,data?.Data.SiteNames?.[data?.Data.ResourceSites?.[id]||'']||'公网网关',<div className="address-list">{address.map(value=><Typography.Text code key={value}>{value}</Typography.Text>)}</div>,<Space size={2}><Button type="link" onClick={()=>{showModal('resource');setEditingResource(id);form.setFieldsValue({Name:names[id],SiteID:data?.Data.ResourceSites?.[id]||'',Addresses:address.join('\n')})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="text" danger disabled={busy}>删除</Button></Popconfirm></Space>]
+                  id,cells:[<strong>{names[id]||id}</strong>,data?.Data.SiteNames?.[data?.Data.ResourceSites?.[id]||'']||'公网网关',<div className="address-list">{address.map(value=><Typography.Text code key={value}>{value}</Typography.Text>)}{data?.Data.ResourceAccessAddresses?.[id]?.map(value=><Typography.Text key={value}>VPN 访问：{value}</Typography.Text>)}</div>,<Space size={2}><Button type="link" onClick={()=>{showModal('resource');setEditingResource(id);form.setFieldsValue({Name:names[id],SiteID:data?.Data.ResourceSites?.[id]||'',Addresses:address.join('\n')})}}>编辑</Button><Popconfirm title="删除资源及其授权？" onConfirm={()=>act(()=>mutate('resources/'+id,'DELETE'))}><Button type="text" danger disabled={busy}>删除</Button></Popconfirm></Space>]
                 }))}/>
               </>},
               {key:'grants',label:'授权关系',children:<>

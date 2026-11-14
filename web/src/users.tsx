@@ -4,7 +4,7 @@ import { can, moduleLabels, roleName, type Module } from './access'
 import { Status } from './ui'
 
 export type User = { ID: string; Username: string; DisplayName: string; Source: string; Admin: boolean; SuperAdmin: boolean; Modules?: Module[] | null; Enabled: boolean; NeedsReview: boolean; SourceDisabled: boolean }
-export type Resource = { ID: string; Name: string; Addresses: string[]; NodeName?:string; AccessMode?:'lan'|'tunnel' }
+export type Resource = { ID: string; Name: string; Addresses: string[]; RealAddresses?:string[]; NodeName?:string; AccessMode?:'lan'|'tunnel' }
 type Detail = {
   User: User; Membership: { Departments: string[] | null; Groups: string[] | null }
   Resources: Resource[]; DirectResourceIDs: string[]; InheritedResources: Resource[]

@@ -52,7 +52,7 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 	rows := []row{}
 	for _, site := range state.Sites {
 		// A failed deletion remains visible until both the reservation and all keys are cleared.
-		if site.Deleted && !site.TunnelAddress.IsValid() && !slices.ContainsFunc(state.Devices, func(d domain.Device) bool { return d.SiteID == site.ID && !d.Revoked }) {
+		if site.Deleted && site.MappingPort == 0 && !site.TunnelAddress.IsValid() && !slices.ContainsFunc(state.Devices, func(d domain.Device) bool { return d.SiteID == site.ID && !d.Revoked }) {
 			continue
 		}
 		item := row{Site: site, CredentialState: "待签发", Available: available}
@@ -87,7 +87,11 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, item)
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
-	write(w, 200, map[string]any{"Sites": rows, "Available": available})
+	ports := (domain.WireGuardConfig{}).EffectiveMappingPorts()
+	if state.WireGuard != nil {
+		ports = state.WireGuard.EffectiveMappingPorts()
+	}
+	write(w, 200, map[string]any{"Sites": rows, "Available": available, "MappingPorts": ports})
 }
 func (a *app) saveSite(w http.ResponseWriter, r *http.Request) {
 	var input domain.Site

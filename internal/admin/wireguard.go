@@ -14,6 +14,13 @@ func (a *app) readWireGuard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	if state.WireGuard != nil {
+		c := *state.WireGuard
+		ports := c.EffectiveMappingPorts()
+		c.MappingPorts = &ports
+		write(w, 200, c)
+		return
+	}
 	write(w, 200, state.WireGuard)
 }
 func (a *app) saveWireGuard(w http.ResponseWriter, r *http.Request) {

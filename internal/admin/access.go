@@ -84,6 +84,21 @@ func managementView(state domain.State, user domain.User) map[string]any {
 			}
 		}
 		data["SiteNames"], data["ResourceSites"] = names, state.ResourceSites
+		access := make(map[string]any)
+		for id, prefixes := range state.Resources {
+			site, ok := state.Sites[state.ResourceSites[id]]
+			if !ok || len(site.Mappings) == 0 {
+				continue
+			}
+			addresses := make([]string, 0, len(prefixes))
+			for _, prefix := range prefixes {
+				if address, err := site.AccessPrefix(prefix); err == nil {
+					addresses = append(addresses, address.String())
+				}
+			}
+			access[id] = addresses
+		}
+		data["ResourceAccessAddresses"] = access
 		data["SiteOptions"] = options
 	}
 	if user.Can(domain.ModuleVPN) {

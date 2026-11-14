@@ -74,6 +74,14 @@ func TestSiteResourceAPI(t *testing.T) {
 		}
 		return w
 	}
+
+	for _, port := range []string{"-1", "52000.5", "65536", "51999", "52200", "0"} {
+		call("POST", "sites", `{"Name":"invalid mapping","Protocol":"wireguard","Prefixes":["192.168.30.0/24"],"Mappings":[{"Real":"192.168.30.0/24","Access":"172.22.102.0/24"}],"MappingPort":`+port+`}`, 400)
+	}
+	ports := call("GET", "sites", "", 200)
+	if !strings.Contains(ports.Body.String(), `"Start":52000`) || !strings.Contains(ports.Body.String(), `"End":52199`) {
+		t.Fatal("default range not exposed")
+	}
 	call("POST", "sites", `{"Name":"家","Prefixes":["192.168.10.0/24"],"Enabled":true}`, 200)
 	state, _ := service.State(ctx)
 	var id string

@@ -47,7 +47,7 @@ export function PersonalPortal({ me, busy, error, onDownload, onLogout, onDownlo
         {resources.length ? <div className="portal-resources">{resources.map(resource=><details className="portal-resource" key={resource.ID}>
           <summary>{resource.Name}</summary>
           {resource.NodeName && <p>{resource.NodeName} · {resource.AccessMode==='tunnel'?'隧道地址访问':'内网资源访问'}</p>}
-          <div className="portal-addresses">{resource.Addresses.map(address=><Tag key={address}>{address}</Tag>)}</div>
+          {resource.RealAddresses?.length ? <p>VPN 访问地址（已映射）</p> : null}<div className="portal-addresses">{resource.Addresses.map(address=><Tag key={address}>{address}</Tag>)}</div>
         </details>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问资源"/>}
       </Card>
       <footer className="portal-footer"><Icon name="shield"/><p>配置文件仅供本人使用，请勿转发给他人。设备丢失或怀疑凭证泄露时，请联系管理员处理。</p></footer>

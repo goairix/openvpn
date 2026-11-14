@@ -15,7 +15,7 @@ async function main(){
    else if(path==='/api/state')json={Data:{SiteOptions:sites,Sites:sites,SiteNames:Object.fromEntries(sites.map(s=>[s.ID,s.Name])),Resources:resources,ResourceNames:{nas:'家庭 NAS'},ResourceSites:resourceSites}}
    else if(path==='/api/sites'&&method==='POST'){saved=req.postDataJSON();sites=[{...saved,ID:'home',TunnelAddress:'10.68.0.2',CredentialState:'待签发',TunnelIP:'',Online:false}]}
    else if(path==='/api/sites/home'&&method==='DELETE'){if(++deleteAttempts===1){sites[0]={...sites[0],Deleted:true,Enabled:false};await route.fulfill({status:409,json:{Error:'测试：清理确认失败'}});return};sites=[]}
-   else if(path==='/api/sites')json={Sites:sites,Available:true}
+   else if(path==='/api/sites')json={Sites:sites,Available:true,MappingPorts:{Start:52000,End:52199}}
    else if(path==='/api/sites/home/profile'&&method==='POST'){await route.fulfill({headers:{'Content-Disposition':'attachment; filename="wg-012345abcdef.ovpn"'},contentType:'application/x-openvpn-profile',body:'test-fixture-profile'});return}
    else if(path==='/api/sites/home/profile'&&method==='DELETE'){revokeAttempts++;sites[0].CredentialState='待签发'}
    else if(path==='/api/resources'&&method==='POST'){saved=req.postDataJSON();resources={nas:saved.Addresses};resourceSites={nas:saved.SiteID}}
