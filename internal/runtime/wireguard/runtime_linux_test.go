@@ -190,6 +190,39 @@ func TestMappedRuntimeLinux(t *testing.T) {
 	if err = reopened.Verify(ctx, d); err != nil {
 		t.Fatal("reopen", err)
 	}
+	rows, err := r.mappedInventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := rows[0]
+	foreign.NamespaceID = "net:[unrelated]"
+	if err = r.removeMapped(ctx, foreign); err == nil {
+		t.Fatal("cleanup accepted a different namespace identity")
+	}
+	if err = r.Verify(ctx, d); err != nil {
+		t.Fatal("identity mismatch damaged live mapping", err)
+	}
+	if _, err = r.ns(ctx, 52000, "ip", "link", "add", "unrelated", "type", "dummy"); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.removeMapped(ctx, rows[0]); err == nil {
+		t.Fatal("cleanup accepted a foreign interface")
+	}
+	if _, err = r.ns(ctx, 52000, "ip", "link", "del", "unrelated"); err != nil {
+		t.Fatal("foreign interface was removed", err)
+	}
+	if err = r.Verify(ctx, d); err != nil {
+		t.Fatal("foreign interface refusal damaged mapping", err)
+	}
+	if _, err = exec.Command("ip", "route", "del", "172.22.102.0/24").Output(); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.Verify(ctx, d); err == nil {
+		t.Fatal("missing mapped route accepted")
+	}
+	if err = r.Apply(ctx, d); err != nil {
+		t.Fatal("mapped route recovery", err)
+	}
 	if _, err = r.ns(ctx, 52000, "nft", "flush", "table", "ip", "node_mapping"); err != nil {
 		t.Fatal(err)
 	}

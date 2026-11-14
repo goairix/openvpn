@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Destructive fault/reboot acceptance ONLY in the disposable systemd VM.
-Run prepare, reboot the VM, then verify. Never run on a deployment.
+Run prepare/reboot/verify, or mapping-prepare/hard power-cycle/mapping-verify.
+Never run on a deployment.
 """
 import hashlib, http.client, http.cookiejar, json, os, pathlib, socket, ssl, subprocess, sys, time, urllib.error, urllib.request
 if pathlib.Path('/etc/hostname').read_text().strip() != 'openvpn-systemd-test':
@@ -55,6 +56,7 @@ fault=pathlib.Path('/var/lib/openvpn-wireguard-test/fault')
 stage=fault.read_text().strip() if fault.exists() else ''
 args=sys.argv[1:];name=pathlib.Path(sys.argv[0]).name
 if name=='wg' and stage=='peer' and args[:1]==['syncconf']:sys.exit(1)
+if name=='ip' and stage=='mapping' and 'link' in args and 'netns' in args:sys.exit(1)
 if name=='ip' and stage=='route' and 'route' in args and 'replace' in args:sys.exit(1)
 if name=='nft' and args==['-f','-']:
  data=sys.stdin.buffer.read()
@@ -163,4 +165,66 @@ elif phase=='verify':
     assert run('systemctl','is-active','openvpn-managed')=='active'
     DROP.unlink();run('systemctl','daemon-reload');run('systemctl','restart','openvpn-gateway');run('systemctl','start','openvpn-admin');login();applied()
     print('PASS: real reboot, key persistence, no revoked peer resurrection, route/policy restore and OpenVPN service regression')
-else:raise SystemExit('Use prepare or verify')
+elif phase=='mapping-prepare':
+    run('systemctl','start','openvpn-admin');login();applied()
+    install_fault_tools();applied()
+    baseline=call('state')['Data']
+    stablekeys={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'wireguard').glob('*.key')}
+    nodes=[]
+    for index in range(2):
+        call('sites','POST',dict(Name='mapping-systemd-'+str(index),Protocol='wireguard',AccessMode='lan',Enabled=True,Prefixes=['10.77.0.0/24'],Mappings=[dict(Real='10.77.0.0/24',Access=f'172.22.{102+index}.0/24')],MappingPort=52000+index))
+        node=next(n for n in call('sites')['Sites'] if n['Name']=='mapping-systemd-'+str(index));nodes.append(node['ID'])
+        if index==0:
+            FAULT.write_text('mapping')
+            try:
+                try:call('sites/'+node['ID']+'/profile','POST');raise AssertionError('partial creation unexpectedly succeeded')
+                except urllib.error.HTTPError as e:assert e.code in [409,502],e.code
+                status=sock('/policy');assert status['ConfigPaused']
+                assert 'wgm-*' in run('nft','list','table','inet','openvpn_config_barrier')
+                run('systemctl','stop','openvpn-admin');run('systemctl','restart','openvpn-gateway')
+                assert sock('/policy')['Blocked']
+            finally:FAULT.unlink(missing_ok=True)
+            run('systemctl','start','openvpn-admin');login()
+        profile=call('sites/'+node['ID']+'/profile','POST');assert ':5200'+str(index) in profile
+        applied()
+    for key,value in stablekeys.items():assert hashlib.sha256(pathlib.Path(key).read_bytes()).hexdigest()==value
+    current=call('state')['Data']
+    for field in ['Users','Resources','ResourceNames','Grants']:assert current.get(field)==baseline.get(field),field
+    snapshot=json.loads((ROOT/'publication.json').read_text())['Snapshot']
+    body=json.dumps(snapshot).encode();connection=socket.socket(socket.AF_UNIX);connection.connect('/run/openvpn-management/gateway.sock')
+    connection.sendall(b'POST /policy HTTP/1.1\r\nHost: gateway\r\nContent-Type: application/json\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body);connection.close();applied()
+    # Keep one deletion pending across a hard power cycle. Block namespace removal before peer cleanup.
+    wrapper=TEST/'bin'/'ip';text=wrapper.read_text()
+    text=text.replace("if name=='wg'", "if name=='ip' and stage=='mapping-delete' and args[:2]==['netns','exec'] and 'link' in args and 'del' in args:sys.exit(1)\nif name=='wg'")
+    wrapper.write_text(text)
+    FAULT.write_text('mapping-delete')
+    try:
+        try:call('sites/'+nodes[0],'DELETE');raise AssertionError('delete unexpectedly succeeded')
+        except urllib.error.HTTPError as e:assert e.code in [409,502],e.code
+        pending=next(n for n in call('sites')['Sites'] if n['ID']==nodes[0]);assert pending['Deleted'] and pending['MappingPort']==52000
+    finally:FAULT.unlink(missing_ok=True)
+    saved=dict(nodes=nodes,keys=stablekeys,baseline={k:baseline.get(k) for k in ['Users','Resources','ResourceNames','Grants']},boot=pathlib.Path('/proc/sys/kernel/random/boot_id').read_text())
+    mapping_saved=TEST/'mapping.json';mapping_saved.write_text(json.dumps(saved));mapping_saved.chmod(0o600)
+    run('systemctl','disable','--now','openvpn-admin')
+    run('sync')
+    print('PASS: partial namespace creation failed closed and recovered after service restart; old accounts/grants/keys preserved; deletion reservation pending. Hard power-cycle VM then mapping-verify.')
+elif phase=='mapping-verify':
+    data=json.loads((TEST/'mapping.json').read_text());assert data['boot']!=pathlib.Path('/proc/sys/kernel/random/boot_id').read_text()
+    status=sock('/policy');assert status['Blocked'] or status['Version']==0
+    rules=run('nft','list','table','inet','openvpn_management');assert 'wgm-*' in rules
+    run('systemctl','enable','--now','openvpn-admin');login();applied()
+    for key,value in data['keys'].items():assert hashlib.sha256(pathlib.Path(key).read_bytes()).hexdigest()==value
+    current=call('state')['Data']
+    for field,value in data['baseline'].items():assert current.get(field)==value,field
+    call('sites/'+data['nodes'][0],'DELETE');applied()
+    assert 'openvpn-map-52000' not in run('ip','netns','list')
+    assert 'openvpn-map-52001' in run('ip','netns','list')
+    assert '172.22.103.0/24' in run('ip','route','show')
+    assert '10.77.0.0/24' not in run('wg','show','wg-vpn','allowed-ips')
+    ports=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);ports.bind(('0.0.0.0',52000));ports.close()
+    node=next(n for n in call('sites')['Sites'] if n['ID']==data['nodes'][1]);assert node['MappingPort']==52001
+    profile=call('sites/'+node['ID']+'/profile','POST');assert ':52001' in profile
+    DROP.unlink();run('systemctl','daemon-reload');run('systemctl','restart','openvpn-gateway');run('systemctl','start','openvpn-admin');login();applied()
+    assert run('systemctl','is-active','openvpn-managed')=='active'
+    print('PASS: hard reboot default deny, pending deletion/socket release, other mapped node recovered, accounts/grants/old keys unchanged')
+else:raise SystemExit('Use prepare, verify, mapping-prepare or mapping-verify')

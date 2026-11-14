@@ -61,7 +61,16 @@ func (r *Runtime) saveMapped(rows []mappedRecord) error {
 	if e != nil {
 		return e
 	}
-	return instance.WriteFile(filepath.Join(r.dir, "mapped.json"), b, 0600)
+	if e = instance.WriteFile(filepath.Join(r.dir, "mapped.json"), b, 0600); e != nil {
+		return e
+	}
+	// Make the random ownership reservation durable before creating kernel objects.
+	directory, e := os.Open(r.dir)
+	if e != nil {
+		return e
+	}
+	defer directory.Close()
+	return directory.Sync()
 }
 
 var reservedNamespace = regexp.MustCompile(`^openvpn-map-[0-9]+-[a-f0-9]{16}$`)
