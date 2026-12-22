@@ -48,6 +48,28 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// DesiredPolicyVersion reads the latest desired policy version from a SQLite
+// database in read-only mode without creating files or running migrations.
+func DesiredPolicyVersion(ctx context.Context, path string) (uint64, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return 0, err
+	}
+	dsn := url.URL{Scheme: "file", Path: absolute}
+	dsn.RawQuery = "mode=ro&_pragma=busy_timeout%282000%29"
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	var version uint64
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM desired_policies").Scan(&version); err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
 // Close closes the SQLite database.
 func (s *Store) Close() error {
 	return s.db.Close()

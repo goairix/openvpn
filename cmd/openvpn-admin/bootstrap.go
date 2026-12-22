@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/goairix/openvpn/internal/admin"
 	"github.com/goairix/openvpn/internal/application"
@@ -19,6 +20,9 @@ import (
 )
 
 func run(cfg config) error {
+	if cfg.printDesiredVersion {
+		return printDesiredVersion(cfg)
+	}
 	if err := admin.ValidateListener(cfg.listen, cfg.cert, cfg.key); err != nil {
 		return err
 	}
@@ -87,6 +91,32 @@ func run(cfg config) error {
 	// Wait for the reconciler before closing its database.
 	defer func() { stop(); <-reconcileDone }()
 	return serveHTTP(ctx, cfg, handler)
+}
+
+func printDesiredVersion(cfg config) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	version, err := readDesiredVersion(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Println(version)
+	return err
+}
+
+func readDesiredVersion(ctx context.Context, cfg config) (uint64, error) {
+	switch cfg.driver {
+	case "sqlite":
+		return store.DesiredPolicyVersion(ctx, cfg.database)
+	case "postgres":
+		dsn, err := os.ReadFile(cfg.dsnFile)
+		if err != nil {
+			return 0, fmt.Errorf("read PostgreSQL DSN file: %w", err)
+		}
+		return store.DesiredPolicyVersionPostgres(ctx, strings.TrimSpace(string(dsn)))
+	default:
+		return 0, fmt.Errorf("unsupported repository backend %q", cfg.driver)
+	}
 }
 
 func openStore(ctx context.Context, cfg config) (*store.Store, error) {

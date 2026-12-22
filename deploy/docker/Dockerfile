@@ -2,17 +2,23 @@ ARG GO_IMAGE=golang:1.26.10
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG RUNTIME_IMAGE=debian:trixie-slim
 FROM ${NODE_IMAGE} AS web
+ARG NPM_REGISTRY
 WORKDIR /src/web
 COPY web/package*.json ./
-RUN npm ci --prefer-offline --no-audit --no-fund
+RUN if [ -n "$NPM_REGISTRY" ]; then \
+      npm ci --registry="$NPM_REGISTRY" --prefer-offline --no-audit --no-fund; \
+    else \
+      npm ci --prefer-offline --no-audit --no-fund; \
+    fi
 COPY web/ ./
 RUN npm run build
 
 FROM ${GO_IMAGE} AS backend
+ARG GOPROXY
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 COPY go.mod go.sum ./
-RUN go mod download
+RUN GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY deploy/windows/ deploy/windows/
@@ -20,10 +26,19 @@ RUN go build -trimpath -o /out/openvpn-admin ./cmd/openvpn-admin \
  && go build -trimpath -o /out/openvpn-gateway ./cmd/openvpn-gateway
 
 FROM ${RUNTIME_IMAGE}
+ARG APT_MIRROR
 LABEL org.opencontainers.image.title="GoAirix OpenVPN" \
       org.opencontainers.image.source="https://github.com/goairix/openvpn" \
       org.opencontainers.image.licenses="MIT"
-RUN apt-get update && apt-get install --no-install-recommends -y \
+RUN if [ -n "$APT_MIRROR" ]; then \
+      mirror="${APT_MIRROR%/}"; \
+      for file in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do \
+        if [ -f "$file" ]; then \
+          sed -i "s|https\?://deb\.debian\.org|$mirror|g; s|https\?://security\.debian\.org|$mirror|g" "$file"; \
+        fi; \
+      done; \
+    fi \
+ && apt-get update && apt-get install --no-install-recommends -y \
       ca-certificates openssl openvpn nftables iproute2 wireguard-tools \
       python3 supervisor gosu bash procps \
  && rm -rf /var/lib/apt/lists/* \

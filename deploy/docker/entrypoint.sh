@@ -1,18 +1,79 @@
 #!/bin/bash
 set -euo pipefail
 umask 0077
+
+prepare_postgres_dsn() {
+  if test -f /run/input-secrets/pg-ca.crt && test -s /run/input-secrets/pg-ca.crt; then
+    install -m 0600 -o 10001 -g 10001 /run/input-secrets/pg-ca.crt /run/admin-private/pg-ca.crt
+  fi
+  if test -f /run/input-secrets/db-dsn && test -s /run/input-secrets/db-dsn; then
+    install -m 0600 -o 10001 -g 10001 /run/input-secrets/db-dsn /run/admin-private/db-dsn
+    return
+  fi
+  if test -f /run/input-secrets/postgres-password && test -s /run/input-secrets/postgres-password; then
+    python3 - <<'PY'
+import os
+from pathlib import Path
+from urllib.parse import quote
+
+password = Path('/run/input-secrets/postgres-password').read_text(encoding='utf-8').rstrip('\r\n')
+if not password:
+    raise SystemExit('secrets/postgres-password must not be blank')
+host = os.environ.get('POSTGRES_HOST', '').strip() or 'postgres'
+port = os.environ.get('POSTGRES_PORT', '').strip() or '5432'
+user = os.environ.get('POSTGRES_USER', '').strip() or 'openvpn'
+database = os.environ.get('POSTGRES_DB', '').strip() or 'openvpn'
+sslmode = os.environ.get('POSTGRES_SSLMODE', '').strip() or 'disable'
+if ':' in host and not host.startswith('['):
+    host = f'[{host}]'
+params = [f"sslmode={quote(sslmode, safe='')}"]
+if Path('/run/admin-private/pg-ca.crt').is_file() and sslmode in ('verify-ca', 'verify-full'):
+    params.append('sslrootcert=/run/admin-private/pg-ca.crt')
+dsn = (
+    f"postgres://{quote(user, safe='')}:{quote(password, safe='')}"
+    f"@{host}:{port}/{quote(database, safe='')}?{'&'.join(params)}"
+)
+target = Path('/run/admin-private/db-dsn')
+fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+    handle.write(dsn + '\n')
+os.chown(target, 10001, 10001)
+PY
+    return
+  fi
+  echo 'DB_DRIVER=postgres requires nonempty secrets/db-dsn (external PostgreSQL) or secrets/postgres-password (built-in PostgreSQL)' >&2
+  exit 1
+}
+
 case "${1:-}" in
   admin)
     install -d -m 0700 -o 10001 -g 10001 /var/lib/openvpn-admin /run/admin-private
     for name in admin-password tls.crt tls.key; do
-      test -s "/run/input-secrets/$name" || { echo "Missing nonempty secrets/$name" >&2; exit 1; }
+      test -f "/run/input-secrets/$name" && test -s "/run/input-secrets/$name" || { echo "Missing nonempty secrets/$name" >&2; exit 1; }
       install -m 0600 -o 10001 -g 10001 "/run/input-secrets/$name" "/run/admin-private/$name"
     done
-    exec gosu 10001:10001 openvpn-admin \
-      -listen 0.0.0.0:8443 -db /var/lib/openvpn-admin/openvpn.db \
-      -password-file /run/admin-private/admin-password \
-      -tls-cert /run/admin-private/tls.crt -tls-key /run/admin-private/tls.key \
-      -web /usr/local/share/openvpn-management/web
+    db_driver="${DB_DRIVER:-sqlite}"
+    case "$db_driver" in
+      sqlite)
+        exec gosu 10001:10001 openvpn-admin \
+          -listen 0.0.0.0:8443 -db-driver sqlite -db /var/lib/openvpn-admin/openvpn.db \
+          -password-file /run/admin-private/admin-password \
+          -tls-cert /run/admin-private/tls.crt -tls-key /run/admin-private/tls.key \
+          -web /usr/local/share/openvpn-management/web
+        ;;
+      postgres)
+        prepare_postgres_dsn
+        exec gosu 10001:10001 openvpn-admin \
+          -listen 0.0.0.0:8443 -db-driver postgres -db-dsn-file /run/admin-private/db-dsn \
+          -password-file /run/admin-private/admin-password \
+          -tls-cert /run/admin-private/tls.crt -tls-key /run/admin-private/tls.key \
+          -web /usr/local/share/openvpn-management/web
+        ;;
+      *)
+        echo "Unsupported DB_DRIVER: $db_driver (expected sqlite or postgres)" >&2
+        exit 1
+        ;;
+    esac
     ;;
   gateway)
     : "${OPENVPN_PUBLIC_HOST:?Set VPN_PUBLIC_HOST in .env}"

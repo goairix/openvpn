@@ -10,15 +10,16 @@ import (
 )
 
 type config struct {
-	listen       string
-	database     string
-	driver       string
-	dsnFile      string
-	socket       string
-	static       string
-	passwordFile string
-	cert         string
-	key          string
+	listen              string
+	database            string
+	driver              string
+	dsnFile             string
+	socket              string
+	static              string
+	passwordFile        string
+	cert                string
+	key                 string
+	printDesiredVersion bool
 }
 
 func parseFlags() config {
@@ -32,6 +33,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.passwordFile, "password-file", "", "administrator password file")
 	flag.StringVar(&cfg.cert, "tls-cert", "", "HTTPS certificate file")
 	flag.StringVar(&cfg.key, "tls-key", "", "HTTPS private key file")
+	flag.BoolVar(&cfg.printDesiredVersion, "print-desired-version", false, "print the latest desired policy version from the configured database and exit")
 	flag.Parse()
 	return cfg
 }

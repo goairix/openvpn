@@ -2,9 +2,10 @@
 """Probe gateway readiness separately from full policy application to avoid a boot dependency cycle."""
 import http.client
 import json
+import os
 import socket
-import sqlite3
 import ssl
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -30,6 +31,33 @@ def query(path):
         connection.close()
 
 
+def desired_version():
+    driver = os.environ.get('DB_DRIVER', 'sqlite').strip() or 'sqlite'
+    if driver == 'sqlite':
+        command = [
+            'openvpn-admin',
+            '-db-driver', 'sqlite',
+            '-db', '/var/lib/openvpn-admin/openvpn.db',
+            '-print-desired-version',
+        ]
+    elif driver == 'postgres':
+        command = [
+            'openvpn-admin',
+            '-db-driver', 'postgres',
+            '-db-dsn-file', '/run/admin-private/db-dsn',
+            '-print-desired-version',
+        ]
+    else:
+        raise ValueError(f'Unsupported DB_DRIVER: {driver}')
+    if os.geteuid() == 0:
+        command = ['gosu', '10001:10001', *command]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f'exit {result.returncode}'
+        raise RuntimeError(f'Desired policy version check failed: {detail}')
+    return int(result.stdout.strip())
+
+
 def main(mode):
     policy = query('/policy')['Status']
     if mode == 'socket':
@@ -40,8 +68,7 @@ def main(mode):
         return
     if mode != 'admin':
         raise ValueError('Expected socket, gateway or admin')
-    with sqlite3.connect('file:/var/lib/openvpn-admin/openvpn.db?mode=ro', uri=True) as db:
-        desired = db.execute('SELECT COALESCE(MAX(version), 0) FROM desired_policies').fetchone()[0]
+    desired = desired_version()
     if (policy['Version'] != desired
             or any(policy.get(k) for k in ('Blocked', 'ConfigPaused', 'Isolated'))
             or (policy.get('Runtime') or {}).get('Pending')):

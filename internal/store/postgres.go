@@ -30,6 +30,31 @@ func OpenPostgres(ctx context.Context, dsn string) (*Store, error) {
 	return &Store{db: db, postgres: true}, nil
 }
 
+// DesiredPolicyVersionPostgres reads the latest desired policy version from
+// PostgreSQL in a read-only transaction without initializing schema or taking
+// advisory locks. Error messages intentionally omit the raw DSN.
+func DesiredPolicyVersionPostgres(ctx context.Context, dsn string) (uint64, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return 0, errors.New("PostgreSQL DSN is required")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return 0, errors.New("invalid PostgreSQL connection configuration")
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, errors.New("connect to PostgreSQL repository")
+	}
+	defer tx.Rollback()
+	var version uint64
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM desired_policies").Scan(&version); err != nil {
+		return 0, errors.New("query PostgreSQL desired policy version")
+	}
+	return version, nil
+}
+
 func initPostgres(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

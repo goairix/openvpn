@@ -1,6 +1,6 @@
 # Docker Compose 全新部署
 
-适用于全新的 Linux 服务器，使用 Docker Engine 与 Compose v2。默认 SQLite，前端、Go 程序及运行依赖在镜像内构建、安装；服务器不需要 Go、Node.js 或 systemd 单元。本方案不迁移现有服务。
+适用于全新的 Linux 服务器，使用 Docker Engine 与 Compose v2。默认使用 SQLite，同时支持 **Compose 内置 PostgreSQL** 和 **外部 PostgreSQL**。前端、Go 程序及运行依赖在镜像内构建、安装；服务器不需要 Go、Node.js 或 systemd 单元。本方案不迁移现有服务。
 
 管理端和网关使用同一镜像、两个容器：管理 API 以 UID/GID `10001` 运行；网关通过共享卷中的 Unix Socket 接收结构化操作，运行 OpenVPN、WireGuard 和 nftables。仅网关拥有网络管理权限。OpenVPN 由 Supervisor 管理，容器内的 `systemctl` 适配器只接受该实例的三种固定操作，不依赖宿主机 systemd 或 Docker Socket。
 
@@ -58,6 +58,52 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 
 密码与私钥不放入 `.env` 或镜像。`secrets/` 已忽略，构建上下文采用允许列表，不包含该目录。管理容器启动时将输入文件复制到内存目录并限制为 UID 10001、0600；原文件仍须妥善保管。初始密码只用于首次创建 `admin`，之后改密码使用管理页面，修改该文件不会重置已有账号密码。
 
+### 数据库后端选择（SQLite / 内置 PostgreSQL / 外部 PostgreSQL）
+
+默认使用 SQLite（`DB_DRIVER=sqlite`），无需额外配置。若需使用 PostgreSQL，请按实际拓扑二选一：
+
+#### 方案 A：内置 PostgreSQL（Compose 编排）
+
+适用于单机容器化部署、由 Compose 托管 PostgreSQL 实例。数据库仅在 Compose 内部网络可达，不对外暴露宿主机端口。
+
+1. 在 `.env` 中启用 PostgreSQL 驱动和内置服务 profile：
+   ```env
+   DB_DRIVER=postgres
+   COMPOSE_PROFILES=postgres
+   # 按需调整镜像与库名（默认 postgres:16-alpine；16/17 使用 /var/lib/postgresql/data，升级到 18 需注意 PGDATA 路径变更）
+   # POSTGRES_IMAGE=postgres:16-alpine
+   # POSTGRES_USER=openvpn
+   # POSTGRES_DB=openvpn
+   ```
+2. 生成或输入内置数据库密码并写入 `secrets/postgres-password`（不要同时保留 `secrets/db-dsn`，否则会优先使用 `secrets/db-dsn`）：
+   ```bash
+   umask 077
+   read -r -s -p 'PostgreSQL 数据库密码: ' pg_password
+   printf '\n'
+   printf '%s\n' "$pg_password" > secrets/postgres-password
+   unset pg_password
+   ```
+
+`postgres` 容器仅挂载 `secrets/postgres-password`，不会接触管理员密码或 HTTPS 私钥；`admin` 容器启动时自动对密码做 URL 编码并在内存目录 `/run/admin-private/db-dsn` 生成连接串。
+
+#### 方案 B：外部 PostgreSQL
+
+适用于已有独立 PostgreSQL / 云数据库（RDS）的场景。
+
+1. 预先在外部 PostgreSQL 创建专用角色与空数据库（权限要求见[部署手册 PostgreSQL 章节](../../docs/operations/deployment.md#42-postgresql)）。
+2. 在 `.env` 中设置 `DB_DRIVER=postgres`，保持 `COMPOSE_PROFILES` 注释/未设置（不会启动内置 `postgres` 容器）。
+3. 将完整连接串写入 `secrets/db-dsn`（权限 `0600`；URI 中密码特殊字符需百分号编码；远程连接建议使用 `sslmode=verify-full`）：
+   ```bash
+   umask 077
+   cat > secrets/db-dsn <<'EOF'
+   postgres://openvpn:替换为经过URI编码的密码@db.example.com:5432/openvpn?sslmode=verify-full&sslrootcert=/run/admin-private/pg-ca.crt
+   EOF
+   chmod 600 secrets/db-dsn
+   ```
+4. 若外部数据库使用自签或私有 CA，将 CA 证书保存为 `secrets/pg-ca.crt`（权限 `0600`），容器启动时会自动复制到 `/run/admin-private/pg-ca.crt`（UID 10001 可读）。
+
+> 切换数据库驱动不会自动迁移旧 SQLite 数据，切勿把空 PostgreSQL 库当成旧 SQLite 的替代品直接启动；也不要让多个 `admin` 实例共享同一个业务库。
+
 ## 3. 构建与启动
 
 Compose 使用仓库根目录作为构建上下文。[Dockerfile](Dockerfile) 会复制整个 `cmd/` 目录，按包编译 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway`，并将两个二进制放入镜像的 `/usr/local/bin/`。
@@ -69,7 +115,10 @@ docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```
 
-默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。若访问 Docker Hub 不畅，使用可信的镜像源或给 Docker 配置镜像加速；不要禁用 TLS 校验。Dockerfile 的 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE` 构建参数允许替换为相应受信任镜像，例如使用 `docker compose build --build-arg GO_IMAGE=registry.example.com/golang:1.26.10`。
+默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。若访问 Docker Hub、Go 模块代理、npm 或 Debian 软件源不畅，可使用受信任的镜像源并不要禁用 TLS 校验：
+
+- 基础镜像：Dockerfile 支持通过 `--build-arg` 替换 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE`，例如 `docker compose build --build-arg GO_IMAGE=registry.example.com/golang:1.26.10`。
+- 依赖源：支持在 `.env`（或 `--build-arg`）中配置 `GOPROXY`（如 `https://goproxy.cn,direct`）、`NPM_REGISTRY`（如 `https://registry.npmmirror.com`）和 `APT_MIRROR`（如 `http://mirrors.aliyun.com`，因 `ca-certificates` 尚待该步骤安装，需使用 `http://`，APT 仍通过 Debian 密钥环校验包签名）。
 
 以下以 `vpn.example.com` 为例，替换为实际域名后打开：
 
@@ -115,7 +164,8 @@ docker compose up -d --wait --wait-timeout 180
 
 | Compose 卷 | 内容 |
 | --- | --- |
-| `admin-data` | SQLite 数据库：账号、授权、配置、审计等 |
+| `admin-data` | SQLite 数据库：账号、授权、配置、审计等（`DB_DRIVER=sqlite` 时使用） |
+| `postgres-data` | 内置 PostgreSQL 数据目录（`COMPOSE_PROFILES=postgres` 时使用） |
 | `gateway-data` | CA、证书、WireGuard 私钥、下载材料、发布状态与 VPN 配置 |
 | `gateway-socket` | 网关通信 Socket 与锁文件，无需作为业务备份 |
 
@@ -141,6 +191,25 @@ docker compose up -d --wait --wait-timeout 180
 
 备份包含私钥，需放入受限、加密的备份存储。恢复时停止容器，在原卷中恢复**同一时间点**的数据库和网关备份，保持文件属主/权限，然后启动；不要混用不同时间的两份备份。
 
+若使用**内置 PostgreSQL**，停止 `admin` 和 `gateway`（保持 `postgres` 运行以便逻辑导出），在同一停写窗口执行 `pg_dump` 并归档 `gateway-data` 与配置：
+
+```bash
+mkdir -p backups
+chmod 700 backups
+backup_stamp=$(date +%Y%m%d-%H%M%S)
+docker compose stop admin gateway
+docker compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  > "backups/postgres-$backup_stamp.pgdump"
+docker compose run --rm --no-deps --user root --entrypoint tar \
+  -v "$PWD/backups:/backup" gateway \
+  -czf "/backup/gateway-$backup_stamp.tar.gz" -C /var/lib/openvpn-management .
+tar -czf "backups/config-$backup_stamp.tar.gz" .env secrets
+chmod 600 backups/*"$backup_stamp"*
+docker compose up -d --wait --wait-timeout 180
+```
+
+若使用**外部 PostgreSQL**，同样先执行 `docker compose stop admin gateway`，在该停写窗口内对外部数据库做 `pg_dump` 或一致性快照，并与 `gateway-data` 归档成套保管。恢复 PostgreSQL 时应恢复到新建空库（例如 `pg_restore --no-owner --no-privileges`），再与同一时间点的 `gateway-data` 配套启动。
+
 全新 Docker 部署后的版本更新：先备份，保留当前镜像标签，获取所需源码版本后构建新标签，再启动：
 
 ```bash
@@ -157,12 +226,12 @@ docker compose up -d --wait --wait-timeout 180
 
 网关使用 `NET_ADMIN` 管理隧道与规则；地址映射使用 `ip netns`，需要 `SYS_ADMIN` 及取消该容器的默认 AppArmor 限制。`systempaths=unconfined` 允许在新网络 namespace 内设置 IPv4 转发，否则 Docker 默认只读的 `/proc/sys` 会使映射发布失败。没有使用 `privileged`、宿主机网络/PID namespace、宿主机根目录或 Docker Socket。取消系统路径保护会扩大网关对内核接口的访问面，因此这仍是高权限容器，镜像和管理员账号须可信；不要给管理端容器相同权限。
 
-默认 Compose 使用 SQLite；底层程序保留 PostgreSQL 支持，Compose 不附带 PostgreSQL 服务编排。生产部署请在目标 Linux 上完成真实客户端验收，不能只看网页或容器健康状态。
+默认 Compose 使用 SQLite；设置 `DB_DRIVER=postgres` 可切换为 PostgreSQL，配合 `COMPOSE_PROFILES=postgres` 使用内置 PostgreSQL 容器，或提供 `secrets/db-dsn` 连接外部 PostgreSQL。内置 `postgres` 容器仅挂载 `secrets/postgres-password` 且只接入 Compose 内部网络，不对外发布端口。`admin` 健康检查通过非特权 `openvpn-admin -print-desired-version` 以只读方式核对 SQLite 或 PostgreSQL 中的期望策略版本，不泄露连接串。生产部署请在目标 Linux 上完成真实客户端验收，不能只看网页或容器健康状态。
 
 参考：[Compose 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)、[Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)、[Supervisor 配置](https://supervisord.org/configuration.html)。
 
 ## 开发验收
 
-构建后可运行 `python3 deploy/docker/tests/smoke.py openvpn-management:local`。脚本只创建随机名称 `openvpn-docker-test-*` 的项目与数据卷，测试结束删除这些专用测试卷，不访问已有部署。需要空闲的本机 18445/TCP、1196/TCP+UDP、51829/UDP、52200–52201/UDP；不要修改脚本项目名指向现有部署。测试会注入 OpenVPN 端口冲突、杀掉测试网关进程并重建容器。
+构建后可运行 `python3 deploy/docker/tests/smoke.py openvpn-management:local`（默认验证 SQLite），或通过 `--db sqlite|postgres-builtin|postgres-external|all` 分别或全量验证 SQLite、内置 PostgreSQL 与外部 PostgreSQL 模式（内置/外部 PostgreSQL 模式可通过 `--postgres-image` 指定镜像，默认 `postgres:16-alpine`）。脚本只创建随机名称 `openvpn-docker-test-*` 的项目、网络与数据卷，测试结束自动清理这些专用测试资源，不访问已有部署。需要空闲的本机 18445/TCP、1196/TCP+UDP、51829/UDP、52200–52201/UDP；不要修改脚本项目名指向现有部署。测试会注入 OpenVPN 端口冲突、杀掉测试网关进程并重建容器。
 
 构建和实际执行的检查、环境差异见 [Docker 验收记录](../../docs/operations/docker-validation.md)。

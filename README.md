@@ -120,11 +120,11 @@ docker compose ps
 
 使用本地账号 `admin` 和准备好的初始密码登录管理端，配置 VPN 协议，创建资源与用户并分配权限。用户随后在个人门户下载配置并导入对应客户端。管理员访问两个入口也需要分别登录。
 
-Compose 默认使用 SQLite，通过独立数据卷保存业务数据和网关凭证。**不要执行 `docker compose down -v`，该操作会删除数据卷。** 备份、证书续期和镜像更新见 [Docker 运维说明](deploy/docker/README.md#6-持久化备份与镜像更新)。
+Compose 默认使用 SQLite，也支持切换为 **Compose 内置 PostgreSQL** 或 **外部 PostgreSQL**（详见 [数据库后端选择](deploy/docker/README.md#数据库后端选择sqlite--内置-postgresql--外部-postgresql)），通过独立数据卷保存业务数据和网关凭证。**不要执行 `docker compose down -v`，该操作会删除数据卷。** 备份、证书续期和镜像更新见 [Docker 运维说明](deploy/docker/README.md#6-持久化备份与镜像更新)。
 
 ### Linux / systemd
 
-需要直接管理进程、配置 PostgreSQL 或自行安排部署目录时，请参阅 [编译、部署与日常运维手册](docs/operations/deployment.md)。
+需要直接管理宿主机进程、避免容器网络桥接层或自行安排部署目录时，请参阅 [编译、部署与日常运维手册](docs/operations/deployment.md)。
 
 ## 使用范围
 
