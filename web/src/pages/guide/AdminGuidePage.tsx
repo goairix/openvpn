@@ -1,0 +1,608 @@
+import { useState } from 'react'
+import { Alert, Card, Collapse, Grid, Space, Steps, Table, Tabs, Tag, Typography } from 'antd'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { Icon } from '@/components/ui'
+
+const { Paragraph, Text, Title } = Typography
+
+const conceptRows = [
+  {
+    key: 'gateway-direct',
+    concept: '公网网关（直接可达）',
+    role: '目标业务机与当前 VPN 服务器在同一内网 / VPC，网关本身可直接路由访问。',
+    when: '最常见场景：访问同云 VPC、同机房局域网服务器。直接建资源并选此项，不需要建「接入节点」。',
+  },
+  {
+    key: 'access-node',
+    concept: '接入节点（Access Node）',
+    role: '部署在远端隔离内网中的专用机器，主动拨号连回本公网网关以承载该远端网段或本机访问。',
+    when: '仅当目标位于办公室、分支机构、另一套隔离 VPC 时使用；切勿把当前网关直连网段建为接入节点。',
+  },
+  {
+    key: 'resource',
+    concept: '资源（Resource）',
+    role: '由一个或多个 IPv4 地址 / CIDR 以及可选 L4（TCP/UDP 端口）规则组成的受控访问目标。',
+    when: '可按业务划分（如「生产数据库」「运维跳板机」），未授权任何资源的账号默认无法访问任何目标。',
+  },
+  {
+    key: 'grant',
+    concept: '授权关系（Grant）',
+    role: '把资源分配给用户、部门（自动包含所有下级子部门）或 LDAP 目录组。',
+    when: '最终有效权限取并集；同目标上若有不限端口的 L3 授权，会覆盖更窄的 L4 端口限制。',
+  },
+  {
+    key: 'policy',
+    concept: '期望策略与在线撤权',
+    role: '所有账号/资源/授权变更原子持久化并下发至网关 nftables，正向流量与回包均按当前授权核验。',
+    when: '撤销授权后，已建立的 TCP/UDP 会话后续报文立即被拦截，同账号其他有效资源不受影响。',
+  },
+  {
+    key: 'roles',
+    concept: '超级管理员 / 普通管理员 / 普通用户',
+    role: '超级管理员拥有全模块并独占普通管理员升降级与模块分配；普通管理员仅操作获授模块；普通用户仅访问个人门户。',
+    when: '管理权限与个人 VPN 访问权限相互独立——管理员下载个人 VPN 配置仍需获得对应资源授权。',
+  },
+]
+
+const forwardingRows = [
+  {
+    key: 'nat',
+    mode: '源地址转换（NAT）',
+    behavior: '网关对转发流量做 IPv4 MASQUERADE，目标主机看到的来源 IP 为网关出口地址。',
+    advice: 'Docker 容器部署、云 VPC 未配置自定义回程路由时强烈推荐，开箱即用。',
+  },
+  {
+    key: 'route',
+    mode: '路由转发（Route）',
+    behavior:
+      '保留 VPN 客户端原始隧道 IP，目标内网路由器/主机必须配置指向 VPN 网关的回程静态路由。',
+    advice: '适合宿主机原生部署且需要业务侧审计真实客户端隧道 IP 的网络环境。',
+  },
+]
+
+const portalRows = [
+  {
+    key: 'personal',
+    portal: '个人门户（/）',
+    audience: '所有启用账号（普通用户与管理员）',
+    purpose:
+      '查看自己获授的资源与端口、查看证书有效期、下载个人 OpenVPN .ovpn 或 WireGuard .conf。',
+  },
+  {
+    key: 'admin',
+    portal: '管理端（/admin）',
+    audience: '仅具备管理员角色的账号',
+    purpose:
+      '配置网关、管理账号与 LDAP、维护资源与授权、查看在线会话、诊断与审计；与个人门户会话独立。',
+  },
+]
+
+const policyStateRows = [
+  {
+    key: 'applied',
+    state: '已生效',
+    color: 'success',
+    meaning: '网关内核 nftables 与协议运行时已确认与最新数据库策略版本一致。',
+  },
+  {
+    key: 'pending',
+    state: '发布中',
+    color: 'warning',
+    meaning: '策略已落库，正在同步或等待后台定时对账确认。',
+  },
+  {
+    key: 'isolated',
+    state: '已隔离',
+    color: 'error',
+    meaning:
+      '撤权发布未确认，网关已主动隔离失去权限的设备隧道 IP 防止越权，请排查后点「重试发布」。',
+  },
+  {
+    key: 'failed',
+    state: '发布失败 / 撤权未生效',
+    color: 'error',
+    meaning: '网关应用策略失败，请检查网关容器/进程日志与「网关运行态自检」后重试。',
+  },
+  {
+    key: 'paused',
+    state: '转发已暂停',
+    color: 'warning',
+    meaning: '正在执行 OpenVPN 配置变更屏障，配置发布完成后会自动解除。',
+  },
+]
+
+export function AdminGuidePage({ page }: { page: PageInfo }) {
+  const screens = Grid.useBreakpoint()
+  const [tab, setTab] = useState('quickstart')
+
+  return (
+    <AdminPage page={page}>
+      <Alert
+        type="info"
+        showIcon
+        title="管理员内部文档"
+        description="本页面仅在管理端（/admin）对具备管理员角色的账号可见，不会向个人门户（/）的普通用户暴露。所有配置变更均由后端实时校验权限并写入操作审计。"
+      />
+      <Card className="settings-card guide-card">
+        <Tabs
+          className="settings-tabs"
+          tabPlacement={screens.md ? 'start' : 'top'}
+          activeKey={tab}
+          onChange={setTab}
+          items={[
+            {
+              key: 'quickstart',
+              label: '快速上手',
+              icon: <Icon name="shield" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>从零开始完成首次联通（4 步）</Title>
+                  <Paragraph type="secondary">
+                    按下面顺序操作，通常 5 分钟内即可让第一个 VPN 客户端连上并访问内网业务。
+                  </Paragraph>
+                  <Steps
+                    orientation="vertical"
+                    size="small"
+                    current={4}
+                    items={[
+                      {
+                        title: '1. 配置并发布 VPN 协议',
+                        description:
+                          '进入「VPN配置」（OpenVPN）填写公网连接域名、协议与端口（与宿主机/Docker 端口及云安全组一致）、隧道地址池及需要推送给客户端的业务路由。Docker 部署或云 VPC 环境转发模式选「源地址转换（NAT）」，预览确认后发布。如需 WireGuard，到「WireGuard配置」单独启用。',
+                      },
+                      {
+                        title: '2. 创建网络资源',
+                        description:
+                          '进入「资源授权 → 资源管理」点击「添加资源」，填写业务名称与目标 IPv4/CIDR（如 10.0.0.13 或 10.0.0.0/24）。如果目标与本 VPN 网关直接互通（如同 VPC 内网），关联节点保持默认「公网网关（直接可达）」。按需填写可选 TCP/UDP 端口限制。',
+                      },
+                      {
+                        title: '3. 创建账号并分配资源权限',
+                        description:
+                          '在「用户管理」创建本地账号（或在「身份集成」同步企业 LDAP），随后在用户详情或「资源授权 → 授权关系」中将资源授予该账号、部门或目录组。确认页面右上角策略标签变为「已生效」。',
+                      },
+                      {
+                        title: '4. 用户下载配置并连接测试',
+                        description:
+                          '用户访问个人门户（/）登录后下载 .ovpn 或 WireGuard .conf，导入官方客户端连接。测试请直接访问已授权的目标业务 IP/端口（网关自身隧道 IP 默认禁止 ping）。',
+                      },
+                    ]}
+                  />
+
+                  <Title level={4} style={{ marginTop: 24 }}>
+                    两个访问入口说明
+                  </Title>
+                  <Table
+                    size="small"
+                    pagination={false}
+                    rowKey="key"
+                    dataSource={portalRows}
+                    columns={[
+                      { title: '入口', dataIndex: 'portal', width: 170 },
+                      { title: '面向人群', dataIndex: 'audience', width: 220 },
+                      { title: '用途与会话边界', dataIndex: 'purpose' },
+                    ]}
+                  />
+
+                  <Alert
+                    style={{ marginTop: 16 }}
+                    type="warning"
+                    showIcon
+                    title="首次配置最容易踩的 3 个坑"
+                    description={
+                      <ul className="guide-list">
+                        <li>
+                          访问本 VPN 服务器同 VPC / 同局域网资源时，<strong>不要</strong>
+                          在「接入节点」中重复添加该网段，否则会产生网段冲突且因无远端节点在线导致流量全丢。
+                        </li>
+                        <li>
+                          Docker 容器部署时，「VPN配置 → 地址路由 → 转发模式」请选{' '}
+                          <strong>NAT</strong>；选「路由转发」需要上游路由器手动回指容器路由。
+                        </li>
+                        <li>
+                          客户端电脑如开启了 Clash / Surge 等代理软件的 <strong>TUN Fake-IP</strong>
+                          ，需把 VPN 域名加入 <Text code>fake-ip-filter</Text> 并将 VPN 服务器公网
+                          IP 与目标内网网段加入 TUN 排除，否则 UDP 握手包不会发到服务器。
+                        </li>
+                      </ul>
+                    }
+                  />
+                </div>
+              ),
+            },
+            {
+              key: 'concepts',
+              label: '核心概念',
+              icon: <Icon name="resources" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>平台核心对象与访问控制模型</Title>
+                  <Paragraph type="secondary">
+                    本平台采用「默认拒绝（Default Deny）」的零信任转发模型：客户端连上 VPN
+                    只代表身份验证通过，实际能访问哪些目标完全由网关内核 <Text code>nftables</Text>{' '}
+                    按当前授权策略实时判定。
+                  </Paragraph>
+                  <Table
+                    size="small"
+                    pagination={false}
+                    rowKey="key"
+                    dataSource={conceptRows}
+                    columns={[
+                      {
+                        title: '概念',
+                        dataIndex: 'concept',
+                        width: 200,
+                        render: (value: string) => <strong>{value}</strong>,
+                      },
+                      { title: '含义', dataIndex: 'role', width: 320 },
+                      { title: '使用建议与边界', dataIndex: 'when' },
+                    ]}
+                  />
+
+                  <Title level={4} style={{ marginTop: 24 }}>
+                    策略状态标签含义（右上角）
+                  </Title>
+                  <Table
+                    size="small"
+                    pagination={false}
+                    rowKey="key"
+                    dataSource={policyStateRows}
+                    columns={[
+                      {
+                        title: '状态',
+                        dataIndex: 'state',
+                        width: 170,
+                        render: (value: string, row) => <Tag color={row.color}>{value}</Tag>,
+                      },
+                      { title: '说明与处理方式', dataIndex: 'meaning' },
+                    ]}
+                  />
+                </div>
+              ),
+            },
+            {
+              key: 'vpn',
+              label: '双协议配置',
+              icon: <Icon name="globe" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>OpenVPN 配置要点</Title>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>客户端连接地址</strong>：填写纯公网域名或 IPv4（例如{' '}
+                      <Text code>vpn.example.com</Text>），不要带 <Text code>https://</Text>
+                      、端口或路径；DNS 必须直连 VPN 服务器公网 IP，不要套仅支持 HTTP 的 CDN。
+                    </li>
+                    <li>
+                      <strong>三处端口协议一致</strong>：管理页配置的协议/端口、Docker{' '}
+                      <Text code>.env</Text> 映射端口以及云安全组/防火墙规则三处必须一致（OpenVPN
+                      默认 <Text code>UDP 1194</Text>）。
+                    </li>
+                    <li>
+                      <strong>业务路由（Routes）</strong>
+                      ：控制下发给 OpenVPN 客户端的路由表。只推送需要走 VPN
+                      的内网网段（不接管客户端默认上网路由）；修改路由后客户端需断开重连生效。
+                    </li>
+                    <li>
+                      <strong>预览与回滚</strong>
+                      ：保存前系统会展示变更差异以及是否需要用户重下配置；若候选配置启动失败（如端口冲突），网关会自动回滚至上一份可用配置。
+                    </li>
+                  </ul>
+
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    转发模式对比（NAT vs 路由转发）
+                  </Title>
+                  <Table
+                    size="small"
+                    pagination={false}
+                    rowKey="key"
+                    dataSource={forwardingRows}
+                    columns={[
+                      {
+                        title: '模式',
+                        dataIndex: 'mode',
+                        width: 170,
+                        render: (v: string) => <strong>{v}</strong>,
+                      },
+                      { title: '数据面行为', dataIndex: 'behavior' },
+                      { title: '适用场景', dataIndex: 'advice' },
+                    ]}
+                  />
+
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    WireGuard 配置要点
+                  </Title>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>独立地址池</strong>：WireGuard 隧道网段（如{' '}
+                      <Text code>10.68.0.0/24</Text>）不能与 OpenVPN
+                      隧道网段、业务内网或宿主机网段重叠。
+                    </li>
+                    <li>
+                      <strong>宿主机内核</strong>：需加载 <Text code>wireguard</Text>{' '}
+                      内核模块（宿主机执行 <Text code>sudo modprobe wireguard</Text>
+                      ），可在「在线会话 → 网关运行态自检」确认模块状态。
+                    </li>
+                    <li>
+                      <strong>映射端口范围</strong>：默认 <Text code>UDP 52000–52199</Text>
+                      ，仅启用 WireGuard 地址映射节点时占用；安全组与 Docker{' '}
+                      <Text code>MAPPING_PORT_RANGE</Text> 需与之对应。
+                    </li>
+                    <li>
+                      <strong>客户端路由</strong>：个人 WireGuard <Text code>.conf</Text> 的{' '}
+                      <Text code>AllowedIPs</Text> 按已授权资源自动生成，不接管默认路由或
+                      DNS；增删授权资源后个人页会提示用户重新下载配置。
+                    </li>
+                  </ul>
+                </div>
+              ),
+            },
+            {
+              key: 'resources',
+              label: '资源与 L4 端口',
+              icon: <Icon name="settings" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>IPv4 资源与 L4 端口/协议规则</Title>
+                  <Paragraph>
+                    平台支持精确到 <strong>IPv4 / CIDR + 可选 TCP/UDP 端口及端口段</strong>{' '}
+                    的访问控制：
+                  </Paragraph>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>留空端口规则（L3 全端口）</strong>
+                      ：允许访问目标 IP/网段上的全部协议与端口（兼容旧版资源）。
+                    </li>
+                    <li>
+                      <strong>填写端口规则（L4 精细授权）</strong>：仅放行指定的{' '}
+                      <Text code>tcp</Text> 或 <Text code>udp</Text> 端口/端口段，其余端口（例如 SSH
+                      22）由网关 <Text code>nftables</Text>{' '}
+                      默认丢弃。支持格式（每行一条或用分号分隔）：
+                      <div style={{ marginTop: 8 }}>
+                        <Space size={6} wrap>
+                          <Tag color="blue">tcp:5432</Tag>
+                          <Tag color="blue">tcp:80,443</Tag>
+                          <Tag color="blue">tcp:8000-8080</Tag>
+                          <Tag color="blue">udp:53</Tag>
+                          <Tag color="blue">5432/tcp</Tag>
+                        </Space>
+                      </div>
+                    </li>
+                    <li>
+                      <strong>并集与撤权语义</strong>
+                      ：如果同一用户同时通过不同授权获得了某 IP 的 L3 全端口权限与 L4 端口权限，L3
+                      权限生效；若后续收窄端口范围（例如全端口改为仅 <Text code>tcp:5432</Text>
+                      ，或 <Text code>8000-8080</Text> 改为 <Text code>8000-8010</Text>
+                      ），网关策略生效后立即拦截被收回端口的既有流量。
+                    </li>
+                  </ul>
+                </div>
+              ),
+            },
+            {
+              key: 'nodes',
+              label: '接入节点与映射',
+              icon: <Icon name="route" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>什么时候使用「接入节点」？</Title>
+                  <Paragraph>
+                    只有当目标服务器位于<strong>与当前公网 VPN 网关隔离的远端内网</strong>
+                    （如办公室机房、工厂、分支机构、另一个无对等连接的云
+                    VPC）时，才需要创建接入节点。节点机器主动连回本网关，充当远端内网入口或被访问的目标主机。
+                  </Paragraph>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>内网资源访问（OpenVPN / WireGuard）</strong>
+                      ：节点承载一个或多个远端内网
+                      CIDR。保存节点后必须点击「下载配置」部署到远端机器，在节点开启 IPv4
+                      转发，并在远端内网配置指向节点的回程路由（或在节点配置
+                      SNAT）。节点未签发凭证并上线前，关联到该节点的资源不会生效。
+                    </li>
+                    <li>
+                      <strong>隧道地址访问（仅 WireGuard）</strong>
+                      ：仅访问节点本机的固定 WireGuard <Text code>/32</Text>{' '}
+                      隧道地址，无需配置远端内网转发或路由器回程路由，适合单机运维或数据库跳板机。
+                    </li>
+                    <li>
+                      <strong>地址映射（解决多节点网段重叠）</strong>
+                      ：多个分支机构都使用相同内网（如 <Text code>192.168.1.0/24</Text>）时，在
+                      WireGuard 内网模式下开启「地址映射」，为每个节点分配全局唯一的 VPN
+                      访问网段（如 <Text code>172.22.101.0/24</Text>、
+                      <Text code>172.22.102.0/24</Text>）和独立 UDP
+                      端口。网关使用独立网络命名空间完成双向 NAT，用户使用映射后的访问地址连接。
+                    </li>
+                    <li>
+                      <strong>节点删除顺序</strong>
+                      ：停用或吊销节点凭证会立即阻断其关联资源；删除节点前，须先在「资源授权」删除或迁移引用该节点的资源。
+                    </li>
+                  </ul>
+                </div>
+              ),
+            },
+            {
+              key: 'security',
+              label: '账号、安全与证书',
+              icon: <Icon name="directory" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>身份认证、会话与限流</Title>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>本地账号与 LDAP 共存</strong>
+                      ：系统始终保留至少一个可用的本地超级管理员，企业目录未配置或故障时本地账号完整流程仍可正常运行。LDAP
+                      支持明文 <Text code>ldap://</Text>、StartTLS 与 <Text code>ldaps://</Text>
+                      ，通过稳定外部 ID 同步用户/部门/组，不覆盖本地账号。
+                    </li>
+                    <li>
+                      <strong>LDAP 凭据静态加密</strong>
+                      ：建议在部署中提供 <Text code>secrets/encryption-key</Text>（Docker）或{' '}
+                      <Text code>-encryption-key-file</Text>（至少 16 字节随机密钥），系统自动使用
+                      AES-256-GCM 加密数据库中的 LDAP 绑定密码。
+                    </li>
+                    <li>
+                      <strong>Session 持久化</strong>
+                      ：登录会话以 SHA-256 摘要持久化在数据库 <Text code>sessions</Text>{' '}
+                      表中（不存明文 Cookie Token），重启 <Text code>admin</Text>{' '}
+                      不会导致用户掉线；改密、停用或删除账号时立即失效。
+                    </li>
+                    <li>
+                      <strong>登录防爆破限流</strong>
+                      ：按「客户端 IP + 账号」与「单
+                      IP」双维度滑动窗口限流（且统计并发在途请求），避免单点爆破影响全站。使用前置
+                      Nginx 反代时请配置 <Text code>TRUSTED_PROXIES</Text>（如{' '}
+                      <Text code>127.0.0.1/32,172.16.0.0/12</Text>），使限流准确识别真实客户端 IP。
+                    </li>
+                  </ul>
+
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    证书生命周期与自动续期
+                  </Title>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>OpenVPN 服务端证书（825 天）</strong>
+                      ：网关后台每日检查，剩余有效期低于 90 天时自动使用现有 CA 重新签发并平滑重载
+                      OpenVPN，可在「网关运行态自检」查看剩余天数。
+                    </li>
+                    <li>
+                      <strong>OpenVPN 个人客户端证书（365 天）</strong>
+                      ：剩余不足 30 天时在个人门户与「我的连接」显示到期提醒，用户重新下载{' '}
+                      <Text code>.ovpn</Text>{' '}
+                      时自动续签新证书；吊销设备时会将当前及未过期的历史证书序列号一并写入 CRL。
+                    </li>
+                    <li>
+                      <strong>网页 HTTPS 证书</strong>
+                      ：原生部署支持证书文件变更热加载（无需重启）；Docker 部署替换{' '}
+                      <Text code>secrets/tls.crt</Text> 与 <Text code>secrets/tls.key</Text> 后执行{' '}
+                      <Text code>docker compose restart admin</Text>，因会话已持久化，重启不掉线。
+                    </li>
+                  </ul>
+                </div>
+              ),
+            },
+            {
+              key: 'troubleshooting',
+              label: '监控与排障',
+              icon: <Icon name="activity" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>运行监控工具说明</Title>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>OpenVPN 当前连接</strong>
+                      ：实时展示已连接会话、来源 IP、隧道 IP
+                      与收发流量，支持单条强制断开（仅踢下线，不删授权）。
+                    </li>
+                    <li>
+                      <strong>WireGuard 观测</strong>
+                      ：展示最近握手时间与累计流量，属于观测记录，不等同于 TCP 长连接在线状态。
+                    </li>
+                    <li>
+                      <strong>网关运行态自检</strong>
+                      ：实时检查 OpenVPN 监听与就绪状态、NAT 开关、<Text code>nftables</Text>{' '}
+                      策略版本与放行设备数量、内核 TUN/IPv4 转发、WireGuard
+                      模块以及服务端证书剩余天数。
+                    </li>
+                    <li>
+                      <strong>操作审计</strong>
+                      ：记录账号、资源、授权、配置变更与踢线操作，支持服务端分页与关键词检索。
+                    </li>
+                  </ul>
+
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    常见故障快速排查
+                  </Title>
+                  <Collapse
+                    items={[
+                      {
+                        key: 't1',
+                        label: '1. 客户端一直连接超时（OpenVPN 握手无响应）',
+                        children: (
+                          <ul className="guide-list">
+                            <li>
+                              确认云安全组与宿主机防火墙已放行对应的 <strong>UDP</strong> 端口（默认
+                              UDP 1194 / UDP 51820）。
+                            </li>
+                            <li>
+                              在客户端本机执行 <Text code>dig +short 你的VPN域名 A</Text>
+                              ，确认解析结果是 VPN 服务器真实公网 IP，而非 CDN IP 或代理软件分配的
+                              Fake-IP（如 <Text code>198.18.x.x</Text>）。
+                            </li>
+                            <li>
+                              若客户端运行 Clash Verge / Mihomo / Surge 的 TUN Fake-IP 模式，将 VPN
+                              域名加入 <Text code>fake-ip-filter</Text> 并确保「DNS
+                              覆写」或扩展脚本已生效，同时排除 VPN 服务器 IP 与内网网段。
+                            </li>
+                          </ul>
+                        ),
+                      },
+                      {
+                        key: 't2',
+                        label: '2. 客户端显示已连接，但访问不到目标内网 IP',
+                        children: (
+                          <ul className="guide-list">
+                            <li>
+                              先看「在线会话 → 网关运行态自检」：若「放行设备」为
+                              0，检查资源是否已授权给该用户，以及网关直连资源是否误绑了未上线的接入节点。
+                            </li>
+                            <li>
+                              不要用 <Text code>ping 网关隧道IP</Text>（如
+                              10.9.0.1）判断连通性——网关默认拒绝入站隧道流量，请直接测已授权的业务目标
+                              IP/端口。
+                            </li>
+                            <li>
+                              Docker 部署或云 VPC 环境确认「VPN配置 → 转发模式」已改为{' '}
+                              <strong>NAT</strong> 且已发布；同时确认目标 IP
+                              在推送的「业务路由」范围内（改完路由需重连 OpenVPN）。
+                            </li>
+                          </ul>
+                        ),
+                      },
+                      {
+                        key: 't3',
+                        label: '3. 编辑资源提示「资源与节点 XXX 网段重叠」',
+                        children: (
+                          <Paragraph style={{ marginBottom: 0 }}>
+                            说明此前在「接入节点」里为相同网段建了节点。若该网段本身由当前 VPN
+                            网关直连（并非远端隔离内网），请按顺序操作：先在「资源管理」删除旧资源 →
+                            到「接入节点」删除该节点 →
+                            重新添加资源并将关联节点保持为「公网网关（直接可达）」→ 重新授权给用户。
+                          </Paragraph>
+                        ),
+                      },
+                      {
+                        key: 't4',
+                        label: '4. 前置 Nginx 反向代理后，管理端登录或保存报错 403',
+                        children: (
+                          <Paragraph style={{ marginBottom: 0 }}>
+                            后端会校验请求头 <Text code>Origin</Text> 与 <Text code>Host</Text>{' '}
+                            一致以防跨站请求伪造。请在 Nginx <Text code>location /</Text> 中务必配置{' '}
+                            <Text code>proxy_set_header Host $host;</Text> 和{' '}
+                            <Text code>proxy_set_header X-Forwarded-Proto https;</Text>
+                            ，并将 <Text code>proxy_read_timeout</Text> 设为至少{' '}
+                            <Text code>60s</Text>。
+                          </Paragraph>
+                        ),
+                      },
+                      {
+                        key: 't5',
+                        label: '5. LDAP 提示无法解密绑定密码',
+                        children: (
+                          <Paragraph style={{ marginBottom: 0 }}>
+                            说明数据库中的 LDAP 绑定密码曾用主密钥加密，当前启动未提供对应的{' '}
+                            <Text code>secrets/encryption-key</Text>
+                            （或密钥已更换）。恢复原密钥文件重启 <Text code>admin</Text>
+                            ，或直接在「身份集成」页面重新填写绑定密码并保存以覆盖旧密文即可恢复。
+                          </Paragraph>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Card>
+    </AdminPage>
+  )
+}

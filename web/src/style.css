@@ -520,6 +520,24 @@ a:focus-visible {
 .settings-notice {
   margin: 20px 22px;
 }
+.guide-card {
+  margin-top: 0;
+}
+.guide-section {
+  max-width: 920px;
+}
+.guide-section h4.ant-typography {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+.guide-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  line-height: 1.8;
+}
+.guide-list li + li {
+  margin-top: 4px;
+}
 .loading-panel {
   display: grid;
   place-items: center;

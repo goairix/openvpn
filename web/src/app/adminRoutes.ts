@@ -32,6 +32,9 @@ const WireGuardPage = lazy(() =>
 const AccessNodesPage = lazy(() =>
   import('@/pages/accessNodes/AccessNodesPage').then((m) => ({ default: m.AccessNodesPage })),
 )
+const AdminGuidePage = lazy(() =>
+  import('@/pages/guide/AdminGuidePage').then((m) => ({ default: m.AdminGuidePage })),
+)
 
 export type AdminRoute = PageInfo & {
   path: string
@@ -123,6 +126,14 @@ export const adminRoutes: AdminRoute[] = [
     description: '获取个人 VPN 配置，查看已获授权的网络资源。',
     icon: 'shield',
     Page: AdminConnectionPage,
+  },
+  {
+    path: 'guide',
+    title: '使用文档',
+    group: '管理指南',
+    description: '管理员专属参考手册：核心概念、配置步骤、安全机制与常见排障。',
+    icon: 'book',
+    Page: AdminGuidePage,
   },
 ]
 

@@ -20,6 +20,7 @@ const paths = {
     'M5 7h10a4 4 0 0 1 0 8H9 M5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M6 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
   globe:
     'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20',
+  book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z M8 7h8 M8 11h6',
 } as const
 export function Icon({ name, className = '' }: { name: keyof typeof paths; className?: string }) {
   return (
