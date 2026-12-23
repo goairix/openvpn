@@ -17,6 +17,12 @@ type Service struct{ repo domain.Repository }
 // New wires the application to a persistence adapter.
 func New(repo domain.Repository) *Service { return &Service{repo: repo} }
 
+// SessionStore exposes the repository's durable session backend when supported.
+func (s *Service) SessionStore() domain.SessionStore {
+	ss, _ := s.repo.(domain.SessionStore)
+	return ss
+}
+
 func (s *Service) State(ctx context.Context) (domain.State, error)     { return s.repo.State(ctx) }
 func (s *Service) Latest(ctx context.Context) (domain.Snapshot, error) { return s.repo.Latest(ctx) }
 func (s *Service) Policy(ctx context.Context, version uint64) (domain.Snapshot, error) {

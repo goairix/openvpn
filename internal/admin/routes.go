@@ -68,6 +68,7 @@ type Options struct {
 	StaticDir      string
 	SecureCookie   bool
 	TrustedProxies []netip.Prefix
+	SessionStore   domain.SessionStore
 }
 
 type session struct {
@@ -79,18 +80,25 @@ type session struct {
 }
 
 type app struct {
-	options  Options
-	mux      *http.ServeMux
-	mu       sync.Mutex
-	mutation sync.Mutex
-	sessions map[string]session
-	last     publish.Result
-	limiter  *loginLimiter
+	options      Options
+	mux          *http.ServeMux
+	mu           sync.Mutex
+	mutation     sync.Mutex
+	sessions     map[string]session
+	sessionStore domain.SessionStore
+	last         publish.Result
+	limiter      *loginLimiter
 }
 
 // New constructs the protected API and static asset handler.
 func New(options Options) *app {
-	a := &app{options: options, mux: http.NewServeMux(), sessions: make(map[string]session), limiter: newLoginLimiter()}
+	a := &app{
+		options:      options,
+		mux:          http.NewServeMux(),
+		sessions:     make(map[string]session),
+		sessionStore: resolveSessionStore(options),
+		limiter:      newLoginLimiter(),
+	}
 	a.mux.HandleFunc("POST /api/session", a.login)
 	a.route("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, value := a.session(r)
@@ -98,9 +106,7 @@ func New(options Options) *app {
 	})
 	a.route("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		token, _ := a.session(r)
-		a.mu.Lock()
-		delete(a.sessions, token)
-		a.mu.Unlock()
+		a.deleteSession(r.Context(), token)
 		http.SetCookie(w, &http.Cookie{Name: requestRealm(r).cookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: options.SecureCookie, SameSite: http.SameSiteStrictMode})
 		write(w, 200, struct{}{})
 	})
@@ -156,7 +162,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (a *app) route(pattern string, handler http.HandlerFunc) {
 	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		_, value := a.session(r)
+		token, value := a.session(r)
 		if value.csrf == "" {
 			fail(w, 401, errors.New("需要登录"))
 			return
@@ -180,6 +186,7 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 		}
 		index := slices.IndexFunc(state.Users, func(user domain.User) bool { return user.ID == value.userID })
 		if index < 0 || !state.Users[index].Enabled || state.Users[index].SourceDisabled || state.PasswordHashes[value.userID] != value.passwordHash {
+			a.deleteSession(r.Context(), token)
 			fail(w, 401, errors.New("会话已失效"))
 			return
 		}
@@ -191,25 +198,6 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 		r = r.WithContext(context.WithValue(r.Context(), principalKey{}, user))
 		handler(w, r)
 	})
-}
-
-func (a *app) session(r *http.Request) (string, session) {
-	realm := requestRealm(r)
-	cookie, err := r.Cookie(realm.cookieName())
-	if err != nil {
-		return "", session{}
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	value := a.sessions[cookie.Value]
-	if time.Now().After(value.expires) {
-		delete(a.sessions, cookie.Value)
-		return "", session{}
-	}
-	if value.realm != realm {
-		return "", session{}
-	}
-	return cookie.Value, value
 }
 
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
@@ -275,17 +263,6 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user = state.Users[index]
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for key, value := range a.sessions {
-		if now.After(value.expires) {
-			delete(a.sessions, key)
-		}
-	}
-	if len(a.sessions) >= 128 {
-		fail(w, 503, errors.New("会话数达到上限"))
-		return
-	}
 	token, err := identifier()
 	if err != nil {
 		fail(w, 500, err)
@@ -297,7 +274,17 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	realm := requestRealm(r)
-	a.sessions[token] = session{realm: realm, userID: user.ID, passwordHash: state.PasswordHashes[user.ID], csrf: csrf, expires: now.Add(8 * time.Hour)}
+	issuedAt := time.Now()
+	if err := a.saveSession(r.Context(), token, session{
+		realm:        realm,
+		userID:       user.ID,
+		passwordHash: state.PasswordHashes[user.ID],
+		csrf:         csrf,
+		expires:      issuedAt.Add(8 * time.Hour),
+	}, issuedAt); err != nil {
+		fail(w, 500, err)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: realm.cookieName(), Value: token, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
 	w.Header().Set("Cache-Control", "no-store")
 	write(w, 200, map[string]any{"CSRF": csrf, "User": user})
@@ -410,6 +397,9 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 	if err := a.options.DB.UpdateAccount(r.Context(), principal(r).ID, id, input.Enabled, input.Admin); err != nil {
 		fail(w, 400, err)
 		return
+	}
+	if input.Enabled != nil && !*input.Enabled {
+		a.deleteUserSessions(r.Context(), id)
 	}
 	if !a.apply(w, r) {
 		return
@@ -687,6 +677,7 @@ func LoadPassword(path string) (string, error) {
 
 // Reconcile restores pending policy and completes interrupted certificate revocations.
 func (a *app) Reconcile(ctx context.Context) error {
+	a.purgeExpiredSessions(ctx)
 	a.mutation.Lock()
 	defer a.mutation.Unlock()
 	state, err := a.options.DB.State(ctx)
@@ -737,5 +728,6 @@ func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	a.deleteUserSessions(r.Context(), r.PathValue("id"))
 	write(w, 200, struct{}{})
 }

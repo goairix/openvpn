@@ -116,11 +116,15 @@ func TestPersonalAndAdminSessionsAreIndependent(t *testing.T) {
 
 	personal, _ = login("personal", "admin")
 	admin, _ = login("admin", "admin")
-	app.mu.Lock()
-	expired := app.sessions[personal.Value]
-	expired.expires = time.Now().Add(-time.Second)
-	app.sessions[personal.Value] = expired
-	app.mu.Unlock()
+	if err := app.saveSession(ctx, personal.Value, session{
+		realm:        personalRealm,
+		userID:       "local:admin",
+		passwordHash: "",
+		csrf:         "expired-csrf",
+		expires:      time.Now().Add(-time.Second),
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	call("GET", "session", "personal", "", "", 401, personal, admin)
 	call("GET", "session", "admin", "", "", 200, personal, admin)
 	personal, _ = login("personal", "admin")

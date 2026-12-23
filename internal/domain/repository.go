@@ -2,7 +2,29 @@ package domain
 
 import (
 	"context"
+	"time"
 )
+
+// SessionRecord stores a hashed login session independent of process memory.
+// TokenHash holds the SHA-256 hex digest of the cookie token; raw tokens are never persisted.
+type SessionRecord struct {
+	TokenHash    string
+	Realm        string
+	UserID       string
+	PasswordHash string
+	CSRF         string
+	ExpiresAt    time.Time
+	CreatedAt    time.Time
+}
+
+// SessionStore persists authenticated web sessions across process restarts.
+type SessionStore interface {
+	SaveSession(ctx context.Context, record SessionRecord, maxPerUser int) error
+	GetSession(ctx context.Context, tokenHash string) (SessionRecord, bool, error)
+	DeleteSession(ctx context.Context, tokenHash string) error
+	DeleteUserSessions(ctx context.Context, userID string) error
+	PurgeExpiredSessions(ctx context.Context, now time.Time) error
+}
 
 // Repository persists a state change, its policy snapshot and audit event atomically.
 type Repository interface {

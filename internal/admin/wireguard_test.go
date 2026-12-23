@@ -99,7 +99,9 @@ func TestWireGuardProfileRealm(t *testing.T) {
 	call := func(method, path, realm, user, body string, code int) *httptest.ResponseRecorder {
 		t.Helper()
 		state, _ := svc.State(ctx)
-		app.sessions[user+realm] = session{realm: sessionRealm(realm), userID: user, passwordHash: state.PasswordHashes[user], csrf: "csrf", expires: time.Now().Add(time.Hour)}
+		if err := app.saveSession(ctx, user+realm, session{realm: sessionRealm(realm), userID: user, passwordHash: state.PasswordHashes[user], csrf: "csrf", expires: time.Now().Add(time.Hour)}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		r := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
 		r.Header.Set("X-Session-Realm", realm)
 		r.Header.Set("X-CSRF-Token", "csrf")
