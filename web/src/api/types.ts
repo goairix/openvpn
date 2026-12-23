@@ -82,6 +82,13 @@ export type AuditEvent = {
   Result?: string
 }
 
+export type AuditPageResponse = {
+  Items: AuditEvent[]
+  Total: number
+  Page: number
+  PageSize: number
+}
+
 export type Config = {
   ListenIP: string
   Port: number

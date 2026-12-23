@@ -2,7 +2,9 @@ package admin
 
 import (
 	"encoding/json"
+	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -225,4 +227,60 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		result = append(result, entry)
 	}
 	return result
+}
+
+func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
+	page := 1
+	if raw := strings.TrimSpace(r.URL.Query().Get("page")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	pageSize := 20
+	if raw := strings.TrimSpace(r.URL.Query().Get("pageSize")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			pageSize = min(parsed, 100)
+		}
+	}
+	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	events, err := a.options.DB.Audit(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	entries := auditEntries(events, state)
+	slices.Reverse(entries)
+
+	filtered := entries
+	if query != "" {
+		filtered = make([]auditEntry, 0, len(entries))
+		for _, entry := range entries {
+			if strings.Contains(strings.ToLower(entry.ActorName), query) ||
+				strings.Contains(strings.ToLower(entry.Operation), query) ||
+				strings.Contains(strings.ToLower(entry.Target), query) ||
+				strings.Contains(strings.ToLower(entry.Detail), query) ||
+				strings.Contains(strings.ToLower(entry.Actor), query) ||
+				strings.Contains(strings.ToLower(entry.Action), query) {
+				filtered = append(filtered, entry)
+			}
+		}
+	}
+	total := len(filtered)
+	start := (page - 1) * pageSize
+	if start > total {
+		start = total
+	}
+	end := min(start+pageSize, total)
+	write(w, 200, map[string]any{
+		"Items":    filtered[start:end],
+		"Total":    total,
+		"Page":     page,
+		"PageSize": pageSize,
+	})
 }

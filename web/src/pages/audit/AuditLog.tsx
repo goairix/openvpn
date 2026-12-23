@@ -15,23 +15,30 @@ const resultTag = (event: AuditEvent) => {
 }
 const date = (at: string) => new Date(at).toLocaleString()
 
-export function AuditLog({ events }: { events: AuditEvent[] }) {
-  const [search, setSearch] = useState('')
+export function AuditLog({
+  events,
+  total,
+  page,
+  pageSize,
+  loading,
+  search,
+  onSearchChange,
+  onPageChange,
+}: {
+  events: AuditEvent[]
+  total: number
+  page: number
+  pageSize: number
+  loading: boolean
+  search: string
+  onSearchChange: (value: string) => void
+  onPageChange: (page: number, pageSize: number) => void
+}) {
   const [selected, setSelected] = useState<AuditEvent>()
-  const query = search.trim().toLowerCase()
-  const rows = events
-    .map((event, index) => ({ ...event, key: index }))
-    .reverse()
-    .filter((event) =>
-      [
-        event.ActorName,
-        event.Operation,
-        event.Target,
-        event.Detail,
-        event.Actor,
-        event.Action,
-      ].some((value) => value?.toLowerCase().includes(query)),
-    )
+  const rows = events.map((event, index) => ({
+    ...event,
+    key: `${page}-${index}-${event.At}-${event.Action}`,
+  }))
   return (
     <>
       <Card className="table-card audit-card" title="操作记录">
@@ -41,18 +48,22 @@ export function AuditLog({ events }: { events: AuditEvent[] }) {
             placeholder="搜索操作者、操作或对象"
             allowClear
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => onSearchChange(event.target.value)}
           />
         </div>
         <Table
           rowKey="key"
           size="middle"
+          loading={loading}
           scroll={{ x: 1080 }}
           dataSource={rows}
           pagination={{
-            defaultPageSize: 10,
+            current: page,
+            pageSize,
+            total,
             showSizeChanger: true,
-            showTotal: (total) => '共 ' + total + ' 条',
+            showTotal: (count) => '共 ' + count + ' 条',
+            onChange: onPageChange,
           }}
           locale={{
             emptyText: (

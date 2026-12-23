@@ -122,6 +122,7 @@ func New(options Options) *app {
 	a.route("POST /api/directory/test", a.testLDAP)
 	a.route("PUT /api/users/{id}/password", a.resetPassword)
 	a.route("GET /api/state", a.state)
+	a.route("GET /api/audit", a.readAudit)
 	a.route("GET /api/sites", a.sitesStatus)
 	a.route("POST /api/sites", a.saveSite)
 	a.route("PUT /api/sites/{id}", a.saveSite)
@@ -311,7 +312,17 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 	user := principal(r)
 	response := map[string]any{"Data": managementView(state, user)}
 	if user.Can(domain.ModuleAudit) {
-		events, err := a.options.DB.Audit(r.Context())
+		var events []domain.Event
+		if recent, ok := a.options.DB.(interface {
+			AuditRecent(context.Context, int) ([]domain.Event, error)
+		}); ok {
+			events, err = recent.AuditRecent(r.Context(), 50)
+		} else {
+			events, err = a.options.DB.Audit(r.Context())
+			if len(events) > 50 {
+				events = events[len(events)-50:]
+			}
+		}
 		if err != nil {
 			fail(w, 500, err)
 			return

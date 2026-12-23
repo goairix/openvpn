@@ -29,6 +29,26 @@ func (s *Service) Policy(ctx context.Context, version uint64) (domain.Snapshot, 
 	return s.repo.Policy(ctx, version)
 }
 func (s *Service) Audit(ctx context.Context) ([]domain.Event, error) { return s.repo.Audit(ctx) }
+func (s *Service) AuditRecent(ctx context.Context, limit int) ([]domain.Event, error) {
+	if recent, ok := s.repo.(interface {
+		AuditRecent(context.Context, int) ([]domain.Event, error)
+	}); ok {
+		return recent.AuditRecent(ctx, limit)
+	}
+	events, err := s.repo.Audit(ctx)
+	if err != nil || limit <= 0 || len(events) <= limit {
+		return events, err
+	}
+	return events[len(events)-limit:], nil
+}
+func (s *Service) PrunePolicies(ctx context.Context, keepRecent int, keepVersion uint64) (int64, error) {
+	if pruner, ok := s.repo.(interface {
+		PrunePolicies(context.Context, int, uint64) (int64, error)
+	}); ok {
+		return pruner.PrunePolicies(ctx, keepRecent, keepVersion)
+	}
+	return 0, nil
+}
 func (s *Service) Record(ctx context.Context, actor, action string) error {
 	return s.repo.Record(ctx, actor, action)
 }

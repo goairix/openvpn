@@ -72,6 +72,11 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 	}
 	result.Active = active
 	if active.Version == desired.Version && active.Digest == digest && !active.Blocked && !active.ConfigPaused && len(active.Isolated) == 0 && RuntimeConfirmed(desired, active) {
+		if pruner, ok := p.store.(interface {
+			PrunePolicies(context.Context, int, uint64) (int64, error)
+		}); ok {
+			_, _ = pruner.PrunePolicies(ctx, 100, active.Version)
+		}
 		result.State = "applied"
 		return result
 	}
