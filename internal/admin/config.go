@@ -29,6 +29,10 @@ func (a *app) previewConfig(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	if err := instance.ValidateSplitDNS(next); err != nil {
+		fail(w, 400, err)
+		return
+	}
 	current, err := a.options.ReadConfig(r.Context())
 	if err != nil {
 		fail(w, 502, err)
@@ -52,6 +56,10 @@ func (a *app) config(w http.ResponseWriter, r *http.Request) {
 	}
 	next, err := instance.Normalize(config)
 	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	if err := instance.ValidateSplitDNS(next); err != nil {
 		fail(w, 400, err)
 		return
 	}

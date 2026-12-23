@@ -110,6 +110,16 @@ func Normalize(config Config) (Config, error) {
 	return config, nil
 }
 
+// ValidateSplitDNS ensures administrator-submitted OpenVPN configs pair DNS servers with
+// explicit private domain suffixes so clients do not hijack global default DNS.
+// Kept separate from Normalize() so upgrades with legacy on-disk configs never lock the forwarding barrier.
+func ValidateSplitDNS(config Config) error {
+	if len(config.DNS) > 0 && len(config.DNSSearch) == 0 {
+		return fmt.Errorf("DNSSearch: 配置内网 DNS 时必须同时填写至少一个私有域名后缀，避免接管客户端全局默认 DNS")
+	}
+	return nil
+}
+
 // Render validates settings and produces a fixed set of OpenVPN directives.
 func Render(dir string, config Config) (string, error) {
 	config, err := Normalize(config)

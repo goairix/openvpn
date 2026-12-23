@@ -22,6 +22,8 @@ type ProfileRequest struct {
 	Endpoint            string
 	AllowedIPs          []netip.Prefix
 	KeepaliveSeconds    int
+	DNS                 []netip.Addr `json:",omitempty"`
+	DNSDomains          []string     `json:",omitempty"`
 }
 
 func (r *Runtime) readApplied() (*domain.WireGuardPolicy, error) {
@@ -95,6 +97,27 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 			}
 		}
 	}
+	if len(q.DNS) > 0 || len(q.DNSDomains) > 0 {
+		if peer.SiteID != "" {
+			return "", fmt.Errorf("专用接入节点配置不得包含 DNS")
+		}
+		if len(desired.Config.SplitDNS) == 0 || len(desired.Config.SplitDNSDomains) == 0 ||
+			!slices.Equal(q.DNS, desired.Config.SplitDNS) || !slices.Equal(q.DNSDomains, desired.Config.SplitDNSDomains) {
+			return "", fmt.Errorf("请求的 Split DNS 与当前生效配置不一致")
+		}
+		for _, dnsIP := range q.DNS {
+			authorized := false
+			for _, grant := range peer.Destinations {
+				if grant.Contains(dnsIP) {
+					authorized = true
+					break
+				}
+			}
+			if !authorized {
+				return "", fmt.Errorf("请求的内网 DNS 服务器超出当前用户授权")
+			}
+		}
+	}
 	slices.SortFunc(routes, func(a, b netip.Prefix) int {
 		if c := a.Addr().Compare(b.Addr()); c != 0 {
 			return c
@@ -114,7 +137,16 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Interface]\nPrivateKey = %s\nAddress = %s/32\nMTU = %d\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = ", private, q.Address, desired.Config.MTU, serverPublic, endpoint)
+	fmt.Fprintf(&b, "[Interface]\nPrivateKey = %s\nAddress = %s/32\nMTU = %d\n", private, q.Address, desired.Config.MTU)
+	if len(q.DNS) > 0 && len(q.DNSDomains) > 0 {
+		entries := make([]string, 0, len(q.DNS)+len(q.DNSDomains))
+		for _, ip := range q.DNS {
+			entries = append(entries, ip.String())
+		}
+		entries = append(entries, q.DNSDomains...)
+		fmt.Fprintf(&b, "DNS = %s\n", strings.Join(entries, ", "))
+	}
+	fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = ", serverPublic, endpoint)
 	for i, p := range routes {
 		if i > 0 {
 			b.WriteString(", ")

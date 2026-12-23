@@ -199,6 +199,9 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /config", func(w http.ResponseWriter, request *http.Request) {
 		var config instance.Config
 		r.handle(w, request, &config, func(ctx context.Context) (response, error) {
+			if err := instance.ValidateSplitDNS(config); err != nil {
+				return response{}, err
+			}
 			for _, item := range config.Routes {
 				if !item.IsValid() {
 					return response{}, fmt.Errorf("invalid route")

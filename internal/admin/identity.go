@@ -66,6 +66,13 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	splitDNSConfigured := state.WireGuard != nil && len(state.WireGuard.SplitDNS) > 0 && len(state.WireGuard.SplitDNSDomains) > 0
+	canIncludeDNS := false
+	var splitDNSDomains []string
+	if splitDNSConfigured {
+		canIncludeDNS = policy.UserCanAccessDNS(state, user, state.WireGuard.SplitDNS, time.Now().UTC())
+		splitDNSDomains = state.WireGuard.SplitDNSDomains
+	}
 	write(w, 200, map[string]any{
 		"User":                  user,
 		"Destinations":          destinations,
@@ -75,9 +82,12 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 		"Devices":               devices,
 		"OpenVPN":               openVPN,
 		"WireGuard": map[string]any{
-			"Configured":       state.WireGuard != nil && state.WireGuard.Enabled,
-			"CredentialState":  wireGuardCredentialState(state, user.ID),
-			"RoutesNeedUpdate": credential.WireGuardRoutesNeedUpdate(state, user.ID),
+			"Configured":         state.WireGuard != nil && state.WireGuard.Enabled,
+			"CredentialState":    wireGuardCredentialState(state, user.ID),
+			"RoutesNeedUpdate":   credential.WireGuardRoutesNeedUpdate(state, user.ID),
+			"SplitDNSConfigured": splitDNSConfigured,
+			"SplitDNSDomains":    splitDNSDomains,
+			"CanIncludeDNS":      canIncludeDNS,
 		},
 	})
 }

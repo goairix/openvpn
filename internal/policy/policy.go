@@ -350,6 +350,53 @@ func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, err
 	return compactPrefixes(prefixes), nil
 }
 
+// UserCanAccessDNS reports whether user is authorized to reach every DNS IP in dnsIPs
+// via either L3 full access or an L4 rule permitting udp:53.
+func UserCanAccessDNS(state domain.State, user domain.User, dnsIPs []netip.Addr, now time.Time) bool {
+	if len(dnsIPs) == 0 {
+		return false
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	resources, err := UserResourcesAt(state, user, now)
+	if err != nil || len(resources) == 0 {
+		return false
+	}
+	for _, dnsIP := range dnsIPs {
+		allowed := false
+		for _, res := range resources {
+			addrMatched := false
+			for _, prefix := range res.Addresses {
+				if prefix.Contains(dnsIP) {
+					addrMatched = true
+					break
+				}
+			}
+			if !addrMatched {
+				continue
+			}
+			if len(res.Ports) == 0 {
+				allowed = true
+				break
+			}
+			for _, rule := range res.Ports {
+				if rule.Protocol == "udp" && rule.From <= 53 && 53 <= rule.To {
+					allowed = true
+					break
+				}
+			}
+			if allowed {
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
+	return true
+}
+
 // NormalizeResources validates every entry before returning a deduplicated list.
 func NormalizeResources(values []string) (domain.ResourceAddresses, error) {
 	if len(values) == 0 {

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -23,14 +24,53 @@ func (p VPNProtocol) Effective() VPNProtocol {
 }
 func (p VPNProtocol) Valid() bool { return p.Effective() == ProtocolOpenVPN || p == ProtocolWireGuard }
 
-// WireGuardConfig intentionally excludes client DNS and default routes.
+// WireGuardConfig excludes default routes; optional SplitDNS/SplitDNSDomains are only emitted
+// on opt-in user profiles when the user is authorized to reach every configured DNS server.
 type WireGuardConfig struct {
-	MappingPorts  *UDPPortRange `json:",omitempty"` // Nil keeps old snapshots byte-compatible; effective default is 52000–52199.
-	Enabled       bool
-	Port          uint16 // UDP listen port; zero is not a configured listener.
-	PublicHost    string // IPv4 literal or DNS hostname, without scheme or port.
-	TunnelNetwork netip.Prefix
-	MTU           int // Bytes; initially 1420, adjustable from 1280 to 1500.
+	MappingPorts    *UDPPortRange `json:",omitempty"` // Nil keeps old snapshots byte-compatible; effective default is 52000–52199.
+	Enabled         bool
+	Port            uint16 // UDP listen port; zero is not a configured listener.
+	PublicHost      string // IPv4 literal or DNS hostname, without scheme or port.
+	TunnelNetwork   netip.Prefix
+	MTU             int          // Bytes; initially 1420, adjustable from 1280 to 1500.
+	SplitDNS        []netip.Addr `json:",omitempty"` // Optional internal IPv4 DNS servers (1–3) paired with SplitDNSDomains.
+	SplitDNSDomains []string     `json:",omitempty"` // Optional private domain suffixes (1–16) paired with SplitDNS.
+}
+
+// NormalizeSplitDNS deduplicates, lowercases, and normalizes empty Split DNS slices to nil
+// so reflect.DeepEqual matches on-disk JSON round-trips.
+func (c *WireGuardConfig) NormalizeSplitDNS() {
+	if len(c.SplitDNS) == 0 {
+		c.SplitDNS = nil
+	} else {
+		out := make([]netip.Addr, 0, len(c.SplitDNS))
+		for _, ip := range c.SplitDNS {
+			if ip.IsValid() && !slices.Contains(out, ip) {
+				out = append(out, ip)
+			}
+		}
+		if len(out) == 0 {
+			c.SplitDNS = nil
+		} else {
+			c.SplitDNS = out
+		}
+	}
+	if len(c.SplitDNSDomains) == 0 {
+		c.SplitDNSDomains = nil
+	} else {
+		out := make([]string, 0, len(c.SplitDNSDomains))
+		for _, d := range c.SplitDNSDomains {
+			d = strings.ToLower(strings.TrimSpace(d))
+			if d != "" && !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+		if len(out) == 0 {
+			c.SplitDNSDomains = nil
+		} else {
+			c.SplitDNSDomains = out
+		}
+	}
 }
 
 // WireGuardPeer is the desired source binding, containing only public identity data.
@@ -80,6 +120,36 @@ func (c WireGuardConfig) Validate() error {
 	}
 	if ip, err := netip.ParseAddr(c.PublicHost); err == nil && p.Contains(ip) {
 		return fmt.Errorf("公网端点不得位于 WireGuard 地址池")
+	}
+	c.NormalizeSplitDNS()
+	if (len(c.SplitDNS) == 0) != (len(c.SplitDNSDomains) == 0) {
+		return fmt.Errorf("WireGuard Split DNS 服务器与私有域名后缀必须同时配置或同时留空")
+	}
+	if len(c.SplitDNS) > 3 {
+		return fmt.Errorf("WireGuard Split DNS 服务器最多配置 3 个")
+	}
+	if len(c.SplitDNSDomains) > 16 {
+		return fmt.Errorf("WireGuard Split DNS 私有域名后缀最多配置 16 个")
+	}
+	pubIP, _ := netip.ParseAddr(c.PublicHost)
+	for _, dnsIP := range c.SplitDNS {
+		if !dnsIP.IsValid() || !dnsIP.Is4() || dnsIP.IsUnspecified() || dnsIP.IsLoopback() || dnsIP.IsLinkLocalUnicast() || dnsIP.IsMulticast() || dnsIP == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			return fmt.Errorf("WireGuard Split DNS 包含无效的 IPv4 地址 %s", dnsIP)
+		}
+		if pubIP.IsValid() && dnsIP == pubIP {
+			return fmt.Errorf("WireGuard Split DNS 地址不得与公网端点相同")
+		}
+		if p.Contains(dnsIP) {
+			return fmt.Errorf("WireGuard Split DNS 地址不得位于 WireGuard 地址池内")
+		}
+	}
+	for _, suffix := range c.SplitDNSDomains {
+		if !validWireGuardHost(suffix) {
+			return fmt.Errorf("WireGuard Split DNS 包含无效的域名后缀 %q", suffix)
+		}
+		if _, err := netip.ParseAddr(suffix); err == nil {
+			return fmt.Errorf("WireGuard Split DNS 域名后缀不能为 IP 地址 %q", suffix)
+		}
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ func (s *Service) SaveWireGuard(ctx context.Context, actor string, config domain
 	if config.MTU == 0 {
 		config.MTU = 1420
 	}
+	config.NormalizeSplitDNS()
 	return s.Update(ctx, actor, "wireguard.configure", func(st *domain.State) error {
 		if !st.User(actor).Can(domain.ModuleWireGuard) {
 			return domain.ErrForbidden

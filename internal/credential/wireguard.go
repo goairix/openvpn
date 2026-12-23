@@ -72,10 +72,22 @@ func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Pre
 	}
 	return routes, nil
 }
-func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (wireguard.ProfileRequest, error) {
+func wireGuardRequest(st domain.State, userID, actor, siteID, id string, includeDNS bool) (wireguard.ProfileRequest, error) {
 	routes, err := wireGuardRoutes(st, userID, actor, siteID)
 	if err != nil {
 		return wireguard.ProfileRequest{}, err
+	}
+	var dnsIPs []netip.Addr
+	var dnsDomains []string
+	if siteID == "" && includeDNS {
+		if st.WireGuard == nil || len(st.WireGuard.SplitDNS) == 0 || len(st.WireGuard.SplitDNSDomains) == 0 {
+			return wireguard.ProfileRequest{}, fmt.Errorf("服务端尚未配置 WireGuard 内网 Split DNS")
+		}
+		if !policy.UserCanAccessDNS(st, st.User(userID), st.WireGuard.SplitDNS, time.Now().UTC()) {
+			return wireguard.ProfileRequest{}, fmt.Errorf("当前账号尚未获得内网 DNS 服务器（含 UDP 53）的访问授权，无法包含 Split DNS")
+		}
+		dnsIPs = slices.Clone(st.WireGuard.SplitDNS)
+		dnsDomains = slices.Clone(st.WireGuard.SplitDNSDomains)
 	}
 	for _, d := range st.Devices {
 		if d.ID == id && d.Protocol == domain.ProtocolWireGuard && d.Enabled && !d.Pending && !d.Revoked && d.UserID == userID && d.SiteID == siteID {
@@ -87,7 +99,16 @@ func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (wiregu
 			if siteID != "" && len(st.Sites[siteID].Mappings) > 0 {
 				port = st.Sites[siteID].MappingPort
 			}
-			return wireguard.ProfileRequest{DeviceID: id, PublicKey: d.PublicKey, Address: d.TunnelIP, Endpoint: net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(port))), AllowedIPs: routes, KeepaliveSeconds: keepalive}, nil
+			return wireguard.ProfileRequest{
+				DeviceID:         id,
+				PublicKey:        d.PublicKey,
+				Address:          d.TunnelIP,
+				Endpoint:         net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(port))),
+				AllowedIPs:       routes,
+				KeepaliveSeconds: keepalive,
+				DNS:              dnsIPs,
+				DNSDomains:       dnsDomains,
+			}, nil
 		}
 	}
 	return wireguard.ProfileRequest{}, fmt.Errorf("WireGuard 凭证状态已变更")
@@ -194,7 +215,6 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 			return Delivery{}, err
 		}
 	}
-	_ = includeDNS
 	public, err := s.WireGuard.EnsureKey(ctx, binding.ID)
 	if err != nil {
 		return Delivery{}, err
@@ -228,7 +248,7 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 	if err != nil {
 		return Delivery{}, err
 	}
-	request, err := wireGuardRequest(state, userID, actor, siteID, binding.ID)
+	request, err := wireGuardRequest(state, userID, actor, siteID, binding.ID, includeDNS)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -238,7 +258,7 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 	}
 	// Recheck inside the transaction: a directory sync may revoke access during a slow export.
 	err = s.DB.Update(ctx, actor, "wireguard.profile.download "+binding.ID, func(st *domain.State) error {
-		current, err := wireGuardRequest(*st, userID, actor, siteID, binding.ID)
+		current, err := wireGuardRequest(*st, userID, actor, siteID, binding.ID, includeDNS)
 		if err != nil {
 			return err
 		}
@@ -263,7 +283,7 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 	if err != nil {
 		return Delivery{}, err
 	}
-	current, err := wireGuardRequest(state, userID, actor, siteID, binding.ID)
+	current, err := wireGuardRequest(state, userID, actor, siteID, binding.ID, includeDNS)
 	if err != nil {
 		return Delivery{}, err
 	}
