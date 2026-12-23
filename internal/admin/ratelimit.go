@@ -139,6 +139,19 @@ func (l *loginLimiter) Release(ip, username string, failed bool, now time.Time) 
 	}
 }
 
+// ReleaseNeutral releases an in-flight slot without recording a failure or resetting prior failures.
+func (l *loginLimiter) ReleaseNeutral(ip, username string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := accountKey(ip, username)
+	if acct := l.accounts[key]; acct != nil && acct.inFlight > 0 {
+		acct.inFlight--
+	}
+	if ib := l.ips[ip]; ib != nil && ib.inFlight > 0 {
+		ib.inFlight--
+	}
+}
+
 func (l *loginLimiter) RecordFailure(ip, username string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

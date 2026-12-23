@@ -36,6 +36,12 @@ function resolveExpiresAt(values: GrantFormValues): string | undefined {
       if (!parsed || Number.isNaN(parsed.getTime())) {
         throw new Error('请选择有效的自定义到期时间')
       }
+      if (parsed.getTime() <= now) {
+        throw new Error('到期时间必须晚于当前时间')
+      }
+      if (parsed.getTime() > now + 365 * 24 * 3600 * 1000) {
+        throw new Error('限时授权有效期不能超过 365 天')
+      }
       return parsed.toISOString()
     }
   }

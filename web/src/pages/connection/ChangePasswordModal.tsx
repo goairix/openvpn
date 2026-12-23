@@ -94,11 +94,13 @@ export function ForcePasswordChangeCard({
   onSubmit,
   onLogout,
   logoutBusy,
+  logoutError,
 }: {
   username?: string
   onSubmit: (currentPassword: string, newPassword: string) => Promise<void>
   onLogout: () => void
   logoutBusy?: boolean
+  logoutError?: string
 }) {
   const [form] = Form.useForm<PasswordFormValues>()
   const { act, busy, error } = useAction()
@@ -123,7 +125,7 @@ export function ForcePasswordChangeCard({
                   : '当前账号需要先修改初始密码，完成后才能访问平台。'
               }
             />
-            {error && <Alert type="error" showIcon title={error} />}
+            {(error || logoutError) && <Alert type="error" showIcon title={error || logoutError} />}
             <Form form={form} layout="vertical" onFinish={submit}>
               <PasswordFields />
               <Space style={{ width: '100%', justifyContent: 'space-between' }}>

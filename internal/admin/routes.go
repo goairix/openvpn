@@ -791,15 +791,16 @@ func (a *app) Reconcile(ctx context.Context) error {
 	if _, err := a.options.DB.ExpireGrants(ctx, time.Now().UTC()); err != nil {
 		failures = append(failures, fmt.Errorf("expire grants: %w", err))
 	}
-	if err := errors.Join(failures...); err != nil {
-		return err
-	}
 	result := a.options.Publisher.PublishLatest(ctx)
 	a.mu.Lock()
 	a.last = result
 	a.mu.Unlock()
 	if result.State != "applied" {
-		return result.Err
+		failures = append(failures, result.Err)
+		return errors.Join(failures...)
+	}
+	if err := errors.Join(failures...); err != nil {
+		return err
 	}
 	for _, device := range state.Devices {
 		if !device.Enabled && !device.Revoked && (!device.Pending || (!device.AccountProfile && device.SiteID == "" && !time.Now().Before(device.DeliveryUntil))) {
@@ -837,6 +838,14 @@ func (a *app) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("仅本地账号支持在平台内修改密码"))
 		return
 	}
+	if input.NewPassword == input.CurrentPassword {
+		fail(w, 400, errors.New("新密码不能与当前密码相同"))
+		return
+	}
+	if err := application.ValidateLocalPassword(input.NewPassword); err != nil {
+		fail(w, 400, err)
+		return
+	}
 	now := time.Now()
 	ip := clientIP(r, a.options.TrustedProxies)
 	limiterKey := "pwchange:" + user.ID
@@ -844,19 +853,27 @@ func (a *app) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, errors.New("密码验证尝试过于频繁，请稍后重试"))
 		return
 	}
-	wrongCurrent := false
+	outcome := "neutral"
 	defer func() {
-		a.limiter.Release(ip, limiterKey, wrongCurrent, time.Now())
+		switch outcome {
+		case "failed":
+			a.limiter.Release(ip, limiterKey, true, time.Now())
+		case "succeeded":
+			a.limiter.Release(ip, limiterKey, false, time.Now())
+		default:
+			a.limiter.ReleaseNeutral(ip, limiterKey)
+		}
 	}()
 
 	newHash, err := a.options.DB.ChangeOwnPassword(r.Context(), user.ID, input.CurrentPassword, input.NewPassword)
 	if err != nil {
 		if errors.Is(err, application.ErrCurrentPassword) {
-			wrongCurrent = true
+			outcome = "failed"
 		}
 		fail(w, 400, err)
 		return
 	}
+	outcome = "succeeded"
 
 	newToken, err := identifier()
 	if err != nil {

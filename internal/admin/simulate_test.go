@@ -110,14 +110,14 @@ func TestSimulateEndpointPermissionsAndModuleClipping(t *testing.T) {
 		t.Fatalf("expected 403 for sessions-only admin, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	// ModuleResources-only admin gets 200 with UserStatus, Devices, and AnyIsolated clipped.
+	// ModuleResources-only admin gets 200 with UserStatus, Devices, AnyIsolated, and GatewayStatusAvailable clipped.
 	resCookie, resCSRF := login("resadmin", "resadmin-pass")
 	rec := simulate(resCookie, resCSRF)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for resources admin, got %d %s", rec.Code, rec.Body.String())
 	}
 	raw := rec.Body.String()
-	for _, forbidden := range []string{"UserStatus", "TunnelIP", "dev-wg-alice", "AnyIsolated"} {
+	for _, forbidden := range []string{"UserStatus", "TunnelIP", "dev-wg-alice", "AnyIsolated", `"GatewayStatusAvailable":true`} {
 		if strings.Contains(raw, forbidden) {
 			t.Fatalf("clipped response leaked %q: %s", forbidden, raw)
 		}

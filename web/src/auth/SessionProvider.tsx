@@ -29,6 +29,7 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
   const [error, setError] = useState('')
   const activeSession = useRef<AbortController | null>(null)
   const pending = useRef<{ controller: AbortController; work: Promise<void> } | null>(null)
+  const rotating = useRef(false)
   const { act, busy, error: actionError, clear } = useAction()
 
   const reset = useCallback(() => {
@@ -108,6 +109,7 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
         return await apiRequest(realm, csrf, path, method, body, headers, requestSignal)
       } catch (failure) {
         if (
+          !rotating.current &&
           activeSession.current === sessionController &&
           failure instanceof ApiError &&
           failure.status === 401
@@ -121,7 +123,12 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
 
   const refresh = useCallback(
     (restart = false) => {
-      if (!sessionController || activeSession.current !== sessionController || mustChangePassword)
+      if (
+        rotating.current ||
+        !sessionController ||
+        activeSession.current !== sessionController ||
+        mustChangePassword
+      )
         return Promise.resolve()
       if (pending.current && !restart) return pending.current.work
       pending.current?.controller.abort()
@@ -171,18 +178,32 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
       if (!csrf) throw new Error('登录状态已失效，请重新登录')
-      // Abort any in-flight /api/me polls before rotating the password and session token.
+      // Abort in-flight polls (/api/me, /api/state) and block 401 resets while rotating the session.
+      rotating.current = true
       pending.current?.controller.abort()
       pending.current = null
-      const result: { CSRF: string; User?: User } = await (
-        await apiRequest(realm, csrf, 'me/password', 'PUT', {
-          CurrentPassword: currentPassword,
-          NewPassword: newPassword,
-        })
-      ).json()
-      begin(result.CSRF, false, result.User?.Username ?? session?.username)
+      activeSession.current?.abort()
+      try {
+        const result: { CSRF: string; User?: User } = await (
+          await apiRequest(realm, csrf, 'me/password', 'PUT', {
+            CurrentPassword: currentPassword,
+            NewPassword: newPassword,
+          })
+        ).json()
+        begin(result.CSRF, false, result.User?.Username ?? session?.username)
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) {
+          reset()
+        } else {
+          // Restore a fresh controller for the still-valid existing session after a 400/429 error.
+          begin(csrf, mustChangePassword, session?.username)
+        }
+        throw failure
+      } finally {
+        rotating.current = false
+      }
     },
-    [begin, csrf, realm, session?.username],
+    [begin, csrf, mustChangePassword, realm, reset, session?.username],
   )
 
   const logout = () =>
@@ -198,6 +219,7 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
         onSubmit={changePassword}
         onLogout={logout}
         logoutBusy={busy}
+        logoutError={actionError}
       />
     )
   }

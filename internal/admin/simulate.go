@@ -32,9 +32,10 @@ func (a *app) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	caller := principal(r)
 	var isolated []netip.Addr
 	gatewayAvailable := false
-	if a.options.Publisher != nil {
+	if caller.IsSuperAdmin() && a.options.Publisher != nil {
 		if active, statusErr := a.options.Publisher.Status(r.Context()); statusErr == nil {
 			isolated = active.Isolated
 			gatewayAvailable = true
@@ -54,13 +55,13 @@ func (a *app) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 	result.GatewayStatusAvailable = gatewayAvailable
 
 	// Clip cross-module fields strictly according to the caller's effective permissions.
-	caller := principal(r)
 	if !caller.Can(domain.ModuleAccounts) {
 		result.UserStatus = nil
 	}
 	if !caller.IsSuperAdmin() {
 		result.Devices = nil
 		result.DeviceSummary.AnyIsolated = false
+		result.GatewayStatusAvailable = false
 	}
 
 	write(w, 200, result)

@@ -223,24 +223,45 @@ func TestChangeOwnPasswordRejectsLDAPAndRateLimitsWrongPassword(t *testing.T) {
 	_ = json.Unmarshal(loginRec.Body.Bytes(), &out)
 	adminCookie := loginRec.Result().Cookies()[0]
 
-	saw429 := false
-	for i := 0; i < 12; i++ {
+	// 4 wrong current passwords + 1 invalid short new password must NOT reset failure counter.
+	for i := 0; i < 4; i++ {
 		r := httptest.NewRequest(http.MethodPut, "/api/me/password", strings.NewReader(`{"CurrentPassword":"wrong-password","NewPassword":"new-password1"}`))
 		r.Header.Set("X-Session-Realm", "admin")
 		r.Header.Set("X-CSRF-Token", out.CSRF)
 		r.AddCookie(adminCookie)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		if w.Code == http.StatusTooManyRequests {
-			saw429 = true
-			break
-		}
 		if w.Code != http.StatusBadRequest {
-			t.Fatalf("attempt %d: expected 400 or 429, got %d %s", i, w.Code, w.Body.String())
+			t.Fatalf("attempt %d: expected 400, got %d %s", i, w.Code, w.Body.String())
 		}
 	}
-	if !saw429 {
-		t.Fatal("expected repeated wrong CurrentPassword attempts to trigger 429 rate limit")
+	shortReq := httptest.NewRequest(http.MethodPut, "/api/me/password", strings.NewReader(`{"CurrentPassword":"wrong-password","NewPassword":"short"}`))
+	shortReq.Header.Set("X-Session-Realm", "admin")
+	shortReq.Header.Set("X-CSRF-Token", out.CSRF)
+	shortReq.AddCookie(adminCookie)
+	shortRec := httptest.NewRecorder()
+	handler.ServeHTTP(shortRec, shortReq)
+	if shortRec.Code != http.StatusBadRequest {
+		t.Fatalf("short password expected 400, got %d", shortRec.Code)
+	}
+	// 5th wrong attempt triggers lockout, 6th gets 429 immediately.
+	r5 := httptest.NewRequest(http.MethodPut, "/api/me/password", strings.NewReader(`{"CurrentPassword":"wrong-password","NewPassword":"new-password1"}`))
+	r5.Header.Set("X-Session-Realm", "admin")
+	r5.Header.Set("X-CSRF-Token", out.CSRF)
+	r5.AddCookie(adminCookie)
+	w5 := httptest.NewRecorder()
+	handler.ServeHTTP(w5, r5)
+	if w5.Code != http.StatusBadRequest {
+		t.Fatalf("5th wrong attempt expected 400, got %d", w5.Code)
+	}
+	r6 := httptest.NewRequest(http.MethodPut, "/api/me/password", strings.NewReader(`{"CurrentPassword":"wrong-password","NewPassword":"new-password1"}`))
+	r6.Header.Set("X-Session-Realm", "admin")
+	r6.Header.Set("X-CSRF-Token", out.CSRF)
+	r6.AddCookie(adminCookie)
+	w6 := httptest.NewRecorder()
+	handler.ServeHTTP(w6, r6)
+	if w6.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 lockout after 5 wrong attempts despite interleaved invalid new password, got %d %s", w6.Code, w6.Body.String())
 	}
 
 	// Audit renders account.password.change.

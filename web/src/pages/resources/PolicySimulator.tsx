@@ -23,7 +23,7 @@ const formatPort = (r: PortRule) =>
   r.From === r.To ? `${r.Protocol}:${r.From}` : `${r.Protocol}:${r.From}-${r.To}`
 
 export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
-  const { request } = useSession()
+  const { me, request } = useSession()
   const [form] = Form.useForm<SimulationRequest>()
   const protocol = Form.useWatch<SimulationRequest['Protocol']>('Protocol', form) || ''
   const [result, setResult] = useState<SimulationResult>()
@@ -84,7 +84,13 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
         </Form.Item>
         {(protocol === 'tcp' || protocol === 'udp') && (
           <Form.Item name="Port" label="端口" rules={required}>
-            <InputNumber min={1} max={65535} placeholder="5432" style={{ width: 110 }} />
+            <InputNumber
+              min={1}
+              max={65535}
+              precision={0}
+              placeholder="5432"
+              style={{ width: 110 }}
+            />
           </Form.Item>
         )}
         <Form.Item>
@@ -153,13 +159,15 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
                   {result.DeviceSummary.AnyIsolated && <Tag color="red">存在已隔离设备</Tag>}
                 </Space>
               </Descriptions.Item>
-              <Descriptions.Item label="网关状态核验">
-                {result.GatewayStatusAvailable ? (
-                  <Tag color="green">已同步实时隔离名单</Tag>
-                ) : (
-                  <Tag color="orange">网关不可达（未含隔离信息）</Tag>
-                )}
-              </Descriptions.Item>
+              {me.User.SuperAdmin && (
+                <Descriptions.Item label="网关状态核验">
+                  {result.GatewayStatusAvailable ? (
+                    <Tag color="green">已同步实时隔离名单</Tag>
+                  ) : (
+                    <Tag color="orange">网关不可达（未含隔离信息）</Tag>
+                  )}
+                </Descriptions.Item>
+              )}
               {result.AllowedPorts && result.AllowedPorts.length > 0 && (
                 <Descriptions.Item label="资源允许端口" span={2}>
                   <Space size={4} wrap>

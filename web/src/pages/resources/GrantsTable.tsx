@@ -7,6 +7,7 @@ import { subjectLabels, subjectOptions } from '@/pages/resources/resourceOptions
 function formatExpiry(expiresAt?: string) {
   if (!expiresAt) return <Tag>永久</Tag>
   const target = new Date(expiresAt)
+  if (Number.isNaN(target.getTime())) return <Tag>{expiresAt}</Tag>
   const diffMs = target.getTime() - Date.now()
   if (diffMs <= 0) return <Tag color="red">已到期（待清理）</Tag>
   const hours = Math.ceil(diffMs / 3600000)
