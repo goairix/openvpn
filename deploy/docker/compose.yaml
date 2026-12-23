@@ -87,6 +87,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-openvpn}
       POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      METRICS_ADDR: ${METRICS_ADDR:-}
+      HISTORY_RETENTION_DAYS: ${HISTORY_RETENTION_DAYS:-}
     ports:
       - "${HTTPS_BIND_IP:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
     volumes:

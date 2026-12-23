@@ -54,7 +54,12 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
         }
         if (toInput) {
           const parsed = new Date(toInput)
-          if (!Number.isNaN(parsed.getTime())) params.set('to', parsed.toISOString())
+          if (!Number.isNaN(parsed.getTime())) {
+            if (parsed.getSeconds() === 0 && parsed.getMilliseconds() === 0) {
+              parsed.setSeconds(59, 999)
+            }
+            params.set('to', parsed.toISOString())
+          }
         }
         const res = (await (
           await send(

@@ -122,7 +122,7 @@ export function WireGuardSettings({
             } catch (e) {
               setError(e instanceof Error ? e.message : '保存失败')
             } finally {
-              await refresh()
+              await refresh().catch(() => {})
               setBusy(false)
             }
           }}

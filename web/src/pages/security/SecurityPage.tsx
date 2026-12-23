@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Button,
@@ -78,6 +78,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
   const { act, busy, error, clear } = useAction()
   const [notice, setNotice] = useState('')
+  const [activeTab, setActiveTab] = useState('policy')
   const [policyData, setPolicyData] = useState<SecurityPolicyResponse>()
   const [maxDevices, setMaxDevices] = useState<number>(3)
   const [oidcData, setOidcData] = useState<OIDCResponse>()
@@ -86,6 +87,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const [loading, setLoading] = useState(true)
   const [editingWebhook, setEditingWebhook] = useState<AlertWebhook>()
   const [loadError, setLoadError] = useState('')
+  const loadAbortRef = useRef<AbortController | null>(null)
   const [oidcForm] = Form.useForm()
   const [webhookForm] = Form.useForm()
 
@@ -101,30 +103,42 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   })
 
   const loadAll = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
     setLoading(true)
     setLoadError('')
     try {
       const [pRes, oRes, aRes] = await Promise.all([
-        request('security/policy').then((r) => r.json() as Promise<SecurityPolicyResponse>),
-        request('auth/oidc').then((r) => r.json() as Promise<OIDCResponse>),
-        request('alerts').then(
+        request('security/policy', 'GET', undefined, undefined, controller.signal).then(
+          (r) => r.json() as Promise<SecurityPolicyResponse>,
+        ),
+        request('auth/oidc', 'GET', undefined, undefined, controller.signal).then(
+          (r) => r.json() as Promise<OIDCResponse>,
+        ),
+        request('alerts', 'GET', undefined, undefined, controller.signal).then(
           (r) => r.json() as Promise<{ Alerts: AlertWebhook[]; EncryptionConfigured: boolean }>,
         ),
       ])
+      if (controller.signal.aborted) return
       setPolicyData(pRes)
       setMaxDevices(pRes.MaxDevicesPerProtocol || 3)
       setOidcData(oRes)
       setAlerts(aRes.Alerts || [])
       setAlertsEnc(aRes.EncryptionConfigured)
     } catch (failure) {
+      if (controller.signal.aborted) return
       setLoadError(failure instanceof Error ? failure.message : '加载安全配置失败')
     } finally {
-      setLoading(false)
+      if (!controller.signal.aborted) setLoading(false)
     }
   }, [request])
 
   useEffect(() => {
     void loadAll()
+    return () => {
+      loadAbortRef.current?.abort()
+    }
   }, [loadAll])
 
   useEffect(() => {
@@ -147,12 +161,14 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const savePolicy = (requireAdminMFA: boolean, nextMaxDevices?: number) =>
     void act(async () => {
       setNotice('')
-      const maxVal = nextMaxDevices ?? maxDevices ?? policyData?.MaxDevicesPerProtocol ?? 3
+      const payload: { RequireAdminMFA: boolean; MaxDevicesPerProtocol?: number } = {
+        RequireAdminMFA: requireAdminMFA,
+      }
+      if (typeof nextMaxDevices === 'number') {
+        payload.MaxDevicesPerProtocol = nextMaxDevices
+      }
       const next: SecurityPolicyResponse = await (
-        await request('security/policy', 'PUT', {
-          RequireAdminMFA: requireAdminMFA,
-          MaxDevicesPerProtocol: maxVal,
-        })
+        await request('security/policy', 'PUT', payload)
       ).json()
       setPolicyData(next)
       setMaxDevices(next.MaxDevicesPerProtocol || 3)
@@ -269,6 +285,8 @@ export function SecurityPage({ page }: { page: PageInfo }) {
       ) : (
         <Card className="settings-card">
           <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
             items={[
               {
                 key: 'policy',
@@ -321,6 +339,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                             aria-label="每协议最大设备数"
                             min={1}
                             max={10}
+                            precision={0}
                             value={maxDevices}
                             onChange={(val) => {
                               if (typeof val === 'number') setMaxDevices(val)
@@ -545,11 +564,15 @@ export function SecurityPage({ page }: { page: PageInfo }) {
         title={editingWebhook?.ID ? '编辑 Webhook 告警目标' : '添加 Webhook 告警目标'}
         okText="保存"
         cancelText="取消"
-        onCancel={() => setEditingWebhook(undefined)}
+        onCancel={() => {
+          clear()
+          setEditingWebhook(undefined)
+        }}
         onOk={webhookForm.submit}
         confirmLoading={busy}
         destroyOnHidden
       >
+        {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
         <Form form={webhookForm} layout="vertical" onFinish={saveWebhookModal}>
           <Form.Item name="Name" label="名称" rules={required}>
             <Input placeholder="例如：运维值班飞书群" />

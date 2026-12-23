@@ -87,10 +87,18 @@ export function LDAPSettings({
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
-    request('directory')
+    const controller = new AbortController()
+    request('directory', 'GET', undefined, undefined, controller.signal)
       .then((result) => result.json())
-      .then(setSettings)
-      .catch((failure) => setError(failure.message))
+      .then((data: Settings) => {
+        if (!controller.signal.aborted) setSettings(data)
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) {
+          setError(failure instanceof Error ? failure.message : '加载目录配置失败')
+        }
+      })
+    return () => controller.abort()
   }, [request])
   async function action(work: () => Promise<void>) {
     setBusy(true)
@@ -333,10 +341,15 @@ export function LDAPSettings({
                 disabled={busy || !settings.Config.URL}
                 onClick={() =>
                   void action(async () => {
-                    await onSync()
-                    const refreshed = (await (await request('directory')).json()) as Settings
-                    setSettings(refreshed)
-                    setNotice('目录同步完成')
+                    try {
+                      await onSync()
+                      setNotice('目录同步完成')
+                    } finally {
+                      await request('directory')
+                        .then((r) => r.json() as Promise<Settings>)
+                        .then(setSettings)
+                        .catch(() => {})
+                    }
                   })
                 }
               >

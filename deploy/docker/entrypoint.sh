@@ -57,9 +57,19 @@ case "${1:-}" in
     if [ -n "${TRUSTED_PROXIES:-}" ]; then
       extra_args+=(-trusted-proxies "$TRUSTED_PROXIES")
     fi
+    if [ -n "${METRICS_ADDR:-}" ]; then
+      extra_args+=(-metrics-addr "$METRICS_ADDR")
+    fi
+    if [ -n "${HISTORY_RETENTION_DAYS:-}" ]; then
+      extra_args+=(-history-retention-days "$HISTORY_RETENTION_DAYS")
+    fi
     if test -f /run/input-secrets/encryption-key && test -s /run/input-secrets/encryption-key; then
       install -m 0600 -o 10001 -g 10001 /run/input-secrets/encryption-key /run/admin-private/encryption-key
       extra_args+=(-encryption-key-file /run/admin-private/encryption-key)
+    fi
+    if test -f /run/input-secrets/metrics-token && test -s /run/input-secrets/metrics-token; then
+      install -m 0600 -o 10001 -g 10001 /run/input-secrets/metrics-token /run/admin-private/metrics-token
+      extra_args+=(-metrics-token-file /run/admin-private/metrics-token)
     fi
     case "$db_driver" in
       sqlite)

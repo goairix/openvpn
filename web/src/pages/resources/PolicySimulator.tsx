@@ -253,6 +253,11 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
                 dataSource={result.Devices}
                 columns={[
                   {
+                    title: '设备名称',
+                    dataIndex: 'Name',
+                    render: (name: string) => name || '默认设备',
+                  },
+                  {
                     title: '协议',
                     render: (_, d) => (
                       <Tag>{d.Protocol === 'wireguard' ? 'WireGuard' : 'OpenVPN'}</Tag>

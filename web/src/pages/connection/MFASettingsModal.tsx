@@ -79,25 +79,44 @@ export function MFASettingsModal({
   const [form] = Form.useForm<{ Code: string }>()
   const { act, busy, error, clear } = useAction()
 
-  const load = useCallback(async () => {
-    setLoadError('')
-    try {
-      const data: MFAStatus = await (await request('me/mfa')).json()
-      setStatus(data)
-    } catch (failure) {
-      setLoadError(failure instanceof Error ? failure.message : '加载 2FA 状态失败')
-    }
-  }, [request])
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoadError('')
+      try {
+        const data: MFAStatus = await (
+          await request('me/mfa', 'GET', undefined, undefined, signal)
+        ).json()
+        if (!signal?.aborted) setStatus(data)
+      } catch (failure) {
+        if (signal?.aborted) return
+        setLoadError(failure instanceof Error ? failure.message : '加载 2FA 状态失败')
+      }
+    },
+    [request],
+  )
+
+  const switchMode = useCallback(
+    (next: 'idle' | 'setup' | 'disable' | 'rotate') => {
+      setSetup(undefined)
+      form.resetFields()
+      clear()
+      setMode(next)
+    },
+    [clear, form],
+  )
 
   useEffect(() => {
     setSetup(undefined)
     setRecoveryCodes(undefined)
     setMode('idle')
     setLoadError('')
+    form.resetFields()
     clear()
     if (!open) return
-    void load()
-  }, [open, load, clear])
+    const controller = new AbortController()
+    void load(controller.signal)
+    return () => controller.abort()
+  }, [open, load, clear, form])
 
   const startSetup = () =>
     void act(async () => {
@@ -210,7 +229,7 @@ export function MFASettingsModal({
                     <Button type="primary" htmlType="submit" loading={busy}>
                       确认并启用 2FA
                     </Button>
-                    <Button onClick={() => setMode('idle')}>取消</Button>
+                    <Button onClick={() => switchMode('idle')}>取消</Button>
                   </Space>
                 </Form>
               </Space>
@@ -218,7 +237,7 @@ export function MFASettingsModal({
 
             {mode === 'idle' && status.Enabled && (
               <Space wrap>
-                <Button onClick={() => setMode('rotate')} disabled={busy}>
+                <Button onClick={() => switchMode('rotate')} disabled={busy}>
                   重新生成恢复码
                 </Button>
                 {status.RequiredByPolicy ? (
@@ -226,7 +245,7 @@ export function MFASettingsModal({
                     系统已开启「强制管理员 2FA」，无法自行关闭。
                   </Typography.Text>
                 ) : (
-                  <Button danger onClick={() => setMode('disable')} disabled={busy}>
+                  <Button danger onClick={() => switchMode('disable')} disabled={busy}>
                     关闭 2FA
                   </Button>
                 )}
@@ -242,7 +261,7 @@ export function MFASettingsModal({
                   <Button type="primary" htmlType="submit" loading={busy}>
                     重新生成 8 组恢复码
                   </Button>
-                  <Button onClick={() => setMode('idle')}>取消</Button>
+                  <Button onClick={() => switchMode('idle')}>取消</Button>
                 </Space>
               </Form>
             )}
@@ -260,7 +279,7 @@ export function MFASettingsModal({
                   <Button danger type="primary" htmlType="submit" loading={busy}>
                     确认关闭 2FA
                   </Button>
-                  <Button onClick={() => setMode('idle')}>取消</Button>
+                  <Button onClick={() => switchMode('idle')}>取消</Button>
                 </Space>
               </Form>
             )}

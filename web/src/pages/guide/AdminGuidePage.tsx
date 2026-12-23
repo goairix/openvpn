@@ -334,11 +334,11 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                     </li>
                     <li>
                       <strong>双协议受控内网 Split DNS</strong>
-                      ：OpenVPN 支持在「VPN配置」中成对配置内网 DNS（1–3 个
-                      IPv4）与私有域名后缀（1–16 个，下发 <Text code>dhcp-option DNS</Text> 与{' '}
-                      <Text code>dhcp-option DOMAIN</Text>
-                      ）；WireGuard 支持在「WireGuard配置」中配置可选内网 DNS
-                      与私有域名后缀，仅对已获得对应 DNS 服务器访问授权（全端口或{' '}
+                      ：OpenVPN 在「VPN配置」中填写内网 DNS 服务器时须同时配置私有域名后缀（下发{' '}
+                      <Text code>dhcp-option DNS</Text>、<Text code>DOMAIN</Text>、
+                      <Text code>DOMAIN-SEARCH</Text> 与 <Text code>ADAPTER_DOMAIN_SUFFIX</Text>
+                      ）；WireGuard 支持在「WireGuard配置」中成对配置 1–3 个内网 DNS IPv4 与 1–16
+                      个私有域名后缀，仅对已获得对应 DNS 服务器访问授权（全端口或{' '}
                       <Text code>udp:53</Text>）且在个人页手动勾选开启的用户在配置中输出{' '}
                       <Text code>DNS = 10.0.0.53, corp.internal</Text>（默认关闭）。
                     </li>
@@ -492,14 +492,17 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                     </li>
                     <li>
                       <strong>审计筛选与合规导出</strong>
-                      ：「操作审计」支持按操作类型前缀、UTC 时间范围与关键词多维筛选，并可导出
-                      CSV（内置电子表格公式注入防护）或 JSON 文件。
+                      ：「操作审计」支持按操作类型前缀、起止时间范围（页面按浏览器本地时间选择并自动转换为
+                      UTC 检索）与关键词多维筛选，并可导出 CSV（内置电子表格公式注入防护）或 JSON
+                      文件。
                     </li>
                     <li>
-                      <strong>LDAP 凭据静态加密</strong>
-                      ：建议在部署中提供 <Text code>secrets/encryption-key</Text>（Docker）或{' '}
-                      <Text code>-encryption-key-file</Text>（至少 16 字节随机密钥），系统自动使用
-                      AES-256-GCM 加密数据库中的 LDAP 绑定密码。
+                      <strong>静态加密主密钥（2FA / OIDC / Webhook / LDAP 凭据必需）</strong>
+                      ：部署时提供 <Text code>secrets/encryption-key</Text>（Docker）或{' '}
+                      <Text code>-encryption-key-file</Text>（至少 16 字节随机密钥），系统使用
+                      AES-256-GCM 静态加密 TOTP 2FA 密钥、OIDC ClientSecret、Webhook HMAC 签名密钥与
+                      LDAP 绑定密码。未配置主密钥时无法启用 2FA、强制管理员 2FA、OIDC 或保存 Webhook
+                      签名密钥。
                     </li>
                     <li>
                       <strong>多设备命名凭证（OpenVPN &amp; WireGuard）</strong>
@@ -576,10 +579,11 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                     </li>
                     <li>
                       <strong>Prometheus 指标监控（/metrics）</strong>
-                      ：配置 <Text code>-metrics-addr</Text>（如 <Text code>127.0.0.1:9100</Text>
-                      ）即可启用独立监听的 Prometheus 指标端点，配合{' '}
-                      <Text code>-metrics-token-file</Text>（至少 16 字节随机令牌）启用 Bearer Token
-                      鉴权。端点直接读取后台采样缓存（单次抓取零网关 RPC
+                      ：配置 <Text code>-metrics-addr</Text>（如 <Text code>127.0.0.1:9090</Text>
+                      ；非回环地址强制要求提供 <Text code>-metrics-token-file</Text>，至少 16
+                      字节随机令牌启用 Bearer Token 鉴权，并自动复用服务端 HTTPS
+                      证书保护传输）即可启用独立监听的 Prometheus
+                      指标端点。端点直接读取后台采样缓存（单次抓取零网关 RPC
                       开销），暴露活跃会话、用户/设备计数、策略版本与发布耗时、网关健康、证书剩余天数及
                       LDAP 同步状态等核心指标。
                     </li>
@@ -591,7 +595,8 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                     </li>
                     <li>
                       <strong>操作审计</strong>
-                      ：记录账号、资源、授权、配置变更与踢线操作，支持服务端分页与关键词检索。
+                      ：记录账号、资源、授权、配置变更、设备签发/吊销与踢线操作，支持按操作类型前缀、时间范围与关键词筛选，以及
+                      CSV / JSON 导出。
                     </li>
                   </ul>
 

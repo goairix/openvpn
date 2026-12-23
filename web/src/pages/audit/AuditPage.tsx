@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Space } from 'antd'
 import { errorMessage } from '@/api/client'
 import { downloadFile } from '@/api/download'
@@ -18,6 +18,7 @@ export function AuditPage({ page }: { page: PageInfo }) {
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
+  const loadAbortRef = useRef<AbortController | null>(null)
   const [result, setResult] = useState<AuditPageResponse>({
     Items: [],
     Total: 0,
@@ -52,37 +53,36 @@ export function AuditPage({ page }: { page: PageInfo }) {
     [actionFilter, currentPage, fromTime, pageSize, search, toTime],
   )
 
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true)
-      setError('')
-      try {
-        const params = buildFilterParams(true)
-        const response = await request(
-          `audit?${params.toString()}`,
-          'GET',
-          undefined,
-          undefined,
-          signal,
-        )
-        const payload = (await response.json()) as AuditPageResponse
-        setResult(payload)
-      } catch (failure) {
-        if (signal?.aborted) return
-        setError(errorMessage(failure))
-      } finally {
-        if (!signal?.aborted) setLoading(false)
-      }
-    },
-    [buildFilterParams, request],
-  )
+  const load = useCallback(async () => {
+    loadAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadAbortRef.current = controller
+    setLoading(true)
+    setError('')
+    try {
+      const params = buildFilterParams(true)
+      const response = await request(
+        `audit?${params.toString()}`,
+        'GET',
+        undefined,
+        undefined,
+        controller.signal,
+      )
+      const payload = (await response.json()) as AuditPageResponse
+      if (!controller.signal.aborted) setResult(payload)
+    } catch (failure) {
+      if (controller.signal.aborted) return
+      setError(errorMessage(failure))
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
+    }
+  }, [buildFilterParams, request])
 
   useEffect(() => {
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => void load(controller.signal), search ? 250 : 0)
+    const timer = window.setTimeout(() => void load(), search ? 250 : 0)
     return () => {
       window.clearTimeout(timer)
-      controller.abort()
+      loadAbortRef.current?.abort()
     }
   }, [load, search])
 

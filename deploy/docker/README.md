@@ -58,9 +58,10 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 
 密码与私钥不放入 `.env` 或镜像。`secrets/` 已忽略，构建上下文采用允许列表，不包含该目录。管理容器启动时将输入文件复制到内存目录并限制为 UID 10001、0600；原文件仍须妥善保管。初始密码只用于首次创建 `admin`，之后改密码使用管理页面，修改该文件不会重置已有账号密码。
 
-可选安全与反向代理配置：
+安全、监控与反向代理配置：
 
-- **LDAP 绑定密码静态加密**：在 `secrets/encryption-key` 写入至少 16 字节随机主密钥（权限 `0600`，例如 `openssl rand -base64 32 > secrets/encryption-key`），容器启动时自动启用 AES-256-GCM 静态加密，兼容既有明文并会在下次保存时升级为密文。
+- **静态加密主密钥（启用 2FA / OIDC / Webhook 签名与加密 LDAP 绑定密码必需）**：在 `secrets/encryption-key` 写入至少 16 字节随机主密钥（权限 `0600`，例如 `openssl rand -base64 32 > secrets/encryption-key`），容器启动时自动启用 AES-256-GCM 静态加密，用于保护 TOTP 2FA 密钥、OIDC ClientSecret、Webhook HMAC 签名密钥及 LDAP 绑定密码。
+- **Prometheus `/metrics` 监控与会话历史留存**：可在 `.env` 中设置 `METRICS_ADDR`（如 `127.0.0.1:9090`；非回环监听地址强制要求提供至少 16 字节的 `secrets/metrics-token` 启用 Bearer Token 鉴权，并自动复用 HTTPS 证书保护传输）及 `HISTORY_RETENTION_DAYS`（默认 `90` 天）。
 - **前置 Nginx / 反向代理**：在 `.env` 设置 `TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12`，使登录限流正确识别 `X-Forwarded-For` 中的真实客户端 IP。
 - **持久化会话**：登录会话以 SHA-256 哈希持久化在 SQLite 或 PostgreSQL `sessions` 表中，重启 `admin` 容器不会丢失在线会话。
 
