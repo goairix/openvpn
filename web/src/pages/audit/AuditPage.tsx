@@ -40,7 +40,12 @@ export function AuditPage({ page }: { page: PageInfo }) {
       }
       if (toTime) {
         const parsed = new Date(toTime)
-        if (!Number.isNaN(parsed.getTime())) params.set('to', parsed.toISOString())
+        if (!Number.isNaN(parsed.getTime())) {
+          if (parsed.getSeconds() === 0 && parsed.getMilliseconds() === 0) {
+            parsed.setSeconds(59, 999)
+          }
+          params.set('to', parsed.toISOString())
+        }
       }
       return params
     },

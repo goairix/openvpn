@@ -187,8 +187,19 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
             setError('')
           }
         } catch (failure) {
-          if (!controller.signal.aborted && activeSession.current === currentSession)
+          if (!controller.signal.aborted && activeSession.current === currentSession) {
+            if (failure instanceof ApiError && failure.status === 403) {
+              if (failure.code === 'PASSWORD_CHANGE_REQUIRED') {
+                setSession((prev) => (prev ? { ...prev, mustChangePassword: true } : prev))
+                return
+              }
+              if (failure.code === 'MFA_SETUP_REQUIRED') {
+                setSession((prev) => (prev ? { ...prev, mfaSetupRequired: true } : prev))
+                return
+              }
+            }
             setError(errorMessage(failure, '页面加载失败'))
+          }
           throw failure
         }
       }

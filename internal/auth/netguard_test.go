@@ -14,6 +14,8 @@ func TestNetGuardBlocksSSRFAndRedirects(t *testing.T) {
 		"::ffff:127.0.0.1",
 		"169.254.169.254",
 		"::ffff:169.254.169.254",
+		"100.100.100.200",
+		"fd00:ec2::254",
 		"fe80::1",
 		"0.0.0.0",
 		"224.0.0.1",

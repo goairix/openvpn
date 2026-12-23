@@ -138,8 +138,16 @@ func New(options Options) *app {
 	a.route("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, value := a.session(r)
 		user := principal(r)
-		state, _ := a.options.DB.State(r.Context())
-		mfaEnabled := a.isMFAEnabled(r.Context(), user.ID)
+		state, err := a.options.DB.State(r.Context())
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		mfaEnabled, err := a.isMFAEnabled(r.Context(), user.ID)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
 		write(w, 200, map[string]any{
 			"CSRF":               value.csrf,
 			"User":               user,
@@ -262,7 +270,12 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			failCode(w, http.StatusForbidden, "PASSWORD_CHANGE_REQUIRED", errors.New("请先修改初始密码"))
 			return
 		}
-		if a.mfaSetupRequired(r.Context(), state, user) && !mfaSetupExempt(pattern) {
+		needMFA, mfaErr := a.mfaSetupRequired(r.Context(), state, user)
+		if mfaErr != nil {
+			fail(w, 500, mfaErr)
+			return
+		}
+		if needMFA && !mfaSetupExempt(pattern) {
 			failCode(w, http.StatusForbidden, "MFA_SETUP_REQUIRED", errors.New("管理员必须先完成 2FA 绑定"))
 			return
 		}
@@ -342,7 +355,12 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	}
 	user = state.Users[index]
 	realm := requestRealm(r)
-	if a.isMFAEnabled(r.Context(), user.ID) {
+	mfaEnabled, mfaErr := a.isMFAEnabled(r.Context(), user.ID)
+	if mfaErr != nil {
+		fail(w, 500, mfaErr)
+		return
+	}
+	if mfaEnabled {
 		if err := a.issueMFAChallenge(r.Context(), w, r, realm, user.ID); err != nil {
 			fail(w, 500, err)
 			return

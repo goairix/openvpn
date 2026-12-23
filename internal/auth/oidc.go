@@ -24,6 +24,7 @@ import (
 const (
 	oidcMaxResponseBytes = 1 << 20 // 1 MiB cap for discovery, JWKS, and token responses.
 	jwksRefreshCooldown  = 60 * time.Second
+	jwksCacheTTL         = 15 * time.Minute
 	discoveryCacheTTL    = 15 * time.Minute
 )
 
@@ -57,16 +58,11 @@ type OIDCClaims struct {
 }
 
 // ClaimString returns the string value of claimName from the verified token payload.
+// It never silently falls back to an unverified email claim.
 func (c OIDCClaims) ClaimString(claimName string) string {
 	switch claimName {
 	case "", "preferred_username":
-		if c.PreferredUsername != "" {
-			return c.PreferredUsername
-		}
-		if c.Email != "" {
-			return c.Email
-		}
-		return c.Subject
+		return c.PreferredUsername
 	case "email":
 		return c.Email
 	case "sub":
@@ -79,8 +75,13 @@ func (c OIDCClaims) ClaimString(claimName string) string {
 	}
 }
 
+type jwksKey struct {
+	kid string
+	key crypto.PublicKey
+}
+
 type jwksCacheEntry struct {
-	keys      map[string]crypto.PublicKey
+	keys      []jwksKey
 	fetchedAt time.Time
 }
 
@@ -94,6 +95,9 @@ type discoveryCacheEntry struct {
 type OIDCClient struct {
 	NetOpts NetGuardOptions
 	Now     func() time.Time
+
+	clientOnce sync.Once
+	client     *http.Client
 
 	mu        sync.Mutex
 	discovery map[string]discoveryCacheEntry
@@ -121,7 +125,10 @@ func (c *OIDCClient) now() time.Time {
 }
 
 func (c *OIDCClient) httpClient() *http.Client {
-	return SafeHTTPClient(c.NetOpts)
+	c.clientOnce.Do(func() {
+		c.client = SafeHTTPClient(c.NetOpts)
+	})
+	return c.client
 }
 
 // GeneratePKCE produces a 256-bit random code_verifier and its S256 code_challenge.
@@ -322,8 +329,8 @@ func (c *OIDCClient) VerifyIDToken(ctx context.Context, doc OIDCDiscovery, clien
 	if strings.TrimRight(iss, "/") != strings.TrimRight(doc.Issuer, "/") {
 		return OIDCClaims{}, errors.New("ID token issuer mismatch")
 	}
-	if !audienceContains(rawClaims["aud"], clientID) {
-		return OIDCClaims{}, errors.New("ID token audience mismatch")
+	if !audienceValid(rawClaims["aud"], rawClaims["azp"], clientID) {
+		return OIDCClaims{}, errors.New("ID token audience or azp mismatch")
 	}
 	nowUnix := c.now().Unix()
 	exp, ok := numericClaim(rawClaims["exp"])
@@ -337,7 +344,7 @@ func (c *OIDCClient) VerifyIDToken(ctx context.Context, doc OIDCDiscovery, clien
 		return OIDCClaims{}, errors.New("ID token issued in the future")
 	}
 	nonce, _ := rawClaims["nonce"].(string)
-	if expectedNonce != "" && nonce != expectedNonce {
+	if expectedNonce == "" || nonce != expectedNonce {
 		return OIDCClaims{}, errors.New("ID token nonce mismatch")
 	}
 	sub, _ := rawClaims["sub"].(string)
@@ -364,11 +371,12 @@ func (c *OIDCClient) resolveKey(ctx context.Context, jwksURI, kid string) (crypt
 	cached, hasCache := c.jwks[jwksURI]
 	c.mu.Unlock()
 
-	if hasCache {
+	now := c.now()
+	if hasCache && now.Sub(cached.fetchedAt) < jwksCacheTTL {
 		if key, ok := selectKey(cached.keys, kid); ok {
 			return key, nil
 		}
-		if c.now().Sub(cached.fetchedAt) < jwksRefreshCooldown {
+		if now.Sub(cached.fetchedAt) < jwksRefreshCooldown {
 			return nil, fmt.Errorf("JWKS key %q not found", kid)
 		}
 	}
@@ -387,20 +395,28 @@ func (c *OIDCClient) resolveKey(ctx context.Context, jwksURI, kid string) (crypt
 	return key, nil
 }
 
-func selectKey(keys map[string]crypto.PublicKey, kid string) (crypto.PublicKey, bool) {
-	if kid != "" {
-		k, ok := keys[kid]
-		return k, ok
+func selectKey(keys []jwksKey, kid string) (crypto.PublicKey, bool) {
+	if kid == "" {
+		if len(keys) == 1 {
+			return keys[0].key, true
+		}
+		return nil, false
 	}
-	if len(keys) == 1 {
-		for _, k := range keys {
-			return k, true
+	var matched crypto.PublicKey
+	count := 0
+	for _, item := range keys {
+		if item.kid == kid {
+			matched = item.key
+			count++
 		}
 	}
-	return nil, false
+	if count != 1 {
+		return nil, false
+	}
+	return matched, true
 }
 
-func (c *OIDCClient) fetchJWKS(ctx context.Context, jwksURI string) (map[string]crypto.PublicKey, error) {
+func (c *OIDCClient) fetchJWKS(ctx context.Context, jwksURI string) ([]jwksKey, error) {
 	if _, err := ValidateOutboundURLWithOptions(jwksURI, c.NetOpts); err != nil {
 		return nil, err
 	}
@@ -436,7 +452,7 @@ func (c *OIDCClient) fetchJWKS(ctx context.Context, jwksURI string) (map[string]
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("invalid JWKS JSON: %w", err)
 	}
-	keys := make(map[string]crypto.PublicKey)
+	keys := make([]jwksKey, 0, len(payload.Keys))
 	for _, k := range payload.Keys {
 		if k.Use != "" && k.Use != "sig" {
 			continue
@@ -448,11 +464,16 @@ func (c *OIDCClient) fetchJWKS(ctx context.Context, jwksURI string) (map[string]
 			if err1 != nil || err2 != nil || len(nb) == 0 || len(eb) == 0 {
 				continue
 			}
-			eVal := int(new(big.Int).SetBytes(eb).Int64())
-			if eVal <= 0 {
+			nVal := new(big.Int).SetBytes(nb)
+			eBig := new(big.Int).SetBytes(eb)
+			if nVal.BitLen() < 1024 || !eBig.IsInt64() {
 				continue
 			}
-			keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(nb), E: eVal}
+			eVal := eBig.Int64()
+			if eVal < 3 || eVal > (1<<31-1) {
+				continue
+			}
+			keys = append(keys, jwksKey{kid: k.Kid, key: &rsa.PublicKey{N: nVal, E: int(eVal)}})
 		case "EC":
 			if k.Crv != "P-256" {
 				continue
@@ -462,25 +483,35 @@ func (c *OIDCClient) fetchJWKS(ctx context.Context, jwksURI string) (map[string]
 			if err1 != nil || err2 != nil || len(xb) == 0 || len(yb) == 0 {
 				continue
 			}
-			keys[k.Kid] = &ecdsa.PublicKey{
-				Curve: elliptic.P256(),
-				X:     new(big.Int).SetBytes(xb),
-				Y:     new(big.Int).SetBytes(yb),
+			xVal := new(big.Int).SetBytes(xb)
+			yVal := new(big.Int).SetBytes(yb)
+			curve := elliptic.P256()
+			if !curve.IsOnCurve(xVal, yVal) {
+				continue
 			}
+			keys = append(keys, jwksKey{kid: k.Kid, key: &ecdsa.PublicKey{Curve: curve, X: xVal, Y: yVal}})
 		}
 	}
 	return keys, nil
 }
 
-func audienceContains(raw any, clientID string) bool {
-	switch v := raw.(type) {
+func audienceValid(rawAud, rawAzp any, clientID string) bool {
+	switch v := rawAud.(type) {
 	case string:
 		return v == clientID
 	case []any:
-		return slices.ContainsFunc(v, func(item any) bool {
+		found := slices.ContainsFunc(v, func(item any) bool {
 			s, ok := item.(string)
 			return ok && s == clientID
 		})
+		if !found {
+			return false
+		}
+		if len(v) > 1 {
+			azp, _ := rawAzp.(string)
+			return azp == clientID
+		}
+		return true
 	default:
 		return false
 	}

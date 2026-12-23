@@ -82,11 +82,24 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const [alertsEnc, setAlertsEnc] = useState(false)
   const [loading, setLoading] = useState(true)
   const [editingWebhook, setEditingWebhook] = useState<AlertWebhook>()
+  const [loadError, setLoadError] = useState('')
   const [oidcForm] = Form.useForm()
   const [webhookForm] = Form.useForm()
 
+  const toWebhookPayload = (item: AlertWebhook) => ({
+    ID: item.ID || '',
+    Name: item.Name,
+    URL: item.URL,
+    Format: item.Format,
+    Secret: item.Secret || '',
+    ClearSecret: Boolean(item.ClearSecret),
+    Events: item.Events || [],
+    Enabled: Boolean(item.Enabled),
+  })
+
   const loadAll = useCallback(async () => {
     setLoading(true)
+    setLoadError('')
     try {
       const [pRes, oRes, aRes] = await Promise.all([
         request('security/policy').then((r) => r.json() as Promise<SecurityPolicyResponse>),
@@ -99,20 +112,33 @@ export function SecurityPage({ page }: { page: PageInfo }) {
       setOidcData(oRes)
       setAlerts(aRes.Alerts || [])
       setAlertsEnc(aRes.EncryptionConfigured)
-      oidcForm.setFieldsValue({
-        ...oRes.Config,
-        ScopesText: (oRes.Config.Scopes || ['openid', 'profile', 'email']).join(' '),
-        AllowedSourcesText: (oRes.Config.AllowedSources || []).join(','),
-        ClientSecret: '',
-      })
+    } catch (failure) {
+      setLoadError(failure instanceof Error ? failure.message : '加载安全配置失败')
     } finally {
       setLoading(false)
     }
-  }, [oidcForm, request])
+  }, [request])
 
   useEffect(() => {
-    void loadAll().catch(() => {})
+    void loadAll()
   }, [loadAll])
+
+  useEffect(() => {
+    if (!loading && oidcData) {
+      oidcForm.setFieldsValue({
+        ...oidcData.Config,
+        ScopesText: (oidcData.Config.Scopes || ['openid', 'profile', 'email']).join(' '),
+        AllowedSourcesText: (oidcData.Config.AllowedSources || []).join(','),
+        ClientSecret: '',
+      })
+    }
+  }, [loading, oidcData, oidcForm])
+
+  useEffect(() => {
+    if (editingWebhook) {
+      webhookForm.setFieldsValue(editingWebhook)
+    }
+  }, [editingWebhook, webhookForm])
 
   const savePolicy = (requireAdminMFA: boolean) =>
     void act(async () => {
@@ -170,7 +196,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const persistAlerts = async (nextList: AlertWebhook[], successText: string) => {
     setNotice('')
     const res: { Alerts: AlertWebhook[]; EncryptionConfigured: boolean } = await (
-      await request('alerts', 'PUT', { Alerts: nextList })
+      await request('alerts', 'PUT', { Alerts: nextList.map(toWebhookPayload) })
     ).json()
     setAlerts(res.Alerts || [])
     setAlertsEnc(res.EncryptionConfigured)
@@ -191,7 +217,6 @@ export function SecurityPage({ page }: { page: PageInfo }) {
           Enabled: true,
         }
     setEditingWebhook(draft)
-    webhookForm.setFieldsValue(draft)
   }
 
   const saveWebhookModal = (values: AlertWebhook) =>
@@ -217,14 +242,14 @@ export function SecurityPage({ page }: { page: PageInfo }) {
     void act(async () => {
       setNotice('')
       const res: { StatusCode: number; LatencyMs: number } = await (
-        await request('alerts/test', 'POST', item)
+        await request('alerts/test', 'POST', toWebhookPayload(item))
       ).json()
       setNotice(`测试告警已发送（HTTP ${res.StatusCode}，耗时 ${res.LatencyMs} ms）`)
     })
 
   return (
     <AdminPage page={page} refresh={loadAll}>
-      {error && <Alert type="error" showIcon title={error} />}
+      {(error || loadError) && <Alert type="error" showIcon title={error || loadError} />}
       {notice && <Alert type="success" showIcon title={notice} />}
       {loading ? (
         <Card>
@@ -281,6 +306,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
               {
                 key: 'oidc',
                 label: 'OIDC 单点登录',
+                forceRender: true,
                 children: (
                   <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
                     {!oidcData?.EncryptionConfigured && (

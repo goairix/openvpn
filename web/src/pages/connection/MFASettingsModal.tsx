@@ -75,21 +75,28 @@ export function MFASettingsModal({
   const [setup, setSetup] = useState<SetupPayload>()
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>()
   const [mode, setMode] = useState<'idle' | 'setup' | 'disable' | 'rotate'>('idle')
+  const [loadError, setLoadError] = useState('')
   const [form] = Form.useForm<{ Code: string }>()
   const { act, busy, error, clear } = useAction()
 
   const load = useCallback(async () => {
-    const data: MFAStatus = await (await request('me/mfa')).json()
-    setStatus(data)
+    setLoadError('')
+    try {
+      const data: MFAStatus = await (await request('me/mfa')).json()
+      setStatus(data)
+    } catch (failure) {
+      setLoadError(failure instanceof Error ? failure.message : '加载 2FA 状态失败')
+    }
   }, [request])
 
   useEffect(() => {
-    if (!open) return
     setSetup(undefined)
     setRecoveryCodes(undefined)
     setMode('idle')
+    setLoadError('')
     clear()
-    void load().catch(() => {})
+    if (!open) return
+    void load()
   }, [open, load, clear])
 
   const startSetup = () =>
@@ -140,11 +147,15 @@ export function MFASettingsModal({
       width={520}
     >
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-        {error && <Alert type="error" showIcon title={error} />}
+        {(error || loadError) && <Alert type="error" showIcon title={error || loadError} />}
         {!status ? (
-          <div className="loading-panel">
-            <Spin />
-          </div>
+          loadError ? (
+            <Button onClick={() => void load()}>重试</Button>
+          ) : (
+            <div className="loading-panel">
+              <Spin />
+            </div>
+          )
         ) : recoveryCodes ? (
           <RecoveryCodesBox codes={recoveryCodes} onDone={() => setRecoveryCodes(undefined)} />
         ) : (

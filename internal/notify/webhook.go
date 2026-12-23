@@ -56,6 +56,9 @@ type Dispatcher struct {
 	NetOpts auth.NetGuardOptions
 	Now     func() time.Time
 
+	clientOnce sync.Once
+	client     *http.Client
+
 	queue chan job
 	mu    sync.Mutex
 	sent  map[string]time.Time
@@ -197,8 +200,10 @@ func (d *Dispatcher) SendSync(ctx context.Context, target Target, msg Message) (
 		req.Header.Set(k, v)
 	}
 	start := time.Now()
-	client := auth.SafeHTTPClient(d.NetOpts)
-	resp, err := client.Do(req)
+	d.clientOnce.Do(func() {
+		d.client = auth.SafeHTTPClient(d.NetOpts)
+	})
+	resp, err := d.client.Do(req)
 	latency := time.Since(start)
 	if err != nil {
 		return 0, latency, err

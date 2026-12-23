@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -173,5 +174,32 @@ func TestMFALifecycleReplayGuardAndRequireAdminPolicy(t *testing.T) {
 	}
 	if _, found, _ := db.GetUserMFA(ctx, bob.ID); found {
 		t.Fatal("expected DeleteUser API to wipe user MFA state")
+	}
+}
+
+type failingMFAStore struct{ domain.MFAStore }
+
+func (failingMFAStore) GetUserMFA(context.Context, string) (domain.MFARecord, bool, error) {
+	return domain.MFARecord{}, false, errors.New("db unavailable")
+}
+
+func TestMFAStoreFailureFailsClosedOnLogin(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "failclosed.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := application.New(db)
+	if err := service.BootstrapAdmin(ctx, "admin", "admin-password"); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(Options{DB: service, MFAStore: failingMFAStore{db}, SecretBox: testSecretBox(t)})
+	req := httptest.NewRequest(http.MethodPost, "/api/session", strings.NewReader(`{"Username":"admin","Password":"admin-password"}`))
+	req.Header.Set("X-Session-Realm", "admin")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 fail-closed when MFAStore errors, got %d %s", rec.Code, rec.Body.String())
 	}
 }

@@ -211,4 +211,16 @@ func TestOIDCLoginFlowAmbiguityAndMFAHandoff(t *testing.T) {
 	if ambigCB.Code != http.StatusFound || ambigCB.Header().Get("Location") != "/?oidc_error=ambiguous" {
 		t.Fatalf("expected /?oidc_error=ambiguous, got %d %q", ambigCB.Code, ambigCB.Header().Get("Location"))
 	}
+
+	// 4. Plaintext (unencrypted) openvpn_oidc_tx cookie MUST be rejected (AEAD bypass regression test).
+	forgedReq := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=ok&state=forged", nil)
+	forgedReq.AddCookie(&http.Cookie{
+		Name:  oidcTxCookie,
+		Value: `{"s":"forged","n":"","v":"v","r":"admin","e":9999999999}`,
+	})
+	forgedRec := httptest.NewRecorder()
+	handler.ServeHTTP(forgedRec, forgedReq)
+	if forgedRec.Code != http.StatusFound || forgedRec.Header().Get("Location") != "/?oidc_error=invalid_state" {
+		t.Fatalf("plaintext forged OIDC tx cookie was not rejected: %d %q", forgedRec.Code, forgedRec.Header().Get("Location"))
+	}
 }

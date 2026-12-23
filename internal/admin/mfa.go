@@ -33,19 +33,26 @@ func resolveMFAStore(options Options) domain.MFAStore {
 	return nil
 }
 
-func (a *app) isMFAEnabled(ctx context.Context, userID string) bool {
+func (a *app) isMFAEnabled(ctx context.Context, userID string) (bool, error) {
 	if a.mfaStore == nil || userID == "" {
-		return false
+		return false, nil
 	}
 	rec, found, err := a.mfaStore.GetUserMFA(ctx, userID)
-	return err == nil && found && rec.Enabled && rec.EncryptedSecret != ""
+	if err != nil {
+		return false, err
+	}
+	return found && rec.Enabled && rec.EncryptedSecret != "", nil
 }
 
-func (a *app) mfaSetupRequired(ctx context.Context, state domain.State, user domain.User) bool {
+func (a *app) mfaSetupRequired(ctx context.Context, state domain.State, user domain.User) (bool, error) {
 	if !user.Admin || !state.SecurityPolicy.RequireAdminMFA {
-		return false
+		return false, nil
 	}
-	return !a.isMFAEnabled(ctx, user.ID)
+	enabled, err := a.isMFAEnabled(ctx, user.ID)
+	if err != nil {
+		return false, err
+	}
+	return !enabled, nil
 }
 
 func (a *app) deleteUserMFA(ctx context.Context, userID string) {
@@ -141,15 +148,6 @@ func (a *app) verifyTOTP(w http.ResponseWriter, r *http.Request) {
 	tokenHash := sessionTokenHash(cookie.Value)
 	now := time.Now().UTC()
 	ip := clientIP(r, a.options.TrustedProxies)
-	limiterKey := "totp:" + tokenHash[:16]
-	if !a.limiter.Acquire(ip, limiterKey, now) {
-		fail(w, http.StatusTooManyRequests, errors.New("验证尝试过于频繁，请稍后重试"))
-		return
-	}
-	failed := false
-	defer func() {
-		a.limiter.Release(ip, limiterKey, failed, time.Now())
-	}()
 
 	ch, found, err := a.mfaStore.GetMFAChallenge(r.Context(), tokenHash)
 	if err != nil {
@@ -162,6 +160,24 @@ func (a *app) verifyTOTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, errors.New("两步验证会话已过期，请重新登录"))
 		return
 	}
+
+	// Rate-limit per user ID (not per ephemeral challenge token) so minting fresh challenges cannot bypass lockout.
+	limiterKey := "totp:" + ch.UserID
+	if !a.limiter.Acquire(ip, limiterKey, now) {
+		fail(w, http.StatusTooManyRequests, errors.New("验证尝试过于频繁，请稍后重试"))
+		return
+	}
+	outcome := "neutral"
+	defer func() {
+		switch outcome {
+		case "failed":
+			a.limiter.Release(ip, limiterKey, true, time.Now())
+		case "succeeded":
+			a.limiter.Release(ip, limiterKey, false, time.Now())
+		default:
+			a.limiter.ReleaseNeutral(ip, limiterKey)
+		}
+	}()
 
 	state, err := a.options.DB.State(r.Context())
 	if err != nil {
@@ -218,7 +234,7 @@ func (a *app) verifyTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !verified {
-		failed = true
+		outcome = "failed"
 		exceeded, _ := a.mfaStore.IncrementMFAChallengeAttempts(r.Context(), tokenHash, mfaChallengeMaxTries)
 		if exceeded {
 			a.clearMFAChallengeCookie(w)
@@ -236,6 +252,7 @@ func (a *app) verifyTOTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, errors.New("两步验证会话已被使用，请重新登录"))
 		return
 	}
+	outcome = "succeeded"
 	a.clearMFAChallengeCookie(w)
 
 	if usedRecovery {
@@ -312,7 +329,12 @@ func (a *app) setupMyMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := principal(r)
-	if a.isMFAEnabled(r.Context(), user.ID) {
+	enabled, err := a.isMFAEnabled(r.Context(), user.ID)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	if enabled {
 		fail(w, http.StatusConflict, errors.New("当前账号已启用 2FA，如需更换请先关闭后再重新绑定"))
 		return
 	}
@@ -357,6 +379,10 @@ func (a *app) confirmMyMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
+	if found && rec.Enabled {
+		fail(w, http.StatusConflict, errors.New("当前账号已启用 2FA"))
+		return
+	}
 	if !found || rec.PendingSecret == "" || now.After(rec.PendingExpiresAt) {
 		fail(w, 400, errors.New("2FA 绑定已过期，请重新生成二维码"))
 		return
@@ -412,12 +438,29 @@ func (a *app) disableMyMFA(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("当前账号尚未启用 2FA"))
 		return
 	}
+	now := time.Now().UTC()
+	ip := clientIP(r, a.options.TrustedProxies)
+	limiterKey := "mfa-manage:" + user.ID
+	if !a.limiter.Acquire(ip, limiterKey, now) {
+		fail(w, http.StatusTooManyRequests, errors.New("验证码验证尝试过于频繁，请稍后重试"))
+		return
+	}
+	outcome := "neutral"
+	defer func() {
+		switch outcome {
+		case "failed":
+			a.limiter.Release(ip, limiterKey, true, time.Now())
+		case "succeeded":
+			a.limiter.Release(ip, limiterKey, false, time.Now())
+		default:
+			a.limiter.ReleaseNeutral(ip, limiterKey)
+		}
+	}()
 	secret, err := a.options.SecretBox.Decrypt(rec.EncryptedSecret)
 	if err != nil {
 		fail(w, 500, errors.New("无法解密 2FA 密钥"))
 		return
 	}
-	now := time.Now().UTC()
 	valid := false
 	if step, ok := auth.VerifyTOTPCode(secret, input.Code, now, rec.LastUsedStep); ok {
 		valid, err = a.mfaStore.VerifyAndConsumeTOTP(r.Context(), user.ID, step, now)
@@ -433,9 +476,11 @@ func (a *app) disableMyMFA(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !valid {
+		outcome = "failed"
 		fail(w, 400, errors.New("动态验证码或恢复码错误"))
 		return
 	}
+	outcome = "succeeded"
 	if err := a.mfaStore.DeleteUserMFA(r.Context(), user.ID); err != nil {
 		fail(w, 500, err)
 		return
@@ -463,14 +508,32 @@ func (a *app) rotateMyRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("当前账号尚未启用 2FA"))
 		return
 	}
+	now := time.Now().UTC()
+	ip := clientIP(r, a.options.TrustedProxies)
+	limiterKey := "mfa-manage:" + user.ID
+	if !a.limiter.Acquire(ip, limiterKey, now) {
+		fail(w, http.StatusTooManyRequests, errors.New("验证码验证尝试过于频繁，请稍后重试"))
+		return
+	}
+	outcome := "neutral"
+	defer func() {
+		switch outcome {
+		case "failed":
+			a.limiter.Release(ip, limiterKey, true, time.Now())
+		case "succeeded":
+			a.limiter.Release(ip, limiterKey, false, time.Now())
+		default:
+			a.limiter.ReleaseNeutral(ip, limiterKey)
+		}
+	}()
 	secret, err := a.options.SecretBox.Decrypt(rec.EncryptedSecret)
 	if err != nil {
 		fail(w, 500, errors.New("无法解密 2FA 密钥"))
 		return
 	}
-	now := time.Now().UTC()
 	step, ok := auth.VerifyTOTPCode(secret, input.Code, now, rec.LastUsedStep)
 	if !ok {
+		outcome = "failed"
 		fail(w, 400, errors.New("动态验证码错误"))
 		return
 	}
@@ -480,9 +543,11 @@ func (a *app) rotateMyRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !consumed {
+		outcome = "failed"
 		fail(w, 400, errors.New("动态验证码已使用，请等待下一周期"))
 		return
 	}
+	outcome = "succeeded"
 	plainCodes, hashes, err := auth.GenerateRecoveryCodes(auth.RecoveryCodeCount)
 	if err != nil {
 		fail(w, 500, err)
@@ -526,10 +591,15 @@ func (a *app) readSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	selfMFA, err := a.isMFAEnabled(r.Context(), principal(r).ID)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
 	write(w, 200, map[string]any{
 		"Policy":               state.SecurityPolicy,
 		"EncryptionConfigured": a.options.SecretBox != nil,
-		"SelfMFAEnabled":       a.isMFAEnabled(r.Context(), principal(r).ID),
+		"SelfMFAEnabled":       selfMFA,
 	})
 }
 
@@ -543,7 +613,12 @@ func (a *app) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusConflict, errors.New("开启强制管理员 2FA 前必须先配置静态加密主密钥（-encryption-key-file）"))
 			return
 		}
-		if !a.isMFAEnabled(r.Context(), principal(r).ID) {
+		selfMFA, err := a.isMFAEnabled(r.Context(), principal(r).ID)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		if !selfMFA {
 			fail(w, 400, errors.New("请先为当前超级管理员绑定 2FA，再开启强制策略"))
 			return
 		}

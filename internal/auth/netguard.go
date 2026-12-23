@@ -75,13 +75,21 @@ func IsBlockedIP(addr netip.Addr, allowPrivate, allowLoopback bool) bool {
 	}
 	if addr.Is4() {
 		b := addr.As4()
-		if b == [4]byte{255, 255, 255, 255} {
+		if b == [4]byte{255, 255, 255, 255} || b[0] == 0 {
 			return true
 		}
-		// 100.64.0.0/10 CGNAT & 0.0.0.0/8 reserved
-		if b[0] == 0 {
+		// Always block Alibaba Cloud metadata endpoint (100.100.100.200).
+		if b == [4]byte{100, 100, 100, 200} {
 			return true
 		}
+		// Block RFC 6598 CGNAT (100.64.0.0/10) when private networks are disallowed.
+		if !allowPrivate && b[0] == 100 && b[1]&0xc0 == 64 {
+			return true
+		}
+	}
+	// Always block AWS IPv6 IMDS (fd00:ec2::254).
+	if addr == netip.MustParseAddr("fd00:ec2::254") {
+		return true
 	}
 	if !allowPrivate && addr.IsPrivate() {
 		return true

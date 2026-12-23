@@ -242,7 +242,10 @@ func (a *app) emitAlert(ctx context.Context, msg notify.Message) {
 			continue
 		}
 		secret := ""
-		if item.EncryptedSecret != "" && a.options.SecretBox != nil && secretbox.IsEncrypted(item.EncryptedSecret) {
+		if item.EncryptedSecret != "" {
+			if a.options.SecretBox == nil || !secretbox.IsEncrypted(item.EncryptedSecret) {
+				continue
+			}
 			dec, decErr := a.options.SecretBox.Decrypt(item.EncryptedSecret)
 			if decErr != nil {
 				continue

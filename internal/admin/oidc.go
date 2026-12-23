@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -113,8 +114,11 @@ func (a *app) parseOIDCInput(w http.ResponseWriter, r *http.Request) (domain.OID
 			fail(w, 400, errors.New("启用 OIDC 时必须填写 IssuerURL、ClientID 和 RedirectURL"))
 			return domain.OIDCConfig{}, "", false
 		}
-		if _, err := auth.ValidateOutboundURLWithOptions(cfg.IssuerURL, a.oidcClient.NetOpts); err != nil {
+		if parsed, err := auth.ValidateOutboundURLWithOptions(cfg.IssuerURL, a.oidcClient.NetOpts); err != nil {
 			fail(w, 400, errors.New("OIDC IssuerURL 无效："+err.Error()))
+			return domain.OIDCConfig{}, "", false
+		} else if parsed.RawQuery != "" || parsed.Fragment != "" {
+			fail(w, 400, errors.New("OIDC IssuerURL 不能包含查询参数或锚点"))
 			return domain.OIDCConfig{}, "", false
 		}
 		if _, err := auth.ValidateOutboundURLWithOptions(cfg.RedirectURL, a.oidcClient.NetOpts); err != nil {
@@ -292,7 +296,7 @@ func (a *app) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	txCookie, err := r.Cookie(oidcTxCookie)
-	if err != nil || txCookie.Value == "" {
+	if err != nil || !secretbox.IsEncrypted(txCookie.Value) {
 		oidcRedirectError(w, r, personalRealm, "invalid_state")
 		return
 	}
@@ -310,7 +314,9 @@ func (a *app) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	if realm != personalRealm && realm != adminRealm {
 		realm = personalRealm
 	}
-	if time.Now().UTC().Unix() > tx.ExpiresAt || r.URL.Query().Get("state") != tx.State || tx.State == "" {
+	queryState := r.URL.Query().Get("state")
+	if time.Now().UTC().Unix() > tx.ExpiresAt || tx.State == "" || tx.Nonce == "" || tx.Verifier == "" ||
+		subtle.ConstantTimeCompare([]byte(queryState), []byte(tx.State)) != 1 {
 		oidcRedirectError(w, r, realm, "invalid_state")
 		return
 	}
@@ -367,7 +373,12 @@ func (a *app) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.isMFAEnabled(r.Context(), user.ID) {
+	mfaEnabled, mfaErr := a.isMFAEnabled(r.Context(), user.ID)
+	if mfaErr != nil {
+		oidcRedirectError(w, r, realm, "unavailable")
+		return
+	}
+	if mfaEnabled {
 		if err := a.issueMFAChallenge(r.Context(), w, r, realm, user.ID); err != nil {
 			oidcRedirectError(w, r, realm, "unavailable")
 			return

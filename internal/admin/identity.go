@@ -28,7 +28,10 @@ type DirectorySyncStatus struct {
 	RevokedDevices int    `json:"RevokedDevices"`
 }
 
-var errSyncInProgress = errors.New("目录同步正在进行中，请稍候")
+var (
+	errSyncInProgress   = errors.New("目录同步正在进行中，请稍候")
+	errLDAPUnconfigured = errors.New("未配置企业目录")
+)
 
 type principalKey struct{}
 
@@ -167,13 +170,15 @@ func (a *app) runDirectorySync(ctx context.Context, actor, trigger string) error
 			a.syncStatus.LastSuccessAt = time.Now().UTC().Format(time.RFC3339)
 		}
 		a.syncMu.Unlock()
-		if syncErr != nil {
-			a.emitAlert(ctx, notify.Message{
+		if syncErr != nil && !errors.Is(syncErr, errLDAPUnconfigured) {
+			alertCtx, alertCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			a.emitAlert(alertCtx, notify.Message{
 				Event:       domain.AlertLDAPSyncFailed,
 				Title:       "LDAP 目录同步失败",
 				Body:        fmt.Sprintf("触发方式：%s；错误：%v", trigger, syncErr),
 				Fingerprint: "ldap-sync",
 			})
+			alertCancel()
 		}
 	}()
 
@@ -183,7 +188,7 @@ func (a *app) runDirectorySync(ctx context.Context, actor, trigger string) error
 		return err
 	}
 	if config.URL == "" {
-		syncErr = errors.New("未配置企业目录")
+		syncErr = errLDAPUnconfigured
 		return syncErr
 	}
 
@@ -210,7 +215,7 @@ func (a *app) runDirectorySync(ctx context.Context, actor, trigger string) error
 		return err
 	}
 	for _, u := range state.Users {
-		if u.Source == snapshot.Source && (!u.Enabled || u.SourceDisabled) {
+		if u.Source == snapshot.Source && !u.Deleted && (!u.Enabled || u.SourceDisabled) {
 			disabledCount++
 			a.deleteUserSessions(ctx, u.ID)
 		}

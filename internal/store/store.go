@@ -56,9 +56,19 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		}
 	}
 	s := &Store{db: db}
-	if err := s.normalizeAuditTimestamps(ctx, db); err != nil {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("begin timestamp normalization: %w", err)
+	}
+	if err := s.normalizeAuditTimestamps(ctx, tx); err != nil {
+		_ = tx.Rollback()
 		_ = db.Close()
 		return nil, fmt.Errorf("normalize audit timestamps: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("commit timestamp normalization: %w", err)
 	}
 	return s, nil
 }
@@ -211,7 +221,7 @@ type sqlExecQuerier interface {
 // normalizeAuditTimestamps upgrades legacy variable-width RFC3339Nano timestamps to fixed-width UTC
 // so lexicographical SQL range queries never misorder exact-second rows ('Z' > '.').
 func (s *Store) normalizeAuditTimestamps(ctx context.Context, exec sqlExecQuerier) error {
-	rows, err := exec.QueryContext(ctx, s.bind("SELECT id, created_at FROM audit WHERE LENGTH(created_at) != ?"), len(sessionTimeLayout))
+	rows, err := exec.QueryContext(ctx, s.bind("SELECT id, created_at FROM audit WHERE LENGTH(created_at) != ? OR created_at NOT LIKE '%Z'"), len(sessionTimeLayout))
 	if err != nil {
 		return err
 	}
