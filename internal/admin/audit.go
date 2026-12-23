@@ -191,6 +191,17 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 					entry.Detail = "授权对象：目录组「" + name + "」"
 				}
 			}
+			if code == "grant.add" && params["expires"] != "" {
+				entry.Detail += "；有效期至：" + params["expires"]
+			}
+		case "grant.expire":
+			entry.Operation = "限时授权到期自动撤销"
+			entry.Target = "资源授权"
+			if params["count"] != "" {
+				entry.Detail = "已自动撤销 " + params["count"] + " 条到期授权"
+			} else {
+				entry.Detail = "系统自动撤销已到期限时授权"
+			}
 		case "directory.configure", "directory.sync":
 			entry.Operation = map[string]string{"directory.configure": "更新 LDAP 设置", "directory.sync": "同步目录用户"}[code]
 			entry.Target = "身份集成"

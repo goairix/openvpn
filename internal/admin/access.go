@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 )
@@ -79,7 +80,14 @@ func managementView(state domain.State, user domain.User) map[string]any {
 		data["DepartmentParents"], data["DepartmentNames"], data["Groups"] = state.DepartmentParents, state.DepartmentNames, state.Groups
 	}
 	if user.Can(domain.ModuleResources) {
-		data["Resources"], data["ResourceNames"], data["Grants"] = state.Resources, state.ResourceNames, state.Grants
+		now := time.Now().UTC()
+		activeGrants := make([]domain.Grant, 0, len(state.Grants))
+		for _, g := range state.Grants {
+			if !g.IsExpired(now) {
+				activeGrants = append(activeGrants, g)
+			}
+		}
+		data["Resources"], data["ResourceNames"], data["Grants"] = state.Resources, state.ResourceNames, activeGrants
 		if len(state.ResourcePorts) > 0 {
 			data["ResourcePorts"] = state.ResourcePorts
 		}

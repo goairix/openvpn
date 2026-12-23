@@ -55,6 +55,7 @@ type ManagementStore interface {
 	ResetPassword(context.Context, string, string, string) error
 	ResetPasswordWithOptions(context.Context, string, string, string, bool) error
 	ChangeOwnPassword(context.Context, string, string, string) (string, error)
+	ExpireGrants(context.Context, time.Time) (int, error)
 }
 
 // Options provides administration dependencies and deployment settings.
@@ -554,7 +555,22 @@ func (a *app) grant(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	a.change(w, r, fmt.Sprintf("grant.add %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID), func(state *domain.State) error {
+	now := time.Now().UTC()
+	action := fmt.Sprintf("grant.add %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID)
+	if input.ExpiresAt != nil {
+		exp := input.ExpiresAt.UTC()
+		if !exp.After(now) {
+			fail(w, 400, errors.New("有效期必须晚于当前时间"))
+			return
+		}
+		if exp.After(now.Add(365 * 24 * time.Hour)) {
+			fail(w, 400, errors.New("限时授权有效期不能超过 365 天"))
+			return
+		}
+		input.ExpiresAt = &exp
+		action += " expires=" + exp.Format(time.RFC3339)
+	}
+	a.change(w, r, action, func(state *domain.State) error {
 		if _, ok := state.Resources[input.ResourceID]; !ok {
 			return errors.New("资源不存在")
 		}
@@ -570,7 +586,9 @@ func (a *app) grant(w http.ResponseWriter, r *http.Request) {
 		if !known {
 			return errors.New("授权对象不存在")
 		}
-		if !slices.Contains(state.Grants, input) {
+		if idx := slices.IndexFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(input) }); idx >= 0 {
+			state.Grants[idx].ExpiresAt = input.ExpiresAt
+		} else {
 			state.Grants = append(state.Grants, input)
 		}
 		return nil
@@ -583,7 +601,7 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.change(w, r, fmt.Sprintf("grant.remove %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID), func(state *domain.State) error {
-		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant == input })
+		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant.SameKey(input) })
 		return nil
 	})
 }
@@ -768,6 +786,9 @@ func (a *app) Reconcile(ctx context.Context) error {
 				failures = append(failures, err)
 			}
 		}
+	}
+	if _, err := a.options.DB.ExpireGrants(ctx, time.Now().UTC()); err != nil {
+		failures = append(failures, fmt.Errorf("expire grants: %w", err))
 	}
 	if err := errors.Join(failures...); err != nil {
 		return err

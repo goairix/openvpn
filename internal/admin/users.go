@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/policy"
@@ -26,20 +27,21 @@ func (a *app) userDetail(w http.ResponseWriter, r *http.Request) {
 		write(w, 200, map[string]any{"User": user, "Membership": state.Memberships[id]})
 		return
 	}
-	resources, err := policy.UserResources(state, user)
+	now := time.Now().UTC()
+	resources, err := policy.UserResourcesAt(state, user, now)
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
 	direct := make([]string, 0)
 	for _, grant := range state.Grants {
-		if grant.Kind == domain.UserSubject && grant.SubjectID == id {
+		if grant.Kind == domain.UserSubject && grant.SubjectID == id && !grant.IsExpired(now) {
 			direct = append(direct, grant.ResourceID)
 		}
 	}
 	// Evaluate inheritance with direct grants removed, using the same policy calculation.
 	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool { return g.Kind == domain.UserSubject && g.SubjectID == id })
-	inherited, err := policy.UserResources(state, user)
+	inherited, err := policy.UserResourcesAt(state, user, now)
 	if err != nil {
 		fail(w, 500, err)
 		return

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/gateway"
@@ -33,6 +34,8 @@ type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {
+	// Now overrides the clock used to filter expired grants; zero defaults to time.Now().
+	Now           time.Time
 	WireGuard     *domain.WireGuardConfig
 	Sites         map[string]domain.Site
 	ResourceSites map[string]string
@@ -68,8 +71,15 @@ func indexGrants(state State) (map[subject][]string, error) {
 			return nil, err
 		}
 	}
+	now := state.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	granted := make(map[subject][]string)
 	for _, grant := range state.Grants {
+		if grant.IsExpired(now) {
+			continue
+		}
 		addresses, ok := state.Resources[grant.ResourceID]
 		if !ok || len(addresses) == 0 {
 			return nil, fmt.Errorf("invalid resource %q", grant.ResourceID)
@@ -277,11 +287,16 @@ type Resource struct {
 
 // UserResources returns authorized resources without merging distinct resource IDs.
 func UserResources(state domain.State, user domain.User) ([]Resource, error) {
+	return UserResourcesAt(state, user, time.Now().UTC())
+}
+
+// UserResourcesAt returns authorized resources evaluated at the supplied timestamp.
+func UserResourcesAt(state domain.State, user domain.User, now time.Time) ([]Resource, error) {
 	resources := make([]Resource, 0)
 	if !user.Enabled || user.SourceDisabled || user.Deleted {
 		return resources, nil
 	}
-	grants, err := indexGrants(State{DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants})
+	grants, err := indexGrants(State{Now: now, DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants})
 	if err != nil {
 		return nil, err
 	}

@@ -112,6 +112,18 @@ type Grant struct {
 	Kind       SubjectKind
 	SubjectID  string
 	ResourceID string
+	// ExpiresAt bounds temporary access in UTC; nil represents a permanent grant.
+	ExpiresAt *time.Time `json:",omitempty"`
+}
+
+// SameKey reports whether two grants address the same (Kind, SubjectID, ResourceID) tuple.
+func (g Grant) SameKey(other Grant) bool {
+	return g.Kind == other.Kind && g.SubjectID == other.SubjectID && g.ResourceID == other.ResourceID
+}
+
+// IsExpired reports whether the grant has reached or passed its expiration timestamp.
+func (g Grant) IsExpired(now time.Time) bool {
+	return g.ExpiresAt != nil && !g.ExpiresAt.After(now)
 }
 
 // Device is a user's credential binding and assigned tunnel address.

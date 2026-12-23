@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 )
@@ -120,5 +121,58 @@ func TestMultiAddressResource(t *testing.T) {
 		if _, err := NormalizeResources(invalid); err == nil {
 			t.Fatalf("accepted %v", invalid)
 		}
+	}
+}
+
+func TestBuildSnapshotIgnoresExpiredGrants(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	activeAt := now.Add(time.Hour)
+	expiredAt := now.Add(-time.Second)
+	exactNow := now
+
+	state := State{
+		Now:     now,
+		Users:   []User{{ID: "u", Enabled: true}},
+		Devices: []Device{{UserID: "u", Enabled: true, TunnelIP: netip.MustParseAddr("10.8.0.2")}},
+		Resources: map[string]domain.ResourceAddresses{
+			"perm":    {netip.MustParsePrefix("10.10.0.1/32")},
+			"active":  {netip.MustParsePrefix("10.10.0.2/32")},
+			"expired": {netip.MustParsePrefix("10.10.0.3/32")},
+			"exact":   {netip.MustParsePrefix("10.10.0.4/32")},
+		},
+		Grants: []Grant{
+			{Kind: UserSubject, SubjectID: "u", ResourceID: "perm"},
+			{Kind: UserSubject, SubjectID: "u", ResourceID: "active", ExpiresAt: &activeAt},
+			{Kind: UserSubject, SubjectID: "u", ResourceID: "expired", ExpiresAt: &expiredAt},
+			{Kind: UserSubject, SubjectID: "u", ResourceID: "exact", ExpiresAt: &exactNow},
+		},
+	}
+	snapshot, err := BuildSnapshot(1, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Devices) != 1 {
+		t.Fatalf("unexpected devices: %+v", snapshot.Devices)
+	}
+	got := make([]string, 0, len(snapshot.Devices[0].Destinations))
+	for _, p := range snapshot.Devices[0].Destinations {
+		got = append(got, p.String())
+	}
+	want := []string{"10.10.0.1/32", "10.10.0.2/32"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("snapshot destinations got %v, want %v", got, want)
+	}
+
+	dState := domain.State{
+		Users:     []domain.User{{ID: "u", Enabled: true}},
+		Resources: state.Resources,
+		Grants:    state.Grants,
+	}
+	res, err := UserResourcesAt(dState, dState.Users[0], now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || res[0].ID != "active" || res[1].ID != "perm" {
+		t.Fatalf("UserResourcesAt got %+v", res)
 	}
 }
