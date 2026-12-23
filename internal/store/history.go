@@ -36,8 +36,8 @@ func (s *Store) UpsertSessionHistory(ctx context.Context, rec domain.SessionHist
 			remote_addr = excluded.remote_addr,
 			last_seen_at = excluded.last_seen_at,
 			duration_seconds = excluded.duration_seconds,
-			bytes_rx = excluded.bytes_rx,
-			bytes_tx = excluded.bytes_tx
+			bytes_rx = CASE WHEN excluded.bytes_rx > session_history.bytes_rx THEN excluded.bytes_rx ELSE session_history.bytes_rx END,
+			bytes_tx = CASE WHEN excluded.bytes_tx > session_history.bytes_tx THEN excluded.bytes_tx ELSE session_history.bytes_tx END
 	`),
 		rec.SessionKey,
 		string(rec.Protocol.Effective()),
@@ -90,10 +90,9 @@ func (s *Store) CloseStaleOpenSessions(ctx context.Context, protocol domain.VPNP
 		return err
 	}
 	type stale struct {
-		id       int64
-		connRaw  string
-		seenRaw  string
-		closeNow bool
+		id      int64
+		connRaw string
+		seenRaw string
 	}
 	var toClose []stale
 	for rows.Next() {

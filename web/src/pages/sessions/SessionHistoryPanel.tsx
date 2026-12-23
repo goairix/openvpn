@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Input, Select, Space, Table, Tag, Typography } from 'antd'
 import type { ApiRequest } from '@/api/client'
 import type { SessionHistoryRecord, SessionHistoryResponse } from '@/api/types'
@@ -26,6 +26,8 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
   const [pageSize, setPageSize] = useState(20)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const reqSeq = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
   const [data, setData] = useState<SessionHistoryResponse>({
     Items: [],
     Total: 0,
@@ -35,6 +37,10 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
 
   const load = useCallback(
     async (nextPage: number, nextPageSize: number) => {
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      const seq = ++reqSeq.current
       setLoading(true)
       setError('')
       try {
@@ -51,8 +57,15 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
           if (!Number.isNaN(parsed.getTime())) params.set('to', parsed.toISOString())
         }
         const res = (await (
-          await send('sessions/history?' + params.toString(), 'GET')
+          await send(
+            'sessions/history?' + params.toString(),
+            'GET',
+            undefined,
+            undefined,
+            controller.signal,
+          )
         ).json()) as SessionHistoryResponse
+        if (seq !== reqSeq.current) return
         setData({
           Items: res.Items || [],
           Total: res.Total || 0,
@@ -60,9 +73,11 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
           PageSize: res.PageSize || nextPageSize,
         })
       } catch (e) {
+        if (seq !== reqSeq.current) return
+        if (e instanceof DOMException && e.name === 'AbortError') return
         setError(e instanceof Error ? e.message : '加载连接历史失败')
       } finally {
-        setLoading(false)
+        if (seq === reqSeq.current) setLoading(false)
       }
     },
     [fromInput, protocol, send, toInput],
@@ -70,6 +85,9 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
 
   useEffect(() => {
     void load(page, pageSize)
+    return () => {
+      abortRef.current?.abort()
+    }
   }, [load, page, pageSize])
 
   return (

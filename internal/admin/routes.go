@@ -688,6 +688,10 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
+	if a.options.Devices == nil {
+		fail(w, 409, errors.New("网关凭证服务未配置"))
+		return
+	}
 	var input struct {
 		DeviceID string
 		Name     string

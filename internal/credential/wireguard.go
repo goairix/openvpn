@@ -72,22 +72,26 @@ func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Pre
 	}
 	return routes, nil
 }
+func validateWireGuardSplitDNS(st domain.State, userID, siteID string, includeDNS bool) ([]netip.Addr, []string, error) {
+	if siteID != "" || !includeDNS {
+		return nil, nil, nil
+	}
+	if st.WireGuard == nil || len(st.WireGuard.SplitDNS) == 0 || len(st.WireGuard.SplitDNSDomains) == 0 {
+		return nil, nil, fmt.Errorf("服务端尚未配置 WireGuard 内网 Split DNS")
+	}
+	if !policy.UserCanAccessDNS(st, st.User(userID), st.WireGuard.SplitDNS, time.Now().UTC()) {
+		return nil, nil, fmt.Errorf("当前账号尚未获得内网 DNS 服务器（含 UDP 53）的访问授权，无法包含 Split DNS")
+	}
+	return slices.Clone(st.WireGuard.SplitDNS), slices.Clone(st.WireGuard.SplitDNSDomains), nil
+}
 func wireGuardRequest(st domain.State, userID, actor, siteID, id string, includeDNS bool) (wireguard.ProfileRequest, error) {
 	routes, err := wireGuardRoutes(st, userID, actor, siteID)
 	if err != nil {
 		return wireguard.ProfileRequest{}, err
 	}
-	var dnsIPs []netip.Addr
-	var dnsDomains []string
-	if siteID == "" && includeDNS {
-		if st.WireGuard == nil || len(st.WireGuard.SplitDNS) == 0 || len(st.WireGuard.SplitDNSDomains) == 0 {
-			return wireguard.ProfileRequest{}, fmt.Errorf("服务端尚未配置 WireGuard 内网 Split DNS")
-		}
-		if !policy.UserCanAccessDNS(st, st.User(userID), st.WireGuard.SplitDNS, time.Now().UTC()) {
-			return wireguard.ProfileRequest{}, fmt.Errorf("当前账号尚未获得内网 DNS 服务器（含 UDP 53）的访问授权，无法包含 Split DNS")
-		}
-		dnsIPs = slices.Clone(st.WireGuard.SplitDNS)
-		dnsDomains = slices.Clone(st.WireGuard.SplitDNSDomains)
+	dnsIPs, dnsDomains, err := validateWireGuardSplitDNS(st, userID, siteID, includeDNS)
+	if err != nil {
+		return wireguard.ProfileRequest{}, err
 	}
 	for _, d := range st.Devices {
 		if d.ID == id && d.Protocol == domain.ProtocolWireGuard && d.Enabled && !d.Pending && !d.Revoked && d.UserID == userID && d.SiteID == siteID {
@@ -126,6 +130,9 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 		return Delivery{}, err
 	}
 	if _, err = wireGuardRoutes(state, userID, actor, siteID); err != nil {
+		return Delivery{}, err
+	}
+	if _, _, err = validateWireGuardSplitDNS(state, userID, siteID, includeDNS); err != nil {
 		return Delivery{}, err
 	}
 	var binding domain.Device
@@ -169,6 +176,9 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 		}
 		err = s.DB.Update(ctx, actor, "wireguard.profile.issue "+newID, func(st *domain.State) error {
 			if _, err := wireGuardRoutes(*st, userID, actor, siteID); err != nil {
+				return err
+			}
+			if _, _, err := validateWireGuardSplitDNS(*st, userID, siteID, includeDNS); err != nil {
 				return err
 			}
 			activeCount := 0

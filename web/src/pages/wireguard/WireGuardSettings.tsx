@@ -228,7 +228,7 @@ export function WireGuardSettings({
           <Form.Item
             name="SplitDNSDomainsText"
             label="私有域名后缀（可选，与 DNS 成对配置）"
-            extra="每行或逗号分隔填写 1–16 个受控内网后缀（不含 ~ 前缀，生成配置时自动附加），如 corp.internal。"
+            extra="每行或逗号分隔填写 1–16 个受控内网后缀（不含 ~ 前缀），如 corp.internal；生成的 WireGuard 配置输出 DNS = 10.0.0.53, corp.internal。"
           >
             <Input.TextArea rows={2} placeholder="例如：corp.internal" />
           </Form.Item>

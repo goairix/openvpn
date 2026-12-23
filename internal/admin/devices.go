@@ -45,6 +45,9 @@ func deviceStatusLabel(d domain.Device) string {
 	}
 }
 
+// decodeOptional decodes an optional JSON body on legacy download endpoints without rejecting
+// unknown fields so callers (and realm-isolation tests) probing forged identity fields still
+// have identity derived strictly from the authenticated session.
 func decodeOptional(w http.ResponseWriter, r *http.Request, input any) bool {
 	if r.Body == nil {
 		return true

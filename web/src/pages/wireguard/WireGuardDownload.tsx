@@ -43,6 +43,7 @@ export function WireGuardDownload({
   const showSplitDNS = Boolean(wg.SplitDNSConfigured && wg.CanIncludeDNS)
 
   function handleCreate() {
+    if (busy) return
     const trimmed = deviceName.trim()
     if (!trimmed) return
     setAddOpen(false)
@@ -255,7 +256,7 @@ export function WireGuardDownload({
             WireGuard 隧道地址。
           </Typography.Text>
           <Input
-            maxLength={32}
+            maxLength={40}
             placeholder="例如：iPhone 16"
             value={deviceName}
             onChange={(e) => setDeviceName(e.target.value)}

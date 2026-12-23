@@ -163,4 +163,22 @@ func TestMultiDeviceLifecycleCapLoweringAndIDORProtection(t *testing.T) {
 	if len(listOut.Devices) != 2 || listOut.MaxDevicesPerProtocol != 1 {
 		t.Fatalf("unexpected remaining devices: %+v", listOut)
 	}
+
+	// Rejected WireGuard IncludeDNS request must NOT mint or leak a new device.
+	_ = service.SaveWireGuard(ctx, "local:admin", domain.WireGuardConfig{
+		Enabled:       true,
+		Port:          51820,
+		PublicHost:    "vpn.example.com",
+		TunnelNetwork: netip.MustParsePrefix("10.9.0.0/24"),
+		MTU:           1420,
+	})
+	if rec := send("personal", http.MethodPost, "/api/me/devices", `{"Protocol":"wireguard","Name":"NoLeak","IncludeDNS":true}`, aliceCookie, aliceCSRF); rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for IncludeDNS without SplitDNS configured, got %d %s", rec.Code, rec.Body.String())
+	}
+	listAfter := send("personal", http.MethodGet, "/api/me/devices", "", aliceCookie, "")
+	var listAfterOut struct{ Devices []deviceView }
+	_ = json.Unmarshal(listAfter.Body.Bytes(), &listAfterOut)
+	if len(listAfterOut.Devices) != 2 {
+		t.Fatalf("rejected IncludeDNS leaked a device: %+v", listAfterOut.Devices)
+	}
 }

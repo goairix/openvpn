@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"time"
 
@@ -64,9 +65,8 @@ func serveHTTP(ctx context.Context, cfg config, handler http.Handler) error {
 	return err
 }
 
-func serveMetrics(ctx context.Context, addr string, handler http.Handler) error {
+func serveMetrics(ctx context.Context, ln net.Listener, handler http.Handler) error {
 	server := &http.Server{
-		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -79,7 +79,7 @@ func serveMetrics(ctx context.Context, addr string, handler http.Handler) error 
 		_ = server.Shutdown(shutdown)
 	})
 	defer stop()
-	err := server.ListenAndServe()
+	err := server.Serve(ln)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/publish"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
 	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
@@ -105,6 +108,29 @@ func resolveHistoryStore(options Options) domain.SessionHistoryStore {
 	return nil
 }
 
+// ValidateMetricsListener ensures -metrics-addr is a valid host:port and rejects
+// unauthenticated exposure on non-loopback interfaces.
+func ValidateMetricsListener(address, bearerToken string) error {
+	if strings.TrimSpace(address) == "" {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("invalid metrics listen address %q: %w", address, err)
+	}
+	if bearerToken != "" {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	return fmt.Errorf("metrics listener %q on a non-loopback address requires -metrics-token-file", address)
+}
+
 // LoadMetricsToken reads and validates the optional Prometheus bearer token file (>=16 bytes).
 func LoadMetricsToken(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
@@ -186,19 +212,23 @@ func (a *app) SampleObservability(ctx context.Context, now time.Time, retentionD
 		}
 	}
 
-	// 1. Sample OpenVPN live sessions (never close rows if RPC fails).
+	// 1. Sample OpenVPN live sessions (never close rows or zero gauges if RPC fails).
 	ovCount := 0
+	ovOK := false
 	if a.options.Sessions != nil {
 		if live, sErr := a.options.Sessions(ctx); sErr == nil {
 			ovCount = a.reconcileOpenVPNHistory(ctx, now, live, devMap, userMap)
+			ovOK = true
 		}
 	}
 
-	// 2. Sample WireGuard peers with cumulative delta tracking (never close rows if RPC fails).
+	// 2. Sample WireGuard peers with cumulative delta tracking (never close rows or zero gauges if RPC fails).
 	wgCount := 0
+	wgOK := false
 	if a.options.WireGuardPeers != nil {
 		if peers, pErr := a.options.WireGuardPeers(ctx); pErr == nil {
 			wgCount = a.reconcileWireGuardHistory(ctx, now, peers, devMap, userMap)
+			wgOK = true
 		}
 	}
 
@@ -218,25 +248,31 @@ func (a *app) SampleObservability(ctx context.Context, now time.Time, retentionD
 	// 4. Refresh cached Prometheus metrics snapshot (zero per-scrape gateway RPCs).
 	var desiredVer, activeVer uint64
 	var policyApplied, isolatedCount, gwHealthy int
-	if latest, lErr := a.options.DB.Latest(ctx); lErr == nil {
+	latest, lErr := a.options.DB.Latest(ctx)
+	if lErr == nil {
 		desiredVer = latest.Version
 	}
-	a.mu.Lock()
-	last := a.last
-	a.mu.Unlock()
-	activeVer = last.Active.Version
-	isolatedCount = len(last.Active.Isolated)
-	if last.State == "applied" {
-		policyApplied = 1
-		gwHealthy = 1
-	} else if a.options.Publisher != nil {
+	if a.options.Publisher != nil {
 		if status, stErr := a.options.Publisher.Status(ctx); stErr == nil {
 			activeVer = status.Version
 			isolatedCount = len(status.Isolated)
 			gwHealthy = 1
-			if desiredVer == status.Version && !status.Blocked && !status.ConfigPaused && len(status.Isolated) == 0 {
-				policyApplied = 1
+			if lErr == nil {
+				digest, _ := gateway.SnapshotDigest(latest)
+				if latest.Version == status.Version && digest == status.Digest && !status.Blocked && !status.ConfigPaused && len(status.Isolated) == 0 && publish.RuntimeConfirmed(latest, status) {
+					policyApplied = 1
+				}
 			}
+		}
+	} else {
+		a.mu.Lock()
+		last := a.last
+		a.mu.Unlock()
+		activeVer = last.Active.Version
+		isolatedCount = len(last.Active.Isolated)
+		if last.State == "applied" && (lErr != nil || last.Active.Version == desiredVer) {
+			policyApplied = 1
+			gwHealthy = 1
 		}
 	}
 
@@ -264,8 +300,12 @@ func (a *app) SampleObservability(ctx context.Context, now time.Time, retentionD
 	}
 
 	a.obs.mu.Lock()
-	a.obs.metrics.openVPNActiveSessions = ovCount
-	a.obs.metrics.wireGuardActivePeers = wgCount
+	if ovOK {
+		a.obs.metrics.openVPNActiveSessions = ovCount
+	}
+	if wgOK {
+		a.obs.metrics.wireGuardActivePeers = wgCount
+	}
 	a.obs.metrics.usersEnabled = usersEnabled
 	a.obs.metrics.usersDisabled = usersDisabled
 	a.obs.metrics.devicesOpenVPNActive = ovActive
@@ -350,11 +390,15 @@ func (a *app) reconcileOpenVPNHistory(ctx context.Context, now time.Time, live [
 
 	if a.historyStore != nil {
 		for _, item := range closed {
-			dur := int64(now.Sub(item.connectedAt).Seconds())
+			closedAt := now
+			if !item.lastSeenAt.IsZero() && now.Sub(item.lastSeenAt) > 2*observabilitySampleInterval {
+				closedAt = item.lastSeenAt
+			}
+			dur := int64(closedAt.Sub(item.connectedAt).Seconds())
 			if dur < 0 {
 				dur = 0
 			}
-			_ = a.historyStore.CloseSessionHistory(ctx, item.sessionKey, now, dur, item.bytesRx, item.bytesTx)
+			_ = a.historyStore.CloseSessionHistory(ctx, item.sessionKey, closedAt, dur, item.bytesRx, item.bytesTx)
 		}
 		if needRecovery {
 			_ = a.historyStore.CloseStaleOpenSessions(ctx, domain.ProtocolOpenVPN, activeKeys)
@@ -640,7 +684,7 @@ func (a *app) sessionHistory(w http.ResponseWriter, r *http.Request) {
 	page := 1
 	if raw := strings.TrimSpace(q.Get("page")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			page = parsed
+			page = min(parsed, 100000)
 		}
 	}
 	pageSize := 20

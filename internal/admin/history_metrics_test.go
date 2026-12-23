@@ -130,11 +130,20 @@ func TestObservabilitySamplerSessionHistoryAndCachedMetrics(t *testing.T) {
 		t.Fatalf("/metrics triggered %d gateway RPCs on scrape (must be 0)", rpcCalls.Load()-callsBefore)
 	}
 
-	// 5. LoadMetricsToken rejects short (<16 byte) tokens.
+	// 5. LoadMetricsToken rejects short (<16 byte) tokens; ValidateMetricsListener enforces loopback/token.
 	shortFile := filepath.Join(t.TempDir(), "short-token")
 	_ = os.WriteFile(shortFile, []byte("short"), 0600)
 	if _, err := LoadMetricsToken(shortFile); err == nil {
 		t.Fatal("accepted <16 byte metrics token")
+	}
+	if err := ValidateMetricsListener("0.0.0.0:9100", ""); err == nil {
+		t.Fatal("expected non-loopback metrics listener without token to be rejected")
+	}
+	if err := ValidateMetricsListener("127.0.0.1:9100", ""); err != nil {
+		t.Fatalf("loopback metrics listener without token should be allowed: %v", err)
+	}
+	if err := ValidateMetricsListener("0.0.0.0:9100", "0123456789abcdef"); err != nil {
+		t.Fatalf("non-loopback metrics listener with token should be allowed: %v", err)
 	}
 
 	// 6. GET /api/sessions/history returns paginated JSON.
@@ -156,5 +165,19 @@ func TestObservabilitySamplerSessionHistoryAndCachedMetrics(t *testing.T) {
 	}
 	if err := json.Unmarshal(hRec.Body.Bytes(), &out); err != nil || out.Total != 2 {
 		t.Fatalf("unexpected history response: %+v err=%v", out, err)
+	}
+
+	// 7. Transient RPC error preserves active session gauges instead of resetting to 0.
+	liveSessions = []vpn.Session{{ClientID: "c2", CommonName: "dev-ovpn-1", TunnelIP: "10.8.0.2", RemoteAddress: "198.51.100.2:1234", ConnectedAt: base.Add(10 * time.Minute)}}
+	ovpnErr = false
+	handler.SampleObservability(ctx, base.Add(10*time.Minute), 90)
+	ovpnErr = true
+	handler.SampleObservability(ctx, base.Add(10*time.Minute+30*time.Second), 90)
+	recPreserved := httptest.NewRecorder()
+	reqPreserved := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	reqPreserved.Header.Set("Authorization", "Bearer 0123456789abcdef-secret-token")
+	metrics.ServeHTTP(recPreserved, reqPreserved)
+	if !strings.Contains(recPreserved.Body.String(), "openvpn_active_sessions 1\n") {
+		t.Fatalf("expected active session gauge to be preserved across RPC error, got:\n%s", recPreserved.Body.String())
 	}
 }

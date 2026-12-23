@@ -340,7 +340,7 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       ）；WireGuard 支持在「WireGuard配置」中配置可选内网 DNS
                       与私有域名后缀，仅对已获得对应 DNS 服务器访问授权（全端口或{' '}
                       <Text code>udp:53</Text>）且在个人页手动勾选开启的用户在配置中输出{' '}
-                      <Text code>DNS = ip1, ~corp.internal</Text>（默认关闭）。
+                      <Text code>DNS = 10.0.0.53, corp.internal</Text>（默认关闭）。
                     </li>
                   </ul>
 
@@ -356,13 +356,13 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                         key: 'apple',
                         os: 'macOS / iOS 官方客户端',
                         behavior:
-                          '原生按 ~domain 后缀分流，仅匹配私有域名走内网 DNS，公网解析不受影响。',
+                          '当 AllowedIPs 未包含默认路由时，原生将 DNS 行中的域名后缀映射为按域分流（matchDomains），仅匹配私有域名走内网 DNS，公网解析不受影响。',
                       },
                       {
                         key: 'win-android-linux',
                         os: 'Windows / Android / Linux resolvconf',
                         behavior:
-                          '官方客户端通常忽略 ~ 前缀或将其视为搜索域并接管全局 DNS，因此平台默认关闭，仅建议按需勾选。',
+                          '官方客户端通常将 DNS 服务器作为全局 DNS 并在接口上应用搜索域，开启后可能接管全局 DNS，因此平台默认关闭，仅建议按需勾选。',
                       },
                     ]}
                     columns={[

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -43,6 +44,9 @@ func run(cfg config) error {
 	}
 	metricsToken, err := admin.LoadMetricsToken(cfg.metricsTokenFile)
 	if err != nil {
+		return err
+	}
+	if err := admin.ValidateMetricsListener(cfg.metricsAddr, metricsToken); err != nil {
 		return err
 	}
 	password, err := admin.LoadPassword(cfg.passwordFile)
@@ -128,11 +132,18 @@ func run(cfg config) error {
 		defer close(obsDone)
 		handler.RunObservabilityLoop(ctx, cfg.historyRetentionDays)
 	}()
-	metricsDone := make(chan struct{})
+	var metricsLn net.Listener
 	if cfg.metricsAddr != "" {
+		metricsLn, err = net.Listen("tcp", cfg.metricsAddr)
+		if err != nil {
+			return fmt.Errorf("listen metrics %s: %w", cfg.metricsAddr, err)
+		}
+	}
+	metricsDone := make(chan struct{})
+	if metricsLn != nil {
 		go func() {
 			defer close(metricsDone)
-			if err := serveMetrics(ctx, cfg.metricsAddr, handler.MetricsHandler(metricsToken)); err != nil && ctx.Err() == nil {
+			if err := serveMetrics(ctx, metricsLn, handler.MetricsHandler(metricsToken)); err != nil && ctx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "metrics server: %v\n", err)
 			}
 		}()

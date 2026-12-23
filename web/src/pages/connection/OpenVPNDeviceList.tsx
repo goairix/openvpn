@@ -23,6 +23,7 @@ export function OpenVPNDeviceList({
   const canAdd = !disabled && devices.length < maxDevices
 
   function handleCreate() {
+    if (busy) return
     const trimmed = deviceName.trim()
     if (!trimmed) return
     setAddOpen(false)
@@ -145,7 +146,7 @@ export function OpenVPNDeviceList({
             .ovpn 配置文件。
           </Typography.Text>
           <Input
-            maxLength={32}
+            maxLength={40}
             placeholder="例如：MacBook Pro"
             value={deviceName}
             onChange={(e) => setDeviceName(e.target.value)}
