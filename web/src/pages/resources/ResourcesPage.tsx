@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Alert, Button, Card, Popconfirm, Space, Tabs, Typography } from 'antd'
+import { Alert, Button, Card, Popconfirm, Space, Tabs, Tag, Typography } from 'antd'
+import type { PortRule } from '@/api/types'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { GridTable } from '@/components/GridTable'
@@ -9,6 +10,11 @@ import { useAction } from '@/shared/useAction'
 import { GrantForm } from '@/pages/resources/GrantForm'
 import { GrantsTable } from '@/pages/resources/GrantsTable'
 import { ResourceForm, type ResourceDraft } from '@/pages/resources/ResourceForm'
+
+const formatPortRule = (rule: PortRule) =>
+  rule.From === rule.To
+    ? `${rule.Protocol}:${rule.From}`
+    : `${rule.Protocol}:${rule.From}-${rule.To}`
 
 export function ResourcesPage({ page }: { page: PageInfo }) {
   const { data, mutate } = useAdminData()
@@ -33,6 +39,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     .filter(([id, addresses]) => matchesSearch(search, names[id] || id, ...addresses))
     .map(([id, addresses]) => {
       const siteID = state?.ResourceSites?.[id] || ''
+      const ports = state?.ResourcePorts?.[id] || []
       return {
         id,
         cells: [
@@ -44,6 +51,20 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                 {value}
               </Typography.Text>
             ))}
+            {ports.length > 0 ? (
+              <Space size={4} wrap>
+                {ports.map((rule) => {
+                  const text = formatPortRule(rule)
+                  return (
+                    <Tag color="blue" key={text}>
+                      {text}
+                    </Tag>
+                  )
+                })}
+              </Space>
+            ) : (
+              <Typography.Text type="secondary">全部协议与端口</Typography.Text>
+            )}
             {state?.ResourceAccessAddresses?.[id]?.map((value) => (
               <Typography.Text key={value}>VPN 访问：{value}</Typography.Text>
             ))}
@@ -52,7 +73,13 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
             <Button
               type="link"
               onClick={() =>
-                edit({ id, Name: names[id] || '', SiteID: siteID, Addresses: addresses.join('\n') })
+                edit({
+                  id,
+                  Name: names[id] || '',
+                  SiteID: siteID,
+                  Addresses: addresses.join('\n'),
+                  Ports: ports.map(formatPortRule).join('\n'),
+                })
               }
             >
               编辑
@@ -78,7 +105,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
           type="primary"
           icon={<Icon name="plus" />}
           onClick={() => {
-            if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '' })
+            if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '', Ports: '' })
             else {
               clear()
               setSaved(false)

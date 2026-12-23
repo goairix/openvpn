@@ -106,7 +106,7 @@ func (s diagnosticsSource) collect(ctx context.Context) Diagnostics {
 		if json.Unmarshal(data, &pub) == nil {
 			out.Firewall.NAT = pub.Snapshot.NAT
 			for _, d := range pub.Snapshot.Devices {
-				if len(d.Destinations) > 0 {
+				if len(d.Destinations) > 0 || len(d.PortRules) > 0 {
 					out.Firewall.AuthorizedDevices++
 				}
 			}

@@ -80,6 +80,9 @@ func managementView(state domain.State, user domain.User) map[string]any {
 	}
 	if user.Can(domain.ModuleResources) {
 		data["Resources"], data["ResourceNames"], data["Grants"] = state.Resources, state.ResourceNames, state.Grants
+		if len(state.ResourcePorts) > 0 {
+			data["ResourcePorts"] = state.ResourcePorts
+		}
 		names := map[string]string{}
 		options := make([]map[string]any, 0)
 		for id, site := range state.Sites {

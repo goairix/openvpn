@@ -4,7 +4,13 @@ import { splitAddresses } from '@/shared/addressInput'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
-export type ResourceDraft = { id?: string; Name: string; SiteID: string; Addresses: string }
+export type ResourceDraft = {
+  id?: string
+  Name: string
+  SiteID: string
+  Addresses: string
+  Ports: string
+}
 
 export function ResourceForm({
   draft,
@@ -25,7 +31,7 @@ export function ResourceForm({
   const selectedNode = data?.SiteOptions?.find((node) => node.ID === selectedNodeID)
   const nodes = Object.entries(data?.SiteNames || {}).map(([value, label]) => ({ value, label }))
 
-  const submit = ({ Name, SiteID, Addresses }: ResourceDraft) =>
+  const submit = ({ Name, SiteID, Addresses, Ports }: ResourceDraft) =>
     void act(async () => {
       await save(
         draft.id ? 'resources/' + encodeURIComponent(draft.id) : 'resources',
@@ -34,6 +40,10 @@ export function ResourceForm({
           Name,
           SiteID: SiteID || '',
           Addresses: splitAddresses(Addresses),
+          Ports: (Ports || '')
+            .split(/[\n;\s]+/)
+            .map((item) => item.trim())
+            .filter(Boolean),
         },
       )
       onSaved()
@@ -79,6 +89,16 @@ export function ResourceForm({
             readOnly={selectedNode?.AccessMode === 'tunnel'}
             rows={5}
             placeholder={'10.20.0.0/24\n10.30.0.8'}
+          />
+        </Form.Item>
+        <Form.Item
+          name="Ports"
+          label="端口与协议限制（可选）"
+          extra="留空表示不限制协议和端口；填写格式如 tcp:5432、tcp:80,443、tcp:8000-8080 或 udp:53（每行一条）。"
+        >
+          <Input.TextArea
+            rows={3}
+            placeholder={'留空表示允许全部端口\n例如：\ntcp:5432\ntcp:8000-8080'}
           />
         </Form.Item>
       </Form>

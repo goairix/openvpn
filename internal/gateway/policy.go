@@ -203,6 +203,50 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 				device.Destinations = append(device.Destinations, prefix)
 			}
 		}
+		if len(device.PortRules) > 0 {
+			rules := make([]domain.PortDestination, len(device.PortRules))
+			for i, rule := range device.PortRules {
+				if !rule.Prefix.IsValid() || !rule.Prefix.Addr().Is4() {
+					return Snapshot{}, "", fmt.Errorf("invalid port rule destination %s", rule.Prefix)
+				}
+				if err := (domain.PortRule{Protocol: rule.Protocol, From: rule.From, To: rule.To}).Validate(); err != nil {
+					return Snapshot{}, "", err
+				}
+				rule.Prefix = rule.Prefix.Masked()
+				rules[i] = rule
+			}
+			slices.SortFunc(rules, func(a, b domain.PortDestination) int {
+				if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+					return c
+				}
+				if a.Prefix.Bits() != b.Prefix.Bits() {
+					return a.Prefix.Bits() - b.Prefix.Bits()
+				}
+				if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
+					return c
+				}
+				if a.From != b.From {
+					return int(a.From) - int(b.From)
+				}
+				return int(a.To) - int(b.To)
+			})
+			dedup := rules[:0]
+			for _, rule := range rules {
+				if len(dedup) > 0 {
+					last := &dedup[len(dedup)-1]
+					if last.Prefix == rule.Prefix && last.Protocol == rule.Protocol && int(rule.From) <= int(last.To)+1 {
+						if rule.To > last.To {
+							last.To = rule.To
+						}
+						continue
+					}
+				}
+				dedup = append(dedup, rule)
+			}
+			device.PortRules = dedup
+		} else {
+			device.PortRules = nil
+		}
 		devices[index] = device
 	}
 	slices.SortFunc(devices, func(a, b DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })

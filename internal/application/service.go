@@ -71,7 +71,7 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 		}
 		snapshot, err := policy.BuildSnapshot(version, policy.State{
 			WireGuard: state.WireGuard, Users: users, Devices: state.Devices, DepartmentParents: state.DepartmentParents,
-			Resources: state.Resources, Grants: state.Grants, Sites: state.Sites, ResourceSites: state.ResourceSites,
+			Resources: state.Resources, ResourcePorts: state.ResourcePorts, Grants: state.Grants, Sites: state.Sites, ResourceSites: state.ResourceSites,
 		})
 		snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
 		return snapshot, err

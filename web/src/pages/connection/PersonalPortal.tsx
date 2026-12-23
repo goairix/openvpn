@@ -166,6 +166,17 @@ export function PersonalPortal({
                     {resource.Addresses.map((address) => (
                       <Tag key={address}>{address}</Tag>
                     ))}
+                    {resource.Ports?.map((rule) => {
+                      const label =
+                        rule.From === rule.To
+                          ? `${rule.Protocol}:${rule.From}`
+                          : `${rule.Protocol}:${rule.From}-${rule.To}`
+                      return (
+                        <Tag color="blue" key={label}>
+                          {label}
+                        </Tag>
+                      )
+                    })}
                   </div>
                 </details>
               ))}

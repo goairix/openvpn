@@ -46,6 +46,7 @@ type State struct {
 	Groups            map[string]string
 	Memberships       map[string]Membership
 	Resources         map[string]ResourceAddresses
+	ResourcePorts     map[string][]PortRule `json:",omitempty"`
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
@@ -140,6 +141,7 @@ type DevicePolicy struct {
 	Protocol     VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
 	Destinations []netip.Prefix
+	PortRules    []PortDestination `json:",omitempty"`
 }
 
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.

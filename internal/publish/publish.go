@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/gateway"
 )
 
@@ -105,20 +107,75 @@ func (p *Publisher) PublishLatest(ctx context.Context) Result {
 }
 
 func devicesLosingAccess(previous, desired gateway.Snapshot) []netip.Addr {
-	current := make(map[netip.Addr][]netip.Prefix)
+	currentL3 := make(map[netip.Addr][]netip.Prefix)
+	currentL4 := make(map[netip.Addr][]domain.PortDestination)
 	for _, device := range desired.Devices {
-		current[device.TunnelIP] = device.Destinations
+		currentL3[device.TunnelIP] = device.Destinations
+		currentL4[device.TunnelIP] = device.PortRules
 	}
 	var ips []netip.Addr
 	for _, device := range previous.Devices {
+		lost := false
 		for _, prefix := range device.Destinations {
-			if !covered(prefix, current[device.TunnelIP]) {
-				ips = append(ips, device.TunnelIP)
+			if !covered(prefix, currentL3[device.TunnelIP]) {
+				lost = true
 				break
 			}
 		}
+		if !lost {
+			for _, rule := range device.PortRules {
+				if !portRuleCovered(rule, currentL3[device.TunnelIP], currentL4[device.TunnelIP]) {
+					lost = true
+					break
+				}
+			}
+		}
+		if lost {
+			ips = append(ips, device.TunnelIP)
+		}
 	}
 	return ips
+}
+
+func portRuleCovered(rule domain.PortDestination, allowedL3 []netip.Prefix, allowedL4 []domain.PortDestination) bool {
+	if covered(rule.Prefix, allowedL3) {
+		return true
+	}
+	// Collect desired L4 rules whose protocol matches and whose prefix covers rule.Prefix,
+	// then verify their merged port intervals cover [rule.From, rule.To].
+	type span struct{ from, to uint16 }
+	var spans []span
+	for _, candidate := range allowedL4 {
+		if candidate.Protocol != rule.Protocol {
+			continue
+		}
+		if candidate.Prefix.Bits() <= rule.Prefix.Bits() && candidate.Prefix.Contains(rule.Prefix.Addr()) {
+			spans = append(spans, span{candidate.From, candidate.To})
+		}
+	}
+	if len(spans) == 0 {
+		return false
+	}
+	slices.SortFunc(spans, func(a, b span) int {
+		if a.from != b.from {
+			return int(a.from) - int(b.from)
+		}
+		return int(a.to) - int(b.to)
+	})
+	cursor := int(rule.From)
+	for _, s := range spans {
+		if int(s.to) < cursor {
+			continue
+		}
+		if int(s.from) > cursor {
+			return false
+		}
+		cursor = int(s.to) + 1
+		if cursor > int(rule.To) {
+			return true
+		}
+	}
+	return cursor > int(rule.To)
 }
 
 // A previous range can still be covered by multiple smaller authorized ranges.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/goairix/openvpn/internal/domain"
@@ -40,6 +41,7 @@ type State struct {
 	// DepartmentParents maps each known department to its parent. Roots use an empty parent.
 	DepartmentParents map[string]string
 	Resources         map[string]domain.ResourceAddresses
+	ResourcePorts     map[string][]domain.PortRule
 	Grants            []Grant
 }
 
@@ -126,6 +128,8 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 		return gateway.Snapshot{}, err
 	}
 	userAccess := make(map[string][]netip.Prefix)
+	userPorts := make(map[string][]domain.PortDestination)
+	userRoutes := make(map[string][]netip.Prefix)
 	for _, user := range state.Users {
 		if !user.Enabled {
 			continue
@@ -135,6 +139,8 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 			return gateway.Snapshot{}, err
 		}
 		destinations := make([]netip.Prefix, 0, len(ids))
+		var portRules []domain.PortDestination
+		allPrefixes := make([]netip.Prefix, 0, len(ids))
 		for _, id := range ids {
 			if owner := state.ResourceSites[id]; owner != "" {
 				site := state.Sites[owner]
@@ -142,15 +148,43 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 					continue
 				}
 			}
+			rules := state.ResourcePorts[id]
+			for _, rule := range rules {
+				if err := rule.Validate(); err != nil {
+					return gateway.Snapshot{}, err
+				}
+			}
 			for _, real := range state.Resources[id] {
 				access, err := state.Sites[state.ResourceSites[id]].AccessPrefix(real)
 				if err != nil {
 					return gateway.Snapshot{}, err
 				}
-				destinations = append(destinations, access)
+				allPrefixes = append(allPrefixes, access)
+				if len(rules) == 0 {
+					destinations = append(destinations, access)
+					continue
+				}
+				for _, rule := range rules {
+					portRules = append(portRules, domain.PortDestination{
+						Prefix:   access,
+						Protocol: rule.Protocol,
+						From:     rule.From,
+						To:       rule.To,
+					})
+				}
 			}
 		}
-		userAccess[user.ID] = compactPrefixes(destinations)
+		compactedL3 := compactPrefixes(destinations)
+		filteredL4 := make([]domain.PortDestination, 0, len(portRules))
+		for _, rule := range portRules {
+			if prefixCoveredByAny(rule.Prefix, compactedL3) {
+				continue
+			}
+			filteredL4 = append(filteredL4, rule)
+		}
+		userAccess[user.ID] = compactedL3
+		userPorts[user.ID] = compactPortDestinations(filteredL4)
+		userRoutes[user.ID] = compactPrefixes(allPrefixes)
 	}
 	snapshot := gateway.Snapshot{Version: version}
 	if state.WireGuard != nil {
@@ -162,7 +196,12 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
 	for _, device := range state.Devices {
 		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" && device.Enabled && !device.Pending && !device.Revoked && protocolEnabled(device) && enabled {
-			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{Protocol: device.Protocol, TunnelIP: device.TunnelIP, Destinations: destinations})
+			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{
+				Protocol:     device.Protocol,
+				TunnelIP:     device.TunnelIP,
+				Destinations: destinations,
+				PortRules:    userPorts[device.UserID],
+			})
 		}
 	}
 	if snapshot.WireGuard != nil && snapshot.WireGuard.Config.Enabled {
@@ -182,7 +221,7 @@ func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
 				peer.AccessMode = site.AccessMode
 				peer.SitePrefixes = site.Prefixes
 			} else {
-				peer.Destinations = slices.Clone(userAccess[d.UserID])
+				peer.Destinations = slices.Clone(userRoutes[d.UserID])
 				if _, enabled := userAccess[d.UserID]; !enabled {
 					continue
 				}
@@ -233,6 +272,7 @@ type Resource struct {
 	ID         string
 	Name       string
 	Addresses  domain.ResourceAddresses
+	Ports      []domain.PortRule `json:",omitempty"`
 }
 
 // UserResources returns authorized resources without merging distinct resource IDs.
@@ -262,7 +302,7 @@ func UserResources(state domain.State, user domain.User) ([]Resource, error) {
 		if name == "" {
 			name = id
 		}
-		row := Resource{ID: id, Name: name, Addresses: slices.Clone(addresses)}
+		row := Resource{ID: id, Name: name, Addresses: slices.Clone(addresses), Ports: slices.Clone(state.ResourcePorts[id])}
 		if owner := state.ResourceSites[id]; owner != "" {
 			if len(state.Sites[owner].Mappings) > 0 {
 				row.RealAddresses = slices.Clone(addresses)
@@ -311,4 +351,121 @@ func NormalizeResources(values []string) (domain.ResourceAddresses, error) {
 		}
 	}
 	return result, nil
+}
+
+// ParsePortRules parses optional L4 rule strings such as "tcp:5432", "tcp:8000-8080",
+// "udp:53", or "5432/tcp" into a validated, deduplicated slice.
+func ParsePortRules(values []string) ([]domain.PortRule, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	var rules []domain.PortRule
+	for _, raw := range values {
+		token := strings.ToLower(strings.TrimSpace(raw))
+		if token == "" {
+			continue
+		}
+		var proto, portSpec string
+		switch {
+		case strings.Contains(token, ":"):
+			parts := strings.SplitN(token, ":", 2)
+			proto, portSpec = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		case strings.Contains(token, "/"):
+			parts := strings.SplitN(token, "/", 2)
+			portSpec, proto = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		default:
+			return nil, fmt.Errorf("invalid port rule %q (use tcp:5432 or udp:53)", raw)
+		}
+		if proto != "tcp" && proto != "udp" {
+			return nil, fmt.Errorf("unsupported protocol %q (expected tcp or udp)", proto)
+		}
+		for _, segment := range strings.Split(portSpec, ",") {
+			segment = strings.TrimSpace(segment)
+			if segment == "" {
+				continue
+			}
+			var from, to uint16
+			if strings.Contains(segment, "-") {
+				bounds := strings.SplitN(segment, "-", 2)
+				f, err1 := parsePort(bounds[0])
+				t, err2 := parsePort(bounds[1])
+				if err1 != nil || err2 != nil || f > t {
+					return nil, fmt.Errorf("invalid port range %q", raw)
+				}
+				from, to = f, t
+			} else {
+				p, err := parsePort(segment)
+				if err != nil {
+					return nil, fmt.Errorf("invalid port %q", raw)
+				}
+				from, to = p, p
+			}
+			rule := domain.PortRule{Protocol: proto, From: from, To: to}
+			if !slices.Contains(rules, rule) {
+				rules = append(rules, rule)
+			}
+		}
+	}
+	slices.SortFunc(rules, func(a, b domain.PortRule) int {
+		if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
+			return c
+		}
+		if a.From != b.From {
+			return int(a.From) - int(b.From)
+		}
+		return int(a.To) - int(b.To)
+	})
+	return rules, nil
+}
+
+func parsePort(raw string) (uint16, error) {
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 1 || v > 65535 {
+		return 0, fmt.Errorf("invalid port %q", raw)
+	}
+	return uint16(v), nil
+}
+
+func prefixCoveredByAny(target netip.Prefix, allowed []netip.Prefix) bool {
+	for _, candidate := range allowed {
+		if candidate.Bits() <= target.Bits() && candidate.Contains(target.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
+func compactPortDestinations(rules []domain.PortDestination) []domain.PortDestination {
+	if len(rules) == 0 {
+		return nil
+	}
+	slices.SortFunc(rules, func(a, b domain.PortDestination) int {
+		if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+			return c
+		}
+		if a.Prefix.Bits() != b.Prefix.Bits() {
+			return a.Prefix.Bits() - b.Prefix.Bits()
+		}
+		if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
+			return c
+		}
+		if a.From != b.From {
+			return int(a.From) - int(b.From)
+		}
+		return int(a.To) - int(b.To)
+	})
+	out := make([]domain.PortDestination, 0, len(rules))
+	for _, rule := range rules {
+		if len(out) > 0 {
+			last := &out[len(out)-1]
+			if last.Prefix == rule.Prefix && last.Protocol == rule.Protocol && int(rule.From) <= int(last.To)+1 {
+				if rule.To > last.To {
+					last.To = rule.To
+				}
+				continue
+			}
+		}
+		out = append(out, rule)
+	}
+	return out
 }

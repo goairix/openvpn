@@ -11,10 +11,13 @@ export type User = UserSummary & {
   NeedsReview: boolean
   SourceDisabled: boolean
 }
+export type PortRule = { Protocol: 'tcp' | 'udp'; From: number; To: number }
+
 export type Resource = {
   ID: string
   Name: string
   Addresses: string[]
+  Ports?: PortRule[]
   RealAddresses?: string[]
   NodeName?: string
   AccessMode?: 'lan' | 'tunnel'
@@ -41,6 +44,7 @@ export type AdminState = {
     ResourceSites?: Record<string, string>
     Users?: (User | UserSummary)[] | null
     Resources?: Record<string, string[]> | null
+    ResourcePorts?: Record<string, PortRule[]> | null
     ResourceNames?: Record<string, string> | null
     DepartmentParents?: Record<string, string> | null
     DepartmentNames?: Record<string, string> | null

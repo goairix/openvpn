@@ -442,6 +442,7 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name, Address, SiteID string
 		Addresses             []string
+		Ports                 []string
 	}
 	if !decode(w, r, &input) {
 		return
@@ -453,6 +454,11 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 	addresses, err := policy.NormalizeResources(input.Addresses)
 	if (err != nil && !(len(input.Addresses) == 0 && input.SiteID != "")) || input.Name == "" || len(input.Name) > 120 {
 		fail(w, 400, errors.New("请输入资源名称和有效 IPv4 地址或网段"))
+		return
+	}
+	ports, err := policy.ParsePortRules(input.Ports)
+	if err != nil {
+		fail(w, 400, errors.New("端口规则无效，请使用 tcp:5432、tcp:8000-8080 或 udp:53 格式"))
 		return
 	}
 	id := r.PathValue("id")
@@ -501,6 +507,14 @@ func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
 		} else {
 			state.ResourceSites[id] = input.SiteID
 		}
+		if len(ports) == 0 {
+			delete(state.ResourcePorts, id)
+		} else {
+			if state.ResourcePorts == nil {
+				state.ResourcePorts = make(map[string][]domain.PortRule)
+			}
+			state.ResourcePorts[id] = ports
+		}
 		return nil
 	})
 }
@@ -511,6 +525,7 @@ func (a *app) removeResource(w http.ResponseWriter, r *http.Request) {
 		delete(state.Resources, id)
 		delete(state.ResourceNames, id)
 		delete(state.ResourceSites, id)
+		delete(state.ResourcePorts, id)
 		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant.ResourceID == id })
 		return nil
 	})

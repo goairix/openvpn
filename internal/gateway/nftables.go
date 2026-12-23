@@ -80,7 +80,7 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		writePrefixSet(&rules, "site_networks", all)
 		rules.WriteString(" chain site_forward {\n ip saddr @isolated drop\n ip daddr @isolated drop\n")
 		for n, d := range snapshot.Devices {
-			if len(d.Destinations) == 0 {
+			if len(d.Destinations) == 0 && len(d.PortRules) == 0 {
 				continue
 			}
 			for j, site := range snapshot.Sites {
@@ -88,8 +88,15 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				if len(site.Mappings) > 0 {
 					target = domain.MappingInterface(site.MappingPort)
 				}
-				fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d accept\n", source, target, d.TunnelIP, j, n)
-				fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
+				if len(d.Destinations) > 0 {
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d accept\n", source, target, d.TunnelIP, j, n)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
+				}
+				for _, pr := range d.PortRules {
+					ports := formatNFTPort(pr.From, pr.To)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr %s %s dport %s accept\n", source, target, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr %s %s sport %s accept\n", target, source, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports)
+				}
 			}
 		}
 		rules.WriteString(" drop\n }\n")
@@ -112,12 +119,19 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	}
 	rules.WriteString(" iifname \"wgm-*\" drop\n oifname \"wgm-*\" drop\n")
 	for n, d := range snapshot.Devices {
-		if len(d.Destinations) == 0 {
+		if len(d.Destinations) == 0 && len(d.PortRules) == 0 {
 			continue
 		}
 		iface := interfaces.name(d.Protocol)
-		fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, d.TunnelIP, n)
-		fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
+		if len(d.Destinations) > 0 {
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, d.TunnelIP, n)
+			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
+		}
+		for _, pr := range d.PortRules {
+			ports := formatNFTPort(pr.From, pr.To)
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr %s %s dport %s accept\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports)
+			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr %s %s sport %s accept\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports)
+		}
 	}
 	for _, iface := range managedNames {
 		fmt.Fprintf(&rules, " iifname %q drop\n oifname %q drop\n", iface, iface)
@@ -126,19 +140,35 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	if snapshot.NAT {
 		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
 		for n, d := range snapshot.Devices {
-			if len(d.Destinations) == 0 || d.Protocol == domain.ProtocolWireGuard {
+			if (len(d.Destinations) == 0 && len(d.PortRules) == 0) || d.Protocol == domain.ProtocolWireGuard {
 				continue
 			}
-			fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
-			for _, iface := range managedNames {
-				fmt.Fprintf(&rules, " oifname != %q", iface)
+			if len(d.Destinations) > 0 {
+				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+				for _, iface := range managedNames {
+					fmt.Fprintf(&rules, " oifname != %q", iface)
+				}
+				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
 			}
-			fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
+			for _, pr := range d.PortRules {
+				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+				for _, iface := range managedNames {
+					fmt.Fprintf(&rules, " oifname != %q", iface)
+				}
+				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr %s %s dport %s masquerade\n", d.TunnelIP, pr.Prefix, pr.Protocol, formatNFTPort(pr.From, pr.To))
+			}
 		}
 		rules.WriteString(" }\n")
 	}
 	rules.WriteString("}\n")
 	return rules.String(), PolicyStatus{Version: snapshot.Version, Digest: digest}, nil
+}
+
+func formatNFTPort(from, to uint16) string {
+	if from == to {
+		return strconv.FormatUint(uint64(from), 10)
+	}
+	return fmt.Sprintf("%d-%d", from, to)
 }
 
 func writePrefixSet(b *strings.Builder, name string, prefixes []netip.Prefix) {
