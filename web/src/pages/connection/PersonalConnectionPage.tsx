@@ -1,20 +1,51 @@
+import { useState } from 'react'
 import { useSession } from '@/auth/sessionContext'
+import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
 import { PersonalPortal } from '@/pages/connection/PersonalPortal'
 import { useConnectionActions } from '@/pages/connection/useConnectionActions'
+import { WireGuardQRModal } from '@/pages/wireguard/WireGuardQRModal'
 
 export function PersonalConnectionPage() {
   const { error: sessionError } = useSession()
-  const { me, busy, error, logout, downloadOpenVPN, downloadWireGuard, revokeWireGuard } =
-    useConnectionActions()
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [notice, setNotice] = useState('')
+  const {
+    me,
+    busy,
+    error,
+    logout,
+    changePassword,
+    qrConfig,
+    closeQR,
+    downloadOpenVPN,
+    downloadWireGuard,
+    openWireGuardQR,
+    revokeWireGuard,
+  } = useConnectionActions()
   return (
-    <PersonalPortal
-      me={me}
-      busy={busy}
-      error={error || sessionError}
-      onDownload={downloadOpenVPN}
-      onLogout={logout}
-      onDownloadWireGuard={downloadWireGuard}
-      onRevokeWireGuard={revokeWireGuard}
-    />
+    <>
+      <PersonalPortal
+        me={me}
+        busy={busy}
+        error={error || sessionError}
+        notice={notice}
+        onDownload={downloadOpenVPN}
+        onLogout={logout}
+        onChangePassword={() => {
+          setNotice('')
+          setPasswordOpen(true)
+        }}
+        onDownloadWireGuard={downloadWireGuard}
+        onShowWireGuardQR={openWireGuardQR}
+        onRevokeWireGuard={revokeWireGuard}
+      />
+      <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
+      <ChangePasswordModal
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+        onSubmit={changePassword}
+        onSuccess={() => setNotice('密码已修改，其他设备的已有会话已失效。')}
+      />
+    </>
   )
 }

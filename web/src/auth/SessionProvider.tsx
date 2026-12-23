@@ -7,15 +7,23 @@ import {
   type ApiRequest,
   type SessionRealm,
 } from '@/api/client'
-import type { MyVPN } from '@/api/types'
+import type { MyVPN, User } from '@/api/types'
 import { useAction } from '@/shared/useAction'
 import { usePolling } from '@/shared/usePolling'
 import { LoginPage } from '@/pages/login/LoginPage'
+import { ForcePasswordChangeCard } from '@/pages/connection/ChangePasswordModal'
 import type { LoginValues } from '@/auth/types'
 import { SessionContext } from '@/auth/sessionContext'
 
+type SessionState = {
+  token: string
+  controller: AbortController
+  mustChangePassword: boolean
+  username?: string
+}
+
 export function SessionProvider({ realm, children }: { realm: SessionRealm; children: ReactNode }) {
-  const [session, setSession] = useState<{ token: string; controller: AbortController }>()
+  const [session, setSession] = useState<SessionState>()
   const [me, setMe] = useState<MyVPN>()
   const [booting, setBooting] = useState(true)
   const [error, setError] = useState('')
@@ -32,12 +40,12 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
     setError('')
   }, [])
 
-  const begin = useCallback((token: string) => {
+  const begin = useCallback((token: string, mustChangePassword = false, username?: string) => {
     activeSession.current?.abort()
     const controller = new AbortController()
     activeSession.current = controller
     pending.current = null
-    setSession({ token, controller })
+    setSession({ token, controller, mustChangePassword, username })
   }, [])
 
   const bootstrap = useCallback(
@@ -54,8 +62,15 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
           undefined,
           signal,
         )
-        const result: { CSRF: string } = await response.json()
-        if (!signal.aborted) begin(result.CSRF)
+        const result: { CSRF: string; MustChangePassword?: boolean; User?: User } =
+          await response.json()
+        if (!signal.aborted) {
+          begin(
+            result.CSRF,
+            Boolean(result.MustChangePassword || result.User?.MustChangePassword),
+            result.User?.Username,
+          )
+        }
       } catch (failure) {
         if (!signal.aborted && !(failure instanceof ApiError && failure.status === 401)) {
           setError(errorMessage(failure, '无法读取登录状态'))
@@ -79,6 +94,9 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
 
   const sessionController = session?.controller
   const csrf = session?.token
+  const mustChangePassword = Boolean(session?.mustChangePassword)
+  const readyForProfile = Boolean(csrf) && !mustChangePassword
+
   const request = useCallback<ApiRequest>(
     async (path, method, body, headers, signal) => {
       if (!csrf || !sessionController || sessionController.signal.aborted)
@@ -103,23 +121,23 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
 
   const refresh = useCallback(
     (restart = false) => {
-      if (!sessionController || activeSession.current !== sessionController)
+      if (!sessionController || activeSession.current !== sessionController || mustChangePassword)
         return Promise.resolve()
       if (pending.current && !restart) return pending.current.work
       pending.current?.controller.abort()
       const controller = new AbortController()
-      const session = sessionController
+      const currentSession = sessionController
       const work = async () => {
         try {
           const next: MyVPN = await (
             await request('me', 'GET', undefined, undefined, controller.signal)
           ).json()
-          if (!controller.signal.aborted && activeSession.current === session) {
+          if (!controller.signal.aborted && activeSession.current === currentSession) {
             setMe(next)
             setError('')
           }
         } catch (failure) {
-          if (!controller.signal.aborted && activeSession.current === session)
+          if (!controller.signal.aborted && activeSession.current === currentSession)
             setError(errorMessage(failure, '页面加载失败'))
           throw failure
         }
@@ -130,27 +148,59 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
       pending.current = { controller, work: result }
       return result
     },
-    [request, sessionController],
+    [mustChangePassword, request, sessionController],
   )
 
   useEffect(() => {
-    if (csrf) void refresh().catch(() => {})
-  }, [csrf, refresh])
-  usePolling(refresh, Boolean(csrf), true)
+    if (readyForProfile) void refresh().catch(() => {})
+  }, [readyForProfile, refresh])
+  usePolling(refresh, readyForProfile, true)
 
   const login = (values: LoginValues) =>
     void act(async () => {
-      const result: { CSRF: string } = await (
+      const result: { CSRF: string; MustChangePassword?: boolean; User?: User } = await (
         await apiRequest(realm, undefined, 'session', 'POST', values)
       ).json()
-      begin(result.CSRF)
+      begin(
+        result.CSRF,
+        Boolean(result.MustChangePassword || result.User?.MustChangePassword),
+        result.User?.Username,
+      )
     })
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!csrf) throw new Error('登录状态已失效，请重新登录')
+      // Abort any in-flight /api/me polls before rotating the password and session token.
+      pending.current?.controller.abort()
+      pending.current = null
+      const result: { CSRF: string; User?: User } = await (
+        await apiRequest(realm, csrf, 'me/password', 'PUT', {
+          CurrentPassword: currentPassword,
+          NewPassword: newPassword,
+        })
+      ).json()
+      begin(result.CSRF, false, result.User?.Username ?? session?.username)
+    },
+    [begin, csrf, realm, session?.username],
+  )
 
   const logout = () =>
     void act(async () => {
       await request('session', 'DELETE')
       reset()
     })
+
+  if (csrf && mustChangePassword) {
+    return (
+      <ForcePasswordChangeCard
+        username={session?.username}
+        onSubmit={changePassword}
+        onLogout={logout}
+        logoutBusy={busy}
+      />
+    )
+  }
 
   if (booting || (!csrf && error) || (csrf && !me)) {
     return (
@@ -193,7 +243,9 @@ export function SessionProvider({ realm, children }: { realm: SessionRealm; chil
     return <LoginPage realm={realm} busy={busy} error={actionError} onLogin={login} />
 
   return (
-    <SessionContext.Provider value={{ me, request, refresh, logout, error: actionError || error }}>
+    <SessionContext.Provider
+      value={{ me, request, refresh, changePassword, logout, error: actionError || error }}
+    >
       {children}
     </SessionContext.Provider>
   )

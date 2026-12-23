@@ -1,23 +1,62 @@
+import { useState } from 'react'
 import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd'
 import type { Resource } from '@/api/types'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { Icon } from '@/components/ui'
+import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
+import { WireGuardQRModal } from '@/pages/wireguard/WireGuardQRModal'
 import { useConnectionActions } from '@/pages/connection/useConnectionActions'
 
 export function AdminConnectionPage({ page }: { page: PageInfo }) {
   const { refresh } = useAdminData()
-  const { me, busy, error, downloadOpenVPN, downloadWireGuard, revokeWireGuard } =
-    useConnectionActions(refresh)
+  const [passwordOpen, setPasswordOpen] = useState(false)
+  const [notice, setNotice] = useState('')
+  const {
+    me,
+    busy,
+    error,
+    changePassword,
+    qrConfig,
+    closeQR,
+    downloadOpenVPN,
+    downloadWireGuard,
+    openWireGuardQR,
+    revokeWireGuard,
+  } = useConnectionActions(refresh)
   return (
-    <AdminPage page={page}>
+    <AdminPage
+      page={page}
+      actions={
+        !me.User.Source ? (
+          <Button
+            onClick={() => {
+              setNotice('')
+              setPasswordOpen(true)
+            }}
+            disabled={busy}
+          >
+            修改密码
+          </Button>
+        ) : undefined
+      }
+    >
+      {notice && <Alert type="success" showIcon title={notice} />}
       {error && <Alert type="error" showIcon title={error} />}
       <WireGuardDownload
         me={me}
         busy={busy}
         onDownload={downloadWireGuard}
+        onShowQR={openWireGuardQR}
         onRevoke={revokeWireGuard}
+      />
+      <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
+      <ChangePasswordModal
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+        onSubmit={changePassword}
+        onSuccess={() => setNotice('密码已修改，其他设备的已有会话已失效。')}
       />
       <Card
         className="connection-card"

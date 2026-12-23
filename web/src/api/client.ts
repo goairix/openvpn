@@ -12,6 +12,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly code?: string,
   ) {
     super(message)
   }
@@ -43,7 +44,11 @@ export async function apiRequest(
   })
   if (!response.ok) {
     const result = await response.json().catch(() => null)
-    throw new ApiError(response.status, result?.Error || '请求失败（' + response.status + '）')
+    throw new ApiError(
+      response.status,
+      result?.Error || '请求失败（' + response.status + '）',
+      result?.Code,
+    )
   }
   return response
 }

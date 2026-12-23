@@ -10,6 +10,7 @@ export type User = UserSummary & {
   Enabled: boolean
   NeedsReview: boolean
   SourceDisabled: boolean
+  MustChangePassword?: boolean
 }
 export type PortRule = { Protocol: 'tcp' | 'udp'; From: number; To: number }
 
@@ -29,7 +30,88 @@ export type MyVPN = {
   OpenVPN?: { CertExpiresAt?: string; ExpiringSoon?: boolean }
   WireGuard?: { Configured: boolean; CredentialState: string; RoutesNeedUpdate: boolean }
 }
-export type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
+export type Grant = {
+  Kind: 'user' | 'department' | 'group'
+  SubjectID: string
+  ResourceID: string
+  ExpiresAt?: string
+}
+
+export type SimulationRequest = {
+  UserID: string
+  TargetIP: string
+  Protocol?: '' | 'tcp' | 'udp' | 'icmp'
+  Port?: number
+}
+
+export type SimulationUserStatus = {
+  UserID: string
+  Username: string
+  DisplayName: string
+  Enabled: boolean
+  SourceDisabled: boolean
+  NeedsReview: boolean
+  Deleted: boolean
+}
+
+export type MatchedGrant = {
+  ResourceID: string
+  ResourceName: string
+  SubjectKind: 'user' | 'department' | 'group'
+  SubjectID: string
+  SubjectLabel: string
+  DepartmentChain?: string[]
+  ExpiresAt?: string
+  Ports?: PortRule[]
+  AccessPrefix: string
+  RealPrefix?: string
+  PortMatched: boolean
+  SiteID?: string
+  SiteName?: string
+  SiteReady: boolean
+}
+
+export type RoutePathInfo = {
+  Kind: 'direct' | 'site' | 'tunnel_blocked' | 'none'
+  SiteID?: string
+  SiteName?: string
+  Protocol?: 'openvpn' | 'wireguard'
+  AccessMode?: 'lan' | 'tunnel'
+  Mapped?: boolean
+  SiteReady?: boolean
+  MappedHint?: string
+}
+
+export type DeviceCheck = {
+  DeviceID: string
+  Name: string
+  Protocol: 'openvpn' | 'wireguard'
+  TunnelIP: string
+  Enabled: boolean
+  Isolated: boolean
+  RoutesCovered: boolean
+}
+
+export type DeviceSummary = {
+  HasOpenVPN: boolean
+  HasWireGuard: boolean
+  WireGuardRoutesCovered: boolean
+  AnyIsolated?: boolean
+}
+
+export type SimulationResult = {
+  Allowed: boolean
+  PortRestricted: boolean
+  Reason: string
+  AccountBlocked: boolean
+  GatewayStatusAvailable: boolean
+  AllowedPorts?: PortRule[]
+  UserStatus?: SimulationUserStatus
+  MatchedGrants: MatchedGrant[]
+  RoutePath: RoutePathInfo
+  Devices?: DeviceCheck[]
+  DeviceSummary: DeviceSummary
+}
 export type AdminState = {
   Data: {
     ResourceAccessAddresses?: Record<string, string[]>

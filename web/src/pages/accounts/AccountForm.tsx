@@ -1,9 +1,14 @@
-import { Alert, Form, Input, Modal } from 'antd'
+import { Alert, Checkbox, Form, Input, Modal } from 'antd'
 import type { User } from '@/api/types'
 import { passwordRules, required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
-type AccountValues = { Username: string; DisplayName: string; Password: string }
+type AccountValues = {
+  Username: string
+  DisplayName: string
+  Password: string
+  MustChangePassword?: boolean
+}
 
 export function AccountForm({
   account,
@@ -25,6 +30,7 @@ export function AccountForm({
       else
         await save('users/' + encodeURIComponent(account.ID) + '/password', 'PUT', {
           Password: values.Password,
+          MustChangePassword: Boolean(values.MustChangePassword),
         })
       onSaved()
     })
@@ -52,6 +58,9 @@ export function AccountForm({
         )}
         <Form.Item name="Password" label="密码（至少 8 个字符）" rules={passwordRules}>
           <Input.Password autoComplete="new-password" />
+        </Form.Item>
+        <Form.Item name="MustChangePassword" valuePropName="checked">
+          <Checkbox>下次登录强制要求修改密码</Checkbox>
         </Form.Item>
       </Form>
     </Modal>

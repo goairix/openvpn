@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Empty, Tag } from 'antd'
+import { Alert, Button, Card, Empty, Space, Tag } from 'antd'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { Icon } from '@/components/ui'
 
@@ -22,17 +22,23 @@ export function PersonalPortal({
   me,
   busy,
   error,
+  notice,
   onDownload,
   onLogout,
+  onChangePassword,
   onDownloadWireGuard,
+  onShowWireGuardQR,
   onRevokeWireGuard,
 }: {
   me: MyVPN
   busy: boolean
   error: string
+  notice?: string
   onDownload: () => void
   onLogout: () => void
+  onChangePassword?: () => void
   onDownloadWireGuard: () => void
+  onShowWireGuardQR?: () => void
   onRevokeWireGuard: () => void
 }) {
   const resources = me.Resources || []
@@ -57,10 +63,18 @@ export function PersonalPortal({
               </p>
             </div>
           </div>
-          <Button onClick={onLogout} disabled={busy}>
-            退出登录
-          </Button>
+          <Space>
+            {!me.User.Source && onChangePassword && (
+              <Button onClick={onChangePassword} disabled={busy}>
+                修改密码
+              </Button>
+            )}
+            <Button onClick={onLogout} disabled={busy}>
+              退出登录
+            </Button>
+          </Space>
         </header>
+        {notice && <Alert type="success" showIcon title={notice} />}
         {error && <Alert type="error" showIcon title={error} />}
         <Card className="portal-card">
           <div className="portal-section-title">
@@ -136,6 +150,7 @@ export function PersonalPortal({
           me={me}
           busy={busy}
           onDownload={onDownloadWireGuard}
+          onShowQR={onShowWireGuardQR}
           onRevoke={onRevokeWireGuard}
         />
         <Card className="portal-card">

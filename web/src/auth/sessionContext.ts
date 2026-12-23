@@ -6,6 +6,7 @@ export const SessionContext = createContext<{
   me: MyVPN
   request: ApiRequest
   refresh: (restart?: boolean) => Promise<void>
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   logout: () => void
   error: string
 } | null>(null)

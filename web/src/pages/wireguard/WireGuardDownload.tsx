@@ -5,11 +5,13 @@ export function WireGuardDownload({
   me,
   busy,
   onDownload,
+  onShowQR,
   onRevoke,
 }: {
   me: MyVPN
   busy: boolean
   onDownload: () => void
+  onShowQR?: () => void
   onRevoke: () => void
 }) {
   const wg = me.WireGuard
@@ -45,6 +47,11 @@ export function WireGuardDownload({
           <Button type="primary" loading={busy} disabled={disabled} onClick={onDownload}>
             下载 WireGuard 配置
           </Button>
+          {onShowQR && (
+            <Button loading={busy} disabled={disabled} onClick={onShowQR}>
+              扫码导入（手机端）
+            </Button>
+          )}
           <Popconfirm
             title="吊销 WireGuard 凭证？"
             description="当前家庭连接将失效。再次下载会生成新凭证，需要重新导入；OpenVPN 凭证不受影响。"
