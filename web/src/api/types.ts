@@ -70,6 +70,37 @@ export type Sessions = {
   OnlineUsers?: number
 }
 
+export type GatewayDiagnostics = {
+  ObservedAt: string
+  OpenVPN: {
+    Configured: boolean
+    Ready: boolean
+    Protocol?: string
+    ListenIP?: string
+    Port?: number
+    Forwarding?: string
+    TunnelNetwork?: string
+    ServerCertExpiry?: string
+    ServerCertDays?: number
+  }
+  WireGuard: {
+    InterfacePresent: boolean
+    ModuleLoaded: boolean
+  }
+  Firewall: {
+    Version: number
+    Blocked: boolean
+    ConfigPaused: boolean
+    IsolatedCount: number
+    AuthorizedDevices: number
+    NAT: boolean
+  }
+  Kernel: {
+    TUNDevice: boolean
+    IPv4Forward: boolean
+  }
+}
+
 export type UDPPortRange = { Start: number; End: number }
 
 export type AuditEvent = {

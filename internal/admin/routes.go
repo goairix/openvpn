@@ -29,6 +29,7 @@ import (
 	"github.com/goairix/openvpn/internal/instance"
 	"github.com/goairix/openvpn/internal/policy"
 	"github.com/goairix/openvpn/internal/publish"
+	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
 	"github.com/goairix/openvpn/internal/runtime/wireguard"
 	"github.com/goairix/openvpn/internal/secretbox"
@@ -67,6 +68,7 @@ type Options struct {
 	Sessions         func(context.Context) ([]vpn.Session, error)
 	Disconnect       func(context.Context, vpn.SessionTarget) error
 	ReadConfig       func(context.Context) (*instance.Config, error)
+	Diagnostics      func(context.Context) (gatewayruntime.Diagnostics, error)
 	StaticDir        string
 	SecureCookie     bool
 	TrustedProxies   []netip.Prefix
@@ -134,6 +136,7 @@ func New(options Options) *app {
 	a.route("DELETE /api/sites/{id}/profile", a.revokeSiteProfile)
 	a.route("GET /api/sessions", a.sessionsStatus)
 	a.route("POST /api/sessions/disconnect", a.disconnectSession)
+	a.route("GET /api/diagnostics", a.gatewayDiagnostics)
 	a.route("POST /api/users", a.createUser)
 	a.route("PATCH /api/users/{id}", a.updateUser)
 	a.route("GET /api/users/{id}", a.userDetail)

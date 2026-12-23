@@ -14,6 +14,7 @@ import (
 	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/gateway"
 	"github.com/goairix/openvpn/internal/publish"
+	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
 	"github.com/goairix/openvpn/internal/runtime/wireguard"
 	"github.com/goairix/openvpn/internal/secretbox"
@@ -92,10 +93,13 @@ func run(cfg config) error {
 		Disconnect:       vpnClient.Disconnect,
 		ConfigBarrier:    gw.ConfigBarrier,
 		ConfigReady:      vpnClient.Ready,
-		StaticDir:        cfg.static,
-		SecureCookie:     cfg.cert != "",
-		TrustedProxies:   trustedProxies,
-		SecretBox:        box,
+		Diagnostics: func(ctx context.Context) (gatewayruntime.Diagnostics, error) {
+			return gatewayruntime.ReadDiagnostics(ctx, gw)
+		},
+		StaticDir:      cfg.static,
+		SecureCookie:   cfg.cert != "",
+		TrustedProxies: trustedProxies,
+		SecretBox:      box,
 	})
 
 	reconcileDone := make(chan struct{})

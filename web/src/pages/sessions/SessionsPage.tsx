@@ -9,6 +9,7 @@ import { SearchField, matchesSearch } from '@/components/SearchField'
 import { UserIdentity, bytes } from '@/components/ui'
 import { useAction } from '@/shared/useAction'
 import { WireGuardPeers } from '@/pages/wireguard/WireGuardPeers'
+import { GatewayDiagnosticsCard } from '@/pages/sessions/GatewayDiagnostics'
 import { useSessions } from '@/pages/sessions/useSessions'
 
 const date = (value: string) => (value ? new Date(value).toLocaleString() : '—')
@@ -129,6 +130,7 @@ export function SessionsPage({ page }: { page: PageInfo }) {
         )}
       </Card>
       <WireGuardPeers send={request} />
+      <GatewayDiagnosticsCard send={request} />
     </AdminPage>
   )
 }

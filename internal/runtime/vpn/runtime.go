@@ -353,6 +353,12 @@ func (r *Runtime) ServerCertExpiry() (time.Time, error) {
 	return r.pki.ServerCertExpiry()
 }
 
+// Ready reports whether the managed OpenVPN process has completed initialization.
+func (r *Runtime) Ready(ctx context.Context) bool {
+	status, err := r.management(ctx, "state")
+	return err == nil && openVPNReady(status)
+}
+
 // DeviceCertExpiry queries the expiration timestamp of an issued OpenVPN client certificate.
 func (c Client) DeviceCertExpiry(ctx context.Context, id string) (time.Time, error) {
 	var result struct {

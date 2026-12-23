@@ -46,6 +46,7 @@ func serve(iface, socket, instanceDir, publicHost string) error {
 	firewall.Register(mux)
 	runtime.Register(mux)
 	wg.Register(mux)
+	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	go runtime.RefreshCRL(ctx)
 	return gateway.Serve(ctx, socket, mux)
 }
