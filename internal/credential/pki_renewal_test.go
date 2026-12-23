@@ -114,4 +114,31 @@ func TestAccountProfileEarlyRenewalAndExpiryQuery(t *testing.T) {
 	if err != nil || !ok || time.Until(newExpiry) < 350*24*time.Hour {
 		t.Fatalf("expected renewed device cert > 350d, got %v (ok=%v err=%v)", newExpiry, ok, err)
 	}
+
+	// Revoking the device must place BOTH the superseded cert serial and new cert serial in crl.pem.
+	oldCert, err := x509.ParseCertificate(expiring.Cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.Revoke("dev-early-test"); err != nil {
+		t.Fatal(err)
+	}
+	crlPEM, err := os.ReadFile(filepath.Join(dir, "crl.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(crlPEM)
+	crl, err := x509.ParseRevocationList(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundOld := false
+	for _, entry := range crl.RevokedCertificateEntries {
+		if entry.SerialNumber.Cmp(oldCert.SerialNumber) == 0 {
+			foundOld = true
+		}
+	}
+	if !foundOld || len(crl.RevokedCertificateEntries) < 2 {
+		t.Fatalf("expected both superseded and new cert serials in CRL, got %d entries (foundOld=%v)", len(crl.RevokedCertificateEntries), foundOld)
+	}
 }

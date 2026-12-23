@@ -29,11 +29,12 @@ var deviceID = regexp.MustCompile(`^dev-[a-f0-9]{32}$`)
 
 // Runtime manages one OpenVPN instance and its certificate material.
 type Runtime struct {
-	dir      string
-	host     string
-	pki      *credential.PKI
-	instance *instance.Controller
-	mu       sync.Mutex
+	dir                  string
+	host                 string
+	pki                  *credential.PKI
+	instance             *instance.Controller
+	mu                   sync.Mutex
+	serverRestartPending bool
 }
 
 // Open prepares the managed instance directory.
@@ -377,28 +378,34 @@ func (c Client) DeviceCertExpiry(ctx context.Context, id string) (time.Time, err
 
 func (r *Runtime) renewServerCert(ctx context.Context) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	renewed, err := r.pki.RenewServerCertIfNeeded(credential.ServerCertRenewalWindow)
 	if err != nil {
-		r.mu.Unlock()
 		log.Printf("renew OpenVPN server certificate: %v", err)
 		return
 	}
-	if !renewed {
-		r.mu.Unlock()
+	if renewed {
+		r.serverRestartPending = true
+	}
+	if !r.serverRestartPending {
 		return
 	}
-	_, cfgErr := instance.ReadConfig(r.dir)
-	r.mu.Unlock()
-	if errors.Is(cfgErr, os.ErrNotExist) {
-		log.Printf("renewed OpenVPN server certificate (instance not configured yet)")
+	if _, cfgErr := instance.ReadConfig(r.dir); cfgErr != nil {
+		if errors.Is(cfgErr, os.ErrNotExist) {
+			r.serverRestartPending = false
+			log.Printf("renewed OpenVPN server certificate (instance not configured yet)")
+			return
+		}
+		log.Printf("renew OpenVPN server certificate: read config: %v", cfgErr)
 		return
 	}
 	restartCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if err := r.restart(restartCtx); err != nil {
-		log.Printf("renewed OpenVPN server certificate but failed to restart OpenVPN: %v", err)
+		log.Printf("renewed OpenVPN server certificate but failed to restart OpenVPN (will retry): %v", err)
 		return
 	}
+	r.serverRestartPending = false
 	log.Printf("renewed OpenVPN server certificate and reloaded OpenVPN")
 }
 

@@ -41,7 +41,7 @@ export function ResourceForm({
           SiteID: SiteID || '',
           Addresses: splitAddresses(Addresses),
           Ports: (Ports || '')
-            .split(/[\n;\s]+/)
+            .split(/[\n;]+/)
             .map((item) => item.trim())
             .filter(Boolean),
         },

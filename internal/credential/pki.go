@@ -37,6 +37,9 @@ var (
 type material struct {
 	Cert []byte
 	Key  []byte
+	// PriorCerts retains superseded unexpired certificates so a later Revoke() includes
+	// all issued serial numbers for this device in the CRL.
+	PriorCerts [][]byte `json:",omitempty"`
 	// DeliverUntil limits retention of a device key used to assemble its profile.
 	DeliverUntil time.Time
 	// AccountProfile marks material retained for authenticated account downloads.
@@ -186,12 +189,21 @@ func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protoco
 	if exists && device.AccountProfile != account {
 		return "", fmt.Errorf("VPN credential type conflicts with existing record")
 	}
-	if exists && account {
-		cert, err := x509.ParseCertificate(device.Cert)
-		if err != nil {
-			return "", err
+	var priorCerts [][]byte
+	if exists && len(device.Cert) > 0 {
+		priorCerts = append(priorCerts, device.PriorCerts...)
+		if account {
+			cert, err := x509.ParseCertificate(device.Cert)
+			if err != nil {
+				return "", err
+			}
+			if time.Until(cert.NotAfter) < ClientCertRenewalWindow {
+				if time.Now().Before(cert.NotAfter) {
+					priorCerts = append(priorCerts, device.Cert)
+				}
+				exists = false
+			}
 		}
-		exists = time.Until(cert.NotAfter) >= ClientCertRenewalWindow
 	}
 	if exists && (len(device.Key) == 0 || (!account && !time.Now().Before(device.DeliverUntil))) {
 		return "", fmt.Errorf("device profile delivery has expired")
@@ -200,6 +212,12 @@ func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protoco
 		device, err = generate(name, state.CA, false, 365*24*time.Hour, x509.ExtKeyUsageClientAuth)
 		if err != nil {
 			return "", err
+		}
+		// Retain only still-unexpired prior certificates to bound state growth.
+		for _, raw := range priorCerts {
+			if c, parseErr := x509.ParseCertificate(raw); parseErr == nil && time.Now().Before(c.NotAfter) {
+				device.PriorCerts = append(device.PriorCerts, raw)
+			}
 		}
 		device.AccountProfile = account
 		if !account {
@@ -260,11 +278,19 @@ func (p *PKI) writeCRL(state records) error {
 	now := time.Now().UTC()
 	list := &x509.RevocationList{Number: big.NewInt(now.UnixNano()), ThisUpdate: now.Add(-time.Minute), NextUpdate: now.Add(30 * 24 * time.Hour)}
 	for name, revoked := range state.Revoked {
-		cert, err := x509.ParseCertificate(state.Devices[name].Cert)
-		if err != nil {
-			return err
+		record := state.Devices[name]
+		certs := make([][]byte, 0, 1+len(record.PriorCerts))
+		if len(record.Cert) > 0 {
+			certs = append(certs, record.Cert)
 		}
-		list.RevokedCertificateEntries = append(list.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: cert.SerialNumber, RevocationTime: revoked})
+		certs = append(certs, record.PriorCerts...)
+		for _, raw := range certs {
+			cert, err := x509.ParseCertificate(raw)
+			if err != nil {
+				return err
+			}
+			list.RevokedCertificateEntries = append(list.RevokedCertificateEntries, x509.RevocationListEntry{SerialNumber: cert.SerialNumber, RevocationTime: revoked})
+		}
 	}
 	sort.Slice(list.RevokedCertificateEntries, func(i, j int) bool {
 		return list.RevokedCertificateEntries[i].SerialNumber.Cmp(list.RevokedCertificateEntries[j].SerialNumber) < 0

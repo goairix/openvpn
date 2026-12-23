@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -249,6 +250,30 @@ func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+
+	if query == "" {
+		if pager, ok := a.options.DB.(interface {
+			AuditPage(context.Context, int, int) ([]domain.Event, int, error)
+		}); ok {
+			descEvents, total, pageErr := pager.AuditPage(r.Context(), page, pageSize)
+			if pageErr != nil {
+				fail(w, 500, pageErr)
+				return
+			}
+			// Render in chronological order so resource.save names resolve consistently, then return newest-first.
+			slices.Reverse(descEvents)
+			items := auditEntries(descEvents, state)
+			slices.Reverse(items)
+			write(w, 200, map[string]any{
+				"Items":    items,
+				"Total":    total,
+				"Page":     page,
+				"PageSize": pageSize,
+			})
+			return
+		}
+	}
+
 	events, err := a.options.DB.Audit(r.Context())
 	if err != nil {
 		fail(w, 500, err)
@@ -272,13 +297,16 @@ func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	total := len(filtered)
-	start := (page - 1) * pageSize
-	if start > total {
-		start = total
+	var items []auditEntry
+	if total == 0 || page-1 > (total-1)/pageSize {
+		items = []auditEntry{}
+	} else {
+		start := (page - 1) * pageSize
+		end := min(start+pageSize, total)
+		items = filtered[start:end]
 	}
-	end := min(start+pageSize, total)
 	write(w, 200, map[string]any{
-		"Items":    filtered[start:end],
+		"Items":    items,
 		"Total":    total,
 		"Page":     page,
 		"PageSize": pageSize,

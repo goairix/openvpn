@@ -33,6 +33,7 @@ type Settings = {
   HasPassword: boolean
   EncryptionConfigured?: boolean
   PasswordEncrypted?: boolean
+  DecryptError?: string
 }
 
 export function LDAPSettings({
@@ -115,6 +116,15 @@ export function LDAPSettings({
     <Card className="settings-card">
       {error && <Alert className="settings-notice" type="error" showIcon title={error} />}
       {notice && <Alert className="settings-notice" type="success" showIcon title={notice} />}
+      {settings?.DecryptError && (
+        <Alert
+          className="settings-notice"
+          type="error"
+          showIcon
+          title="无法解密已存储的 LDAP 绑定密码"
+          description={`${settings.DecryptError}。请恢复原主密钥文件，或在此重新输入绑定密码并保存以覆盖旧密文。`}
+        />
+      )}
       {settings && settings.EncryptionConfigured === false && (
         <Alert
           className="settings-notice"

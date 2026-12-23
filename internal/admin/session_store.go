@@ -70,17 +70,17 @@ func (a *app) saveSession(ctx context.Context, token string, value session, now 
 	return nil
 }
 
-func (a *app) deleteSession(ctx context.Context, token string) {
+func (a *app) deleteSession(ctx context.Context, token string) error {
 	if token == "" {
-		return
+		return nil
 	}
 	if a.sessionStore != nil {
-		_ = a.sessionStore.DeleteSession(ctx, sessionTokenHash(token))
-		return
+		return a.sessionStore.DeleteSession(ctx, sessionTokenHash(token))
 	}
 	a.mu.Lock()
 	delete(a.sessions, token)
 	a.mu.Unlock()
+	return nil
 }
 
 func (a *app) deleteUserSessions(ctx context.Context, userID string) {

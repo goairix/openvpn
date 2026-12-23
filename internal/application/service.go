@@ -29,6 +29,28 @@ func (s *Service) Policy(ctx context.Context, version uint64) (domain.Snapshot, 
 	return s.repo.Policy(ctx, version)
 }
 func (s *Service) Audit(ctx context.Context) ([]domain.Event, error) { return s.repo.Audit(ctx) }
+func (s *Service) AuditPage(ctx context.Context, page, pageSize int) ([]domain.Event, int, error) {
+	if pager, ok := s.repo.(interface {
+		AuditPage(context.Context, int, int) ([]domain.Event, int, error)
+	}); ok {
+		return pager.AuditPage(ctx, page, pageSize)
+	}
+	events, err := s.repo.Audit(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	total := len(events)
+	if total == 0 || page < 1 || pageSize < 1 || page-1 > (total-1)/pageSize {
+		return []domain.Event{}, total, nil
+	}
+	start := (page - 1) * pageSize
+	end := min(start+pageSize, total)
+	out := make([]domain.Event, 0, end-start)
+	for i := total - 1 - start; i >= total-end; i-- {
+		out = append(out, events[i])
+	}
+	return out, total, nil
+}
 func (s *Service) AuditRecent(ctx context.Context, limit int) ([]domain.Event, error) {
 	if recent, ok := s.repo.(interface {
 		AuditRecent(context.Context, int) ([]domain.Event, error)

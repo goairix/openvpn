@@ -94,9 +94,48 @@ func TestLDAPEncryptionAtRest(t *testing.T) {
 		t.Fatalf("unexpected GET /api/directory flags: %+v", readResp)
 	}
 
-	// 2. Starting WITHOUT encryption key against encrypted DB must fail explicitly.
+	// 2. Starting WITHOUT encryption key against encrypted DB must fail ldapSettings(),
+	//    but still allow GET /api/directory (with DecryptError) and recovery via PUT /api/directory.
 	noKeyApp := New(Options{DB: svc})
+	makeSession(noKeyApp)
 	if _, err := noKeyApp.ldapSettings(ctx); err == nil {
 		t.Fatal("expected error reading encrypted LDAP settings without encryption key")
+	}
+
+	// GET /api/directory returns 200 with DecryptError instead of 500.
+	dirRec := httptest.NewRecorder()
+	noKeyApp.ServeHTTP(dirRec, getReq)
+	if dirRec.Code != http.StatusOK {
+		t.Fatalf("expected GET /api/directory 200 with DecryptError, got %d: %s", dirRec.Code, dirRec.Body.String())
+	}
+	var recoverResp struct{ DecryptError string }
+	if err := json.Unmarshal(dirRec.Body.Bytes(), &recoverResp); err != nil || recoverResp.DecryptError == "" {
+		t.Fatalf("expected non-empty DecryptError: %s", dirRec.Body.String())
+	}
+
+	// Reject plaintext password starting with reserved prefix enc:v1: when no key is configured.
+	badPlain := `{"ID":"ldap","URL":"ldaps://ldap.example.com:636","BindDN":"cn=reader,dc=example,dc=com","BaseDN":"dc=example,dc=com","Password":"enc:v1:fake"}`
+	badReq := httptest.NewRequest(http.MethodPut, "/api/directory", bytes.NewBufferString(badPlain))
+	badReq.Header.Set("Content-Type", "application/json")
+	badReq.Header.Set("X-Session-Realm", "admin")
+	badReq.Header.Set("X-CSRF-Token", "csrf")
+	badReq.AddCookie(&http.Cookie{Name: adminRealm.cookieName(), Value: "tok"})
+	badRec := httptest.NewRecorder()
+	noKeyApp.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for reserved enc:v1: prefix without key, got %d", badRec.Code)
+	}
+
+	// Recovery: overwriting with a new plaintext password succeeds even when old ciphertext cannot be decrypted.
+	recoverPayload := `{"ID":"ldap","URL":"ldaps://ldap.example.com:636","BindDN":"cn=reader,dc=example,dc=com","BaseDN":"dc=example,dc=com","Password":"recovered-bind-pw"}`
+	recReq := httptest.NewRequest(http.MethodPut, "/api/directory", bytes.NewBufferString(recoverPayload))
+	recReq.Header.Set("Content-Type", "application/json")
+	recReq.Header.Set("X-Session-Realm", "admin")
+	recReq.Header.Set("X-CSRF-Token", "csrf")
+	recReq.AddCookie(&http.Cookie{Name: adminRealm.cookieName(), Value: "tok"})
+	recRes := httptest.NewRecorder()
+	noKeyApp.ServeHTTP(recRes, recReq)
+	if recRes.Code != http.StatusOK {
+		t.Fatalf("recovery PUT /api/directory failed: %d %s", recRes.Code, recRes.Body.String())
 	}
 }

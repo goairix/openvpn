@@ -92,19 +92,25 @@ func (a *app) readLDAP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	encrypted := secretbox.IsEncrypted(rawConfig.Password)
-	config, err := a.ldapSettings(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
+	var decryptError string
+	config, decErr := a.ldapSettings(r.Context())
+	if decErr != nil {
+		// Allow operators to inspect non-secret fields and overwrite the password to recover from key loss.
+		config = rawConfig
+		decryptError = decErr.Error()
 	}
-	hasPassword := config.Password != "" || config.PasswordFile != ""
+	hasPassword := rawConfig.Password != "" || rawConfig.PasswordFile != ""
 	config.Password, config.PasswordFile = "", ""
-	write(w, 200, map[string]any{
+	payload := map[string]any{
 		"Config":               config,
 		"HasPassword":          hasPassword,
 		"EncryptionConfigured": a.options.SecretBox != nil,
 		"PasswordEncrypted":    encrypted,
-	})
+	}
+	if decryptError != "" {
+		payload["DecryptError"] = decryptError
+	}
+	write(w, 200, payload)
 }
 
 func (a *app) ldapInput(w http.ResponseWriter, r *http.Request) (directory.LDAP, bool) {
@@ -112,18 +118,18 @@ func (a *app) ldapInput(w http.ResponseWriter, r *http.Request) (directory.LDAP,
 	if !decode(w, r, &candidate) {
 		return candidate, false
 	}
-	previous, err := a.ldapSettings(r.Context())
+	previousRaw, err := a.ldapSettingsRaw(r.Context())
 	if err != nil {
 		fail(w, 500, err)
 		return candidate, false
 	}
 	if candidate.ID == "" {
-		candidate.ID = previous.ID
+		candidate.ID = previousRaw.ID
 	}
 	if candidate.ID == "" {
 		candidate.ID = "ldap"
 	}
-	if previous.URL != "" && candidate.ID != previous.ID {
+	if previousRaw.URL != "" && candidate.ID != previousRaw.ID {
 		fail(w, 400, errors.New("已配置的身份源 ID 不能直接修改"))
 		return candidate, false
 	}
@@ -132,9 +138,18 @@ func (a *app) ldapInput(w http.ResponseWriter, r *http.Request) (directory.LDAP,
 		fail(w, 400, errors.New("请填写 LDAP 绑定密码"))
 		return candidate, false
 	}
+	if a.options.SecretBox == nil && secretbox.IsEncrypted(candidate.Password) {
+		fail(w, 400, errors.New("未配置静态加密主密钥时，绑定密码不能以保留前缀 enc:v1: 开头"))
+		return candidate, false
+	}
 	if candidate.Password == "" {
-		if previous.URL != "" && (candidate.URL != previous.URL || candidate.StartTLS != previous.StartTLS || candidate.BindDN != previous.BindDN) {
+		if previousRaw.URL != "" && (candidate.URL != previousRaw.URL || candidate.StartTLS != previousRaw.StartTLS || candidate.BindDN != previousRaw.BindDN) {
 			fail(w, 400, errors.New("修改连接方式、服务器或绑定账号时请重新填写绑定密码"))
+			return candidate, false
+		}
+		previous, decErr := a.ldapSettings(r.Context())
+		if decErr != nil {
+			fail(w, 400, errors.New("无法解密已有 LDAP 绑定密码，请重新填写绑定密码或恢复主密钥文件"))
 			return candidate, false
 		}
 		candidate.Password, candidate.PasswordFile = previous.Password, previous.PasswordFile

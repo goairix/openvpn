@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Space, Table, Typography } from 'antd'
+import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd'
 import type { Resource } from '@/api/types'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
@@ -44,11 +44,25 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
         {!me.VPNConfigured ? (
           <Alert type="info" title="OpenVPN 实例尚未配置" />
         ) : (
-          <Typography.Text type="secondary">
-            {me.Resources?.length
-              ? '将下载的配置导入 OpenVPN 客户端即可连接。'
-              : '尚未获得资源授权'}
-          </Typography.Text>
+          <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+            <Typography.Text type="secondary">
+              {me.Resources?.length
+                ? '将下载的配置导入 OpenVPN 客户端即可连接。'
+                : '尚未获得资源授权'}
+            </Typography.Text>
+            {me.OpenVPN?.CertExpiresAt && (
+              <Typography.Text type="secondary">
+                个人证书有效期至：{new Date(me.OpenVPN.CertExpiresAt).toLocaleDateString()}
+              </Typography.Text>
+            )}
+            {me.OpenVPN?.ExpiringSoon && (
+              <Alert
+                type="warning"
+                showIcon
+                title="个人 OpenVPN 证书即将到期，请重新下载 .ovpn 并导入客户端（下载时将自动续签新证书）。"
+              />
+            )}
+          </Space>
         )}
       </Card>
       <Card
@@ -66,7 +80,26 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
           ]}
           expandable={{
             expandedRowRender: (resource) => (
-              <Typography.Text code>{resource.Addresses.join('、')}</Typography.Text>
+              <Space orientation="vertical" size="small">
+                <Typography.Text code>{resource.Addresses.join('、')}</Typography.Text>
+                {resource.Ports?.length ? (
+                  <Space size={4} wrap>
+                    {resource.Ports.map((rule) => {
+                      const label =
+                        rule.From === rule.To
+                          ? `${rule.Protocol}:${rule.From}`
+                          : `${rule.Protocol}:${rule.From}-${rule.To}`
+                      return (
+                        <Tag color="blue" key={label}>
+                          {label}
+                        </Tag>
+                      )
+                    })}
+                  </Space>
+                ) : (
+                  <Typography.Text type="secondary">全部协议与端口</Typography.Text>
+                )}
+              </Space>
             ),
           }}
         />

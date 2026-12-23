@@ -111,7 +111,10 @@ func New(options Options) *app {
 	})
 	a.route("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		token, _ := a.session(r)
-		a.deleteSession(r.Context(), token)
+		if err := a.deleteSession(r.Context(), token); err != nil {
+			fail(w, 500, errors.New("退出登录失败，请稍后重试"))
+			return
+		}
 		http.SetCookie(w, &http.Cookie{Name: requestRealm(r).cookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: options.SecureCookie, SameSite: http.SameSiteStrictMode})
 		write(w, 200, struct{}{})
 	})
@@ -193,7 +196,7 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 		}
 		index := slices.IndexFunc(state.Users, func(user domain.User) bool { return user.ID == value.userID })
 		if index < 0 || !state.Users[index].Enabled || state.Users[index].SourceDisabled || state.PasswordHashes[value.userID] != value.passwordHash {
-			a.deleteSession(r.Context(), token)
+			_ = a.deleteSession(r.Context(), token)
 			fail(w, 401, errors.New("会话已失效"))
 			return
 		}
@@ -222,10 +225,14 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	ip := clientIP(r, a.options.TrustedProxies)
-	if !a.limiter.Allow(ip, input.Username, now) {
+	if !a.limiter.Acquire(ip, input.Username, now) {
 		fail(w, 429, errors.New("登录尝试过于频繁，请稍后重试"))
 		return
 	}
+	authFailed := false
+	defer func() {
+		a.limiter.Release(ip, input.Username, authFailed, time.Now())
+	}()
 	initial, err := a.options.DB.State(r.Context())
 	if err != nil {
 		fail(w, 500, err)
@@ -252,11 +259,10 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		user, err = a.options.DB.AuthenticateLocal(r.Context(), input.Username, input.Password)
 	}
 	if err != nil {
-		a.limiter.RecordFailure(ip, input.Username, time.Now())
+		authFailed = true
 		fail(w, 401, errors.New("账号或密码错误"))
 		return
 	}
-	a.limiter.RecordSuccess(ip, input.Username)
 	state, err := a.options.DB.State(r.Context())
 	if err != nil {
 		fail(w, 500, err)
@@ -336,7 +342,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		response["Audit"] = auditEntries(events, state)
 	}
 	if user.Can(domain.ModuleDirectory) {
-		configured, err := a.ldapSettings(r.Context())
+		configured, err := a.ldapSettingsRaw(r.Context())
 		if err != nil {
 			fail(w, 500, err)
 			return

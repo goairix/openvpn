@@ -379,10 +379,15 @@ func ParsePortRules(values []string) ([]domain.PortRule, error) {
 		if proto != "tcp" && proto != "udp" {
 			return nil, fmt.Errorf("unsupported protocol %q (expected tcp or udp)", proto)
 		}
-		for _, segment := range strings.Split(portSpec, ",") {
+		if portSpec == "" {
+			return nil, fmt.Errorf("missing port in rule %q", raw)
+		}
+		segments := strings.Split(portSpec, ",")
+		added := 0
+		for _, segment := range segments {
 			segment = strings.TrimSpace(segment)
 			if segment == "" {
-				continue
+				return nil, fmt.Errorf("empty port entry in rule %q", raw)
 			}
 			var from, to uint16
 			if strings.Contains(segment, "-") {
@@ -404,6 +409,10 @@ func ParsePortRules(values []string) ([]domain.PortRule, error) {
 			if !slices.Contains(rules, rule) {
 				rules = append(rules, rule)
 			}
+			added++
+		}
+		if added == 0 {
+			return nil, fmt.Errorf("invalid port rule %q", raw)
 		}
 	}
 	slices.SortFunc(rules, func(a, b domain.PortRule) int {

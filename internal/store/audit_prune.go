@@ -6,6 +6,41 @@ import (
 	"github.com/goairix/openvpn/internal/domain"
 )
 
+// AuditPage returns one newest-first page of audit events and the total event count using SQL LIMIT/OFFSET.
+func (s *Store) AuditPage(ctx context.Context, page, pageSize int) ([]domain.Event, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit").Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 || page-1 > (total-1)/pageSize {
+		return []domain.Event{}, total, nil
+	}
+	offset := (page - 1) * pageSize
+	rows, err := s.db.QueryContext(ctx, s.bind("SELECT created_at, actor, action FROM audit ORDER BY id DESC LIMIT ? OFFSET ?"), pageSize, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	events := make([]domain.Event, 0, pageSize)
+	for rows.Next() {
+		var event domain.Event
+		if err := rows.Scan(&event.At, &event.Actor, &event.Action); err != nil {
+			return nil, 0, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return events, total, nil
+}
+
 // AuditRecent returns up to limit most recent audit events in commit order (oldest first).
 func (s *Store) AuditRecent(ctx context.Context, limit int) ([]domain.Event, error) {
 	if limit <= 0 {

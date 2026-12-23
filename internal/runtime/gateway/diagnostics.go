@@ -136,11 +136,15 @@ func (s diagnosticsSource) collect(ctx context.Context) Diagnostics {
 // RegisterDiagnostics exposes the read-only /diagnostics endpoint on the gateway Unix socket.
 func RegisterDiagnostics(mux *http.ServeMux, dir, wgInterface string, firewall *dataplane.Firewall, openVPN *vpn.Runtime) {
 	source := diagnosticsSource{
-		dir:           dir,
-		wgInterface:   wgInterface,
-		readPolicy:    firewall.ReadPolicy,
-		readReady:     openVPN.Ready,
-		readCertAfter: openVPN.ServerCertExpiry,
+		dir:         dir,
+		wgInterface: wgInterface,
+	}
+	if firewall != nil {
+		source.readPolicy = firewall.ReadPolicy
+	}
+	if openVPN != nil {
+		source.readReady = openVPN.Ready
+		source.readCertAfter = openVPN.ServerCertExpiry
 	}
 	mux.HandleFunc("GET /diagnostics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

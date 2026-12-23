@@ -134,4 +134,14 @@ func TestAuditPaginationAndStateCap(t *testing.T) {
 	if len(stateResp.Audit) != 50 {
 		t.Fatalf("expected /api/state Audit capped at 50, got %d", len(stateResp.Audit))
 	}
+
+	// Huge page parameter must not overflow or panic.
+	huge := httptest.NewRequest(http.MethodGet, "/api/audit?page=500000000000000000&pageSize=20", nil)
+	huge.Header.Set("X-Session-Realm", "admin")
+	huge.AddCookie(&http.Cookie{Name: adminRealm.cookieName(), Value: "op-tok"})
+	hugeRec := httptest.NewRecorder()
+	app.ServeHTTP(hugeRec, huge)
+	if hugeRec.Code != http.StatusOK {
+		t.Fatalf("huge page returned %d, want 200", hugeRec.Code)
+	}
 }

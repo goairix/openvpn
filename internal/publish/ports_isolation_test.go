@@ -64,4 +64,24 @@ func TestDevicesLosingAccessL4Narrowing(t *testing.T) {
 	if lost := devicesLosingAccess(narrowed, prev); len(lost) != 0 {
 		t.Fatalf("unexpected isolation when expanding L4 -> L3: %v", lost)
 	}
+
+	// 4. Splitting a /24 L4 rule into two /25 halves (or one L3 half + one L4 half) must NOT trigger isolation.
+	prevSubnet := gateway.Snapshot{
+		Version: 4,
+		Devices: []gateway.DevicePolicy{{
+			TunnelIP:  devIP,
+			PortRules: []domain.PortDestination{{Prefix: netip.MustParsePrefix("10.0.0.0/24"), Protocol: "tcp", From: 443, To: 443}},
+		}},
+	}
+	splitSubnet := gateway.Snapshot{
+		Version: 5,
+		Devices: []gateway.DevicePolicy{{
+			TunnelIP:     devIP,
+			Destinations: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/25")},
+			PortRules:    []domain.PortDestination{{Prefix: netip.MustParsePrefix("10.0.0.128/25"), Protocol: "tcp", From: 443, To: 443}},
+		}},
+	}
+	if lost := devicesLosingAccess(prevSubnet, splitSubnet); len(lost) != 0 {
+		t.Fatalf("unexpected isolation on equivalent /25 subnet split: %v", lost)
+	}
 }

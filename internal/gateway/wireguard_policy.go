@@ -70,10 +70,11 @@ func normalizeWireGuard(s *Snapshot) error {
 			if !ok || len(p.Mappings) > 0 || p.MappingPort != 0 || len(p.SitePrefixes) > 0 || p.SiteID != "" || p.AccessMode != "" {
 				return fmt.Errorf("WireGuard user binding mismatch")
 			}
-			if len(p.Destinations) > 0 && !slices.Equal(p.Destinations, user.Destinations) {
+			expectedRoutes := deviceRoutes(user)
+			if len(p.Destinations) > 0 && !slices.Equal(p.Destinations, expectedRoutes) {
 				return fmt.Errorf("WireGuard route authorization mismatch")
 			}
-			p.Destinations = slices.Clone(user.Destinations)
+			p.Destinations = expectedRoutes
 			delete(users, p.TunnelIP)
 		}
 		wg.Peers[n] = p
@@ -94,7 +95,7 @@ func normalizeWireGuard(s *Snapshot) error {
 		}
 	}
 	for _, d := range s.Devices {
-		for _, p := range d.Destinations {
+		for _, p := range deviceRoutes(d) {
 			if p.Overlaps(wg.Config.TunnelNetwork) {
 				allowed := false
 				for _, node := range s.Sites {
@@ -110,4 +111,32 @@ func normalizeWireGuard(s *Snapshot) error {
 	}
 	slices.SortFunc(wg.Peers, func(a, b domain.WireGuardPeer) int { return strings.Compare(a.DeviceID, b.DeviceID) })
 	return nil
+}
+
+// deviceRoutes returns the compacted L3 prefix union of both unrestricted Destinations
+// and L4-restricted PortRules for WireGuard peer routing and pool-overlap enforcement.
+func deviceRoutes(d DevicePolicy) []netip.Prefix {
+	all := make([]netip.Prefix, 0, len(d.Destinations)+len(d.PortRules))
+	for _, p := range d.Destinations {
+		all = append(all, p.Masked())
+	}
+	for _, r := range d.PortRules {
+		all = append(all, r.Prefix.Masked())
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	slices.SortFunc(all, func(a, b netip.Prefix) int {
+		if c := a.Addr().Compare(b.Addr()); c != 0 {
+			return c
+		}
+		return a.Bits() - b.Bits()
+	})
+	compacted := all[:0]
+	for _, p := range all {
+		if len(compacted) == 0 || !compacted[len(compacted)-1].Contains(p.Addr()) {
+			compacted = append(compacted, p)
+		}
+	}
+	return compacted
 }

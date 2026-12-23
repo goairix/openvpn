@@ -21,6 +21,11 @@ func TestParsePortRules(t *testing.T) {
 		{"tcp:70000"},
 		{"tcp:9000-8000"},
 		{"5432"},
+		{"tcp:"},
+		{"tcp:,"},
+		{"/tcp"},
+		{"tcp:80,,443"},
+		{"tcp:80,"},
 	} {
 		if _, err := ParsePortRules(bad); err == nil {
 			t.Fatalf("expected error for invalid port rule %v", bad)

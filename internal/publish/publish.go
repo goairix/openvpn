@@ -141,41 +141,59 @@ func portRuleCovered(rule domain.PortDestination, allowedL3 []netip.Prefix, allo
 	if covered(rule.Prefix, allowedL3) {
 		return true
 	}
-	// Collect desired L4 rules whose protocol matches and whose prefix covers rule.Prefix,
-	// then verify their merged port intervals cover [rule.From, rule.To].
+	// First check whether covering L4 prefixes (>= as broad as rule.Prefix) cover [rule.From, rule.To].
 	type span struct{ from, to uint16 }
 	var spans []span
+	hasNarrower := false
+	for _, candidate := range allowedL3 {
+		if candidate.Bits() > rule.Prefix.Bits() && rule.Prefix.Contains(candidate.Addr()) {
+			hasNarrower = true
+			break
+		}
+	}
 	for _, candidate := range allowedL4 {
 		if candidate.Protocol != rule.Protocol {
 			continue
 		}
 		if candidate.Prefix.Bits() <= rule.Prefix.Bits() && candidate.Prefix.Contains(rule.Prefix.Addr()) {
 			spans = append(spans, span{candidate.From, candidate.To})
+		} else if candidate.Prefix.Bits() > rule.Prefix.Bits() && rule.Prefix.Contains(candidate.Prefix.Addr()) {
+			hasNarrower = true
 		}
 	}
-	if len(spans) == 0 {
+	if len(spans) > 0 {
+		slices.SortFunc(spans, func(a, b span) int {
+			if a.from != b.from {
+				return int(a.from) - int(b.from)
+			}
+			return int(a.to) - int(b.to)
+		})
+		cursor := int(rule.From)
+		for _, s := range spans {
+			if int(s.to) < cursor {
+				continue
+			}
+			if int(s.from) > cursor {
+				break
+			}
+			cursor = int(s.to) + 1
+			if cursor > int(rule.To) {
+				return true
+			}
+		}
+	}
+	// Mirror covered(): if narrower L3 or matching-protocol L4 prefixes overlap rule.Prefix,
+	// recursively split into /bits+1 halves to avoid false-positive isolation on subnet splits.
+	if !hasNarrower || rule.Prefix.Bits() >= 32 {
 		return false
 	}
-	slices.SortFunc(spans, func(a, b span) int {
-		if a.from != b.from {
-			return int(a.from) - int(b.from)
-		}
-		return int(a.to) - int(b.to)
-	})
-	cursor := int(rule.From)
-	for _, s := range spans {
-		if int(s.to) < cursor {
-			continue
-		}
-		if int(s.from) > cursor {
-			return false
-		}
-		cursor = int(s.to) + 1
-		if cursor > int(rule.To) {
-			return true
-		}
-	}
-	return cursor > int(rule.To)
+	high := rule.Prefix.Addr().As4()
+	high[rule.Prefix.Bits()/8] |= 0x80 >> (rule.Prefix.Bits() % 8)
+	left := rule
+	left.Prefix = netip.PrefixFrom(rule.Prefix.Addr(), rule.Prefix.Bits()+1)
+	right := rule
+	right.Prefix = netip.PrefixFrom(netip.AddrFrom4(high), rule.Prefix.Bits()+1)
+	return portRuleCovered(left, allowedL3, allowedL4) && portRuleCovered(right, allowedL3, allowedL4)
 }
 
 // A previous range can still be covered by multiple smaller authorized ranges.

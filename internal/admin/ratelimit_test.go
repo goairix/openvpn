@@ -45,6 +45,23 @@ func TestClientIPTrustedProxies(t *testing.T) {
 		t.Fatalf("trusted proxy chain got %q, want 198.51.100.42", got)
 	}
 
+	// Separate appended X-Forwarded-For header line from proxy must beat spoofed first header line.
+	reqMulti := httptest.NewRequest(http.MethodPost, "/api/session", nil)
+	reqMulti.RemoteAddr = "127.0.0.1:4444"
+	reqMulti.Header.Add("X-Forwarded-For", "1.2.3.4")
+	reqMulti.Header.Add("X-Forwarded-For", "198.51.100.88")
+	if got := clientIP(reqMulti, trusted); got != "198.51.100.88" {
+		t.Fatalf("multi-header XFF got %q, want 198.51.100.88", got)
+	}
+
+	// Unparseable token must stop walking instead of trusting spoofed left-side entry.
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/session", nil)
+	reqBad.RemoteAddr = "127.0.0.1:4444"
+	reqBad.Header.Set("X-Forwarded-For", "1.2.3.4, unknown")
+	if got := clientIP(reqBad, trusted); got != "127.0.0.1" {
+		t.Fatalf("unparseable XFF token got %q, want 127.0.0.1", got)
+	}
+
 	if _, err := ParseTrustedProxies("not-an-ip"); err == nil {
 		t.Fatal("expected error for invalid trusted proxy entry")
 	}
@@ -94,6 +111,19 @@ func TestLoginLimiterIsolation(t *testing.T) {
 	}
 	if !limiter.Allow("198.51.100.4", "freshuser", now.Add(time.Second)) {
 		t.Fatal("unrelated IP must not be affected by ip3 rate limit")
+	}
+
+	// Concurrent in-flight Acquire must cap burst at loginAccountMaxFailures.
+	for range loginAccountMaxFailures {
+		if !limiter.Acquire("198.51.100.20", "burst", now) {
+			t.Fatal("expected Acquire to succeed within burst budget")
+		}
+	}
+	if limiter.Acquire("198.51.100.20", "burst", now) {
+		t.Fatal("expected 6th concurrent in-flight Acquire to be rejected")
+	}
+	for range loginAccountMaxFailures {
+		limiter.Release("198.51.100.20", "burst", false, now)
 	}
 }
 
