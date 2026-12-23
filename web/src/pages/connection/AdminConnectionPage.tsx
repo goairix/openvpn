@@ -7,6 +7,7 @@ import { useAdminData } from '@/layout/useAdminState'
 import { Icon } from '@/components/ui'
 import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
 import { MFASettingsModal } from '@/pages/connection/MFASettingsModal'
+import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { WireGuardQRModal } from '@/pages/wireguard/WireGuardQRModal'
 import { useConnectionActions } from '@/pages/connection/useConnectionActions'
@@ -27,6 +28,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
     downloadOpenVPN,
     downloadWireGuard,
     openWireGuardQR,
+    revokeDevice,
     revokeWireGuard,
   } = useConnectionActions(refresh)
   return (
@@ -58,7 +60,8 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
         busy={busy}
         onDownload={downloadWireGuard}
         onShowQR={openWireGuardQR}
-        onRevoke={revokeWireGuard}
+        onRevokeDevice={revokeDevice}
+        onRevokeAll={revokeWireGuard}
       />
       <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
       <MFASettingsModal open={mfaOpen} request={request} onClose={() => setMfaOpen(false)} />
@@ -75,42 +78,21 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
             <span className="connection-icon">
               <Icon name="shield" />
             </span>
-            VPN 连接配置
+            OpenVPN 连接与设备凭证
           </Space>
-        }
-        extra={
-          <Button
-            type="primary"
-            icon={<Icon name="download" />}
-            loading={busy}
-            disabled={!me.VPNConfigured || !me.Resources?.length}
-            onClick={downloadOpenVPN}
-          >
-            下载 .ovpn
-          </Button>
         }
       >
         {!me.VPNConfigured ? (
           <Alert type="info" title="OpenVPN 实例尚未配置" />
         ) : (
           <Space orientation="vertical" size="small" style={{ width: '100%' }}>
-            <Typography.Text type="secondary">
-              {me.Resources?.length
-                ? '将下载的配置导入 OpenVPN 客户端即可连接。'
-                : '尚未获得资源授权'}
-            </Typography.Text>
-            {me.OpenVPN?.CertExpiresAt && (
-              <Typography.Text type="secondary">
-                个人证书有效期至：{new Date(me.OpenVPN.CertExpiresAt).toLocaleDateString()}
-              </Typography.Text>
-            )}
-            {me.OpenVPN?.ExpiringSoon && (
-              <Alert
-                type="warning"
-                showIcon
-                title="个人 OpenVPN 证书即将到期，请重新下载 .ovpn 并导入客户端（下载时将自动续签新证书）。"
-              />
-            )}
+            {!me.Resources?.length && <Alert type="info" showIcon title="尚未获得资源授权" />}
+            <OpenVPNDeviceList
+              me={me}
+              busy={busy}
+              onDownload={downloadOpenVPN}
+              onRevokeDevice={revokeDevice}
+            />
           </Space>
         )}
       </Card>

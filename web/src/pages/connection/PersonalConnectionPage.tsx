@@ -22,6 +22,7 @@ export function PersonalConnectionPage() {
     downloadOpenVPN,
     downloadWireGuard,
     openWireGuardQR,
+    revokeDevice,
     revokeWireGuard,
   } = useConnectionActions()
   return (
@@ -32,6 +33,7 @@ export function PersonalConnectionPage() {
         error={error || sessionError}
         notice={notice}
         onDownload={downloadOpenVPN}
+        onRevokeDevice={revokeDevice}
         onLogout={logout}
         onOpenMFA={() => setMfaOpen(true)}
         onChangePassword={() => {

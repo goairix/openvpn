@@ -3,22 +3,46 @@ import { Alert, Button, Card, Form, Input, InputNumber, Space, Switch } from 'an
 import type { ApiRequest } from '@/api/client'
 import type { UDPPortRange } from '@/api/types'
 
-type Config = {
+type WireGuardAPIConfig = {
   MappingPorts?: UDPPortRange
   Enabled: boolean
   Port: number
   PublicHost: string
   TunnelNetwork: string
   MTU: number
+  SplitDNS?: string[] | null
+  SplitDNSDomains?: string[] | null
 }
-const defaults: Config = {
+
+type FormValues = {
+  MappingPorts?: UDPPortRange
+  Enabled: boolean
+  Port: number
+  PublicHost: string
+  TunnelNetwork: string
+  MTU: number
+  SplitDNSText?: string
+  SplitDNSDomainsText?: string
+}
+
+const defaults: FormValues = {
   Enabled: true,
   Port: 51820,
   PublicHost: '',
   TunnelNetwork: '',
   MTU: 1420,
   MappingPorts: { Start: 52000, End: 52199 },
+  SplitDNSText: '',
+  SplitDNSDomainsText: '',
 }
+
+function splitList(raw?: string): string[] {
+  return String(raw || '')
+    .split(/[\s,，;；]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
 export function WireGuardSettings({
   send,
   refresh,
@@ -26,7 +50,7 @@ export function WireGuardSettings({
   send: ApiRequest
   refresh: () => Promise<void>
 }) {
-  const [form] = Form.useForm<Config>(),
+  const [form] = Form.useForm<FormValues>(),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false),
     [error, setError] = useState(''),
@@ -35,9 +59,22 @@ export function WireGuardSettings({
     let active = true
     void send('wireguard', 'GET')
       .then((r) => r.json())
-      .then((c) => {
+      .then((c: WireGuardAPIConfig | null) => {
         if (active) {
-          form.setFieldsValue(c || defaults)
+          if (c) {
+            form.setFieldsValue({
+              Enabled: c.Enabled,
+              Port: c.Port,
+              PublicHost: c.PublicHost,
+              TunnelNetwork: c.TunnelNetwork,
+              MTU: c.MTU,
+              MappingPorts: c.MappingPorts || defaults.MappingPorts,
+              SplitDNSText: (c.SplitDNS || []).join('\n'),
+              SplitDNSDomainsText: (c.SplitDNSDomains || []).join('\n'),
+            })
+          } else {
+            form.setFieldsValue(defaults)
+          }
           setReady(true)
         }
       })
@@ -55,7 +92,7 @@ export function WireGuardSettings({
           type="info"
           showIcon
           title="独立隧道，共用账号与资源授权"
-          description="仅分流已授权的 IPv4 资源，不设置默认路由或 DNS。地址池须与 OpenVPN、节点及实际本地网络错开。"
+          description="仅分流已授权的 IPv4 资源，不设置默认路由。地址池须与 OpenVPN、节点及实际本地网络错开。"
         />
         {error && <Alert type="error" showIcon title={error} />}
         {notice && <Alert type="success" showIcon title={notice} />}
@@ -68,7 +105,19 @@ export function WireGuardSettings({
             setError('')
             setNotice('')
             try {
-              await send('wireguard', 'PUT', values)
+              const splitDNS = splitList(values.SplitDNSText)
+              const splitDomains = splitList(values.SplitDNSDomainsText)
+              const payload: WireGuardAPIConfig = {
+                Enabled: Boolean(values.Enabled),
+                Port: values.Port,
+                PublicHost: values.PublicHost,
+                TunnelNetwork: values.TunnelNetwork,
+                MTU: values.MTU,
+                MappingPorts: values.MappingPorts,
+                SplitDNS: splitDNS.length > 0 ? splitDNS : [],
+                SplitDNSDomains: splitDomains.length > 0 ? splitDomains : [],
+              }
+              await send('wireguard', 'PUT', payload)
               setNotice('配置已保存，发布结果以网关状态为准。')
             } catch (e) {
               setError(e instanceof Error ? e.message : '保存失败')
@@ -161,6 +210,29 @@ export function WireGuardSettings({
           >
             <InputNumber min={1280} max={1500} />
           </Form.Item>
+
+          <Alert
+            style={{ marginBottom: 16 }}
+            type="warning"
+            showIcon
+            title="可选受控内网 Split DNS（按需勾选下发）"
+            description="须成对填写内网 DNS 服务器 IPv4（1–3 个）与私有域名后缀（1–16 个）。仅对已获得对应 DNS 服务器访问权限（全端口或 udp:53）且在个人页手动勾选开启的用户下发。注意：仅 macOS / iOS 官方 WireGuard 客户端支持原生按域分流，Windows / Android / Linux 客户端可能接管全局 DNS。"
+          />
+          <Form.Item
+            name="SplitDNSText"
+            label="受控内网 DNS 服务器（可选，IPv4）"
+            extra="每行或逗号分隔填写 1–3 个内网 DNS IPv4 地址（留空表示不提供 Split DNS）。"
+          >
+            <Input.TextArea rows={2} placeholder="例如：10.0.0.53" />
+          </Form.Item>
+          <Form.Item
+            name="SplitDNSDomainsText"
+            label="私有域名后缀（可选，与 DNS 成对配置）"
+            extra="每行或逗号分隔填写 1–16 个受控内网后缀（不含 ~ 前缀，生成配置时自动附加），如 corp.internal。"
+          >
+            <Input.TextArea rows={2} placeholder="例如：corp.internal" />
+          </Form.Item>
+
           <Button type="primary" htmlType="submit" loading={busy} disabled={!ready}>
             保存并发布
           </Button>

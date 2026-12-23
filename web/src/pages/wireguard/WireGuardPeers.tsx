@@ -8,6 +8,7 @@ type Peer = {
   DeviceID: string
   Name: string
   Username: string
+  DeviceName?: string
   SiteID: string
   TunnelIP: string
   LastHandshake: string
@@ -34,6 +35,10 @@ export function WireGuardPeers({ send }: { send: ApiRequest }) {
         scroll={{ x: 800 }}
         columns={[
           { title: '用户 / 节点', dataIndex: 'Name' },
+          {
+            title: '设备',
+            render: (_, p: Peer) => (p.SiteID ? '接入节点' : p.DeviceName || '默认设备'),
+          },
           { title: '类型', render: (_, p: Peer) => (p.SiteID ? '节点' : '用户') },
           { title: '隧道 IPv4', dataIndex: 'TunnelIP' },
           { title: '最近握手', dataIndex: 'LastHandshake', render: handshake },

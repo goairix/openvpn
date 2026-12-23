@@ -18,10 +18,11 @@ import {
 import { can, moduleLabels, roleName, type Module } from '@/auth/access'
 import { Status } from '@/components/ui'
 
-import type { User, Resource } from '@/api/types'
+import type { DeviceView, User, Resource } from '@/api/types'
 type Detail = {
   User: User
   Membership: { Departments: string[] | null; Groups: string[] | null }
+  Devices?: DeviceView[]
   Resources: Resource[]
   DirectResourceIDs: string[]
   InheritedResources: Resource[]
@@ -59,6 +60,7 @@ export function UserDetails({
   const resourceAccess = can(currentUser, 'resources')
   const sessionAccess = can(currentUser, 'sessions')
   const moduleAccess = currentUser.SuperAdmin && user.Admin && !user.SuperAdmin
+  const canManageTarget = currentUser.SuperAdmin || !user.Admin
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -230,6 +232,92 @@ export function UserDetails({
                     title="本地账号由平台维护；目录账号的组织关系由身份源同步。"
                   />
                 </>
+              ),
+            },
+            {
+              key: 'devices',
+              label: `设备凭证 (${detail.Devices?.length || 0})`,
+              children: (
+                <div className="detail-section">
+                  <h3>已签发设备凭证</h3>
+                  <p>支持按设备单独吊销 OpenVPN 或 WireGuard 凭证；吊销会立即触发网关策略更新。</p>
+                  <Table<DeviceView>
+                    size="small"
+                    rowKey="ID"
+                    pagination={false}
+                    scroll={{ x: 500 }}
+                    dataSource={detail.Devices || []}
+                    locale={{ emptyText: '暂无有效设备凭证' }}
+                    columns={[
+                      {
+                        title: '设备名称',
+                        dataIndex: 'Name',
+                        render: (name: string) => name || '默认设备',
+                      },
+                      {
+                        title: '协议',
+                        dataIndex: 'Protocol',
+                        width: 100,
+                        render: (p: string) => (
+                          <Tag color={p === 'wireguard' ? 'cyan' : 'blue'}>
+                            {p === 'wireguard' ? 'WireGuard' : 'OpenVPN'}
+                          </Tag>
+                        ),
+                      },
+                      {
+                        title: '隧道 IPv4',
+                        dataIndex: 'TunnelIP',
+                        render: (ip: string) => <Typography.Text code>{ip || '—'}</Typography.Text>,
+                      },
+                      {
+                        title: '状态',
+                        dataIndex: 'Status',
+                        width: 80,
+                        render: (st: string) => (
+                          <Tag color={st === '有效' ? 'success' : 'warning'}>{st}</Tag>
+                        ),
+                      },
+                      ...(canManageTarget
+                        ? [
+                            {
+                              title: '操作',
+                              width: 80,
+                              render: (_: unknown, d: DeviceView) => (
+                                <Popconfirm
+                                  title={`吊销设备「${d.Name || '默认设备'}」？`}
+                                  description="吊销后该设备的连接与证书/密钥将立即失效。"
+                                  onConfirm={() => {
+                                    setBusy(true)
+                                    setError('')
+                                    setNotice('')
+                                    void save(
+                                      path + '/devices/' + encodeURIComponent(d.ID),
+                                      'DELETE',
+                                      undefined,
+                                    )
+                                      .then(() => request(path))
+                                      .then((r) => r.json())
+                                      .then((next: Detail) => {
+                                        setDetail(next)
+                                        setNotice(`已吊销设备「${d.Name || '默认设备'}」`)
+                                      })
+                                      .catch((e) =>
+                                        setError(e instanceof Error ? e.message : '吊销失败'),
+                                      )
+                                      .finally(() => setBusy(false))
+                                  }}
+                                >
+                                  <Button type="link" size="small" danger disabled={busy}>
+                                    吊销
+                                  </Button>
+                                </Popconfirm>
+                              ),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                </div>
               ),
             },
             ...(resourceAccess

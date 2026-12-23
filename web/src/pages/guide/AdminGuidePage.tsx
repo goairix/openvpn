@@ -328,11 +328,48 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       <Text code>MAPPING_PORT_RANGE</Text> 需与之对应。
                     </li>
                     <li>
-                      <strong>客户端路由与扫码导入</strong>：个人 WireGuard <Text code>.conf</Text>{' '}
-                      的 <Text code>AllowedIPs</Text> 按已授权资源自动生成，不接管默认路由或
-                      DNS；增删授权资源后个人页会提示用户重新下载配置。手机端可点击「扫码导入」在浏览器本地生成二维码直接扫码接入，关闭弹窗后私钥自动从内存清除。
+                      <strong>客户端路由、多设备与扫码导入</strong>：个人 WireGuard{' '}
+                      <Text code>.conf</Text> 的 <Text code>AllowedIPs</Text>{' '}
+                      按已授权资源自动生成，不接管默认路由；增删授权资源后个人页会提示用户重新下载配置。手机端可点击「扫码」在浏览器本地生成二维码直接扫码接入，关闭弹窗后私钥自动从内存清除。
+                    </li>
+                    <li>
+                      <strong>双协议受控内网 Split DNS</strong>
+                      ：OpenVPN 支持在「VPN配置」中成对配置内网 DNS（1–3 个
+                      IPv4）与私有域名后缀（1–16 个，下发 <Text code>dhcp-option DNS</Text> 与{' '}
+                      <Text code>dhcp-option DOMAIN</Text>
+                      ）；WireGuard 支持在「WireGuard配置」中配置可选内网 DNS
+                      与私有域名后缀，仅对已获得对应 DNS 服务器访问授权（全端口或{' '}
+                      <Text code>udp:53</Text>）且在个人页手动勾选开启的用户在配置中输出{' '}
+                      <Text code>DNS = ip1, ~corp.internal</Text>（默认关闭）。
                     </li>
                   </ul>
+
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    WireGuard Split DNS 各端行为说明
+                  </Title>
+                  <Table
+                    size="small"
+                    pagination={false}
+                    rowKey="key"
+                    dataSource={[
+                      {
+                        key: 'apple',
+                        os: 'macOS / iOS 官方客户端',
+                        behavior:
+                          '原生按 ~domain 后缀分流，仅匹配私有域名走内网 DNS，公网解析不受影响。',
+                      },
+                      {
+                        key: 'win-android-linux',
+                        os: 'Windows / Android / Linux resolvconf',
+                        behavior:
+                          '官方客户端通常忽略 ~ 前缀或将其视为搜索域并接管全局 DNS，因此平台默认关闭，仅建议按需勾选。',
+                      },
+                    ]}
+                    columns={[
+                      { title: '客户端平台', dataIndex: 'os', width: 220 },
+                      { title: 'Split DNS 行为', dataIndex: 'behavior' },
+                    ]}
+                  />
                 </div>
               ),
             },
@@ -465,6 +502,14 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       AES-256-GCM 加密数据库中的 LDAP 绑定密码。
                     </li>
                     <li>
+                      <strong>多设备命名凭证（OpenVPN &amp; WireGuard）</strong>
+                      ：单账号可在 OpenVPN 与 WireGuard 下分别签发多台命名设备（如 MacBook
+                      Pro、iPhone），每台设备拥有独立证书/密钥与固定隧道
+                      IP，支持按设备单独吊销而不影响其他终端。默认每协议最多 3
+                      台，超级管理员可在「安全与告警 → 安全策略与 2FA」调整为 1–10
+                      台，历史单设备用户自动平滑兼容为「默认设备」。
+                    </li>
+                    <li>
                       <strong>本地账号自助改密与首次强制改密</strong>
                       ：创建本地账号或重置密码时可勾选「下次登录强制要求修改密码」，该账号登录后仅允许先完成密码修改。本地账号平时也可在个人门户或「我的连接」自主修改密码，改密后当前浏览器自动轮换会话保持在线，其他设备上的旧会话立即失效。
                     </li>
@@ -517,13 +562,26 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                   <Title level={4}>运行监控工具说明</Title>
                   <ul className="guide-list">
                     <li>
-                      <strong>OpenVPN 当前连接</strong>
-                      ：实时展示已连接会话、来源 IP、隧道 IP
-                      与收发流量，支持单条强制断开（仅踢下线，不删授权）。
+                      <strong>OpenVPN 当前连接与 WireGuard 观测</strong>
+                      ：实时展示已连接会话、设备名称、来源 IP、隧道 IP 与收发流量；OpenVPN
+                      支持单条强制断开（仅踢下线，不删授权）。WireGuard
+                      展示最近握手时间与累计流量，属于观测记录，不等同于 TCP 长连接在线状态。
                     </li>
                     <li>
-                      <strong>WireGuard 观测</strong>
-                      ：展示最近握手时间与累计流量，属于观测记录，不等同于 TCP 长连接在线状态。
+                      <strong>VPN 连接历史与自动留存清理</strong>
+                      ：后台每 30 秒采样 OpenVPN 在线会话与 WireGuard
+                      活跃窗口（增量统计收发流量），持久化落库并在「在线会话 →
+                      连接历史」支持按协议与时间范围检索。默认保留 90 天，可通过启动参数{' '}
+                      <Text code>-history-retention-days</Text> 调整。
+                    </li>
+                    <li>
+                      <strong>Prometheus 指标监控（/metrics）</strong>
+                      ：配置 <Text code>-metrics-addr</Text>（如 <Text code>127.0.0.1:9100</Text>
+                      ）即可启用独立监听的 Prometheus 指标端点，配合{' '}
+                      <Text code>-metrics-token-file</Text>（至少 16 字节随机令牌）启用 Bearer Token
+                      鉴权。端点直接读取后台采样缓存（单次抓取零网关 RPC
+                      开销），暴露活跃会话、用户/设备计数、策略版本与发布耗时、网关健康、证书剩余天数及
+                      LDAP 同步状态等核心指标。
                     </li>
                     <li>
                       <strong>网关运行态自检</strong>

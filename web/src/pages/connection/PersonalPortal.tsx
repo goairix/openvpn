@@ -1,4 +1,6 @@
 import { Alert, Button, Card, Empty, Space, Tag } from 'antd'
+import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
+import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { Icon } from '@/components/ui'
 
@@ -24,6 +26,7 @@ export function PersonalPortal({
   error,
   notice,
   onDownload,
+  onRevokeDevice,
   onLogout,
   onChangePassword,
   onOpenMFA,
@@ -35,12 +38,13 @@ export function PersonalPortal({
   busy: boolean
   error: string
   notice?: string
-  onDownload: () => void
+  onDownload: (opts?: DeviceDownloadOptions) => void
+  onRevokeDevice: (deviceId: string) => void
   onLogout: () => void
   onChangePassword?: () => void
   onOpenMFA?: () => void
-  onDownloadWireGuard: () => void
-  onShowWireGuardQR?: () => void
+  onDownloadWireGuard: (opts?: DeviceDownloadOptions) => void
+  onShowWireGuardQR?: (opts?: DeviceDownloadOptions) => void
   onRevokeWireGuard: () => void
 }) {
   const resources = me.Resources || []
@@ -120,37 +124,13 @@ export function PersonalPortal({
             </div>
           </div>
           <div className="portal-profile-body">
-            <div className="portal-profile-info">
-              <span className="connection-icon">
-                <Icon name="shield" />
-              </span>
-              <div>
-                <h3>个人 VPN 配置</h3>
-                <p>已包含连接所需的证书与私钥，无需手动填写。</p>
-                {me.OpenVPN?.CertExpiresAt && (
-                  <p>证书有效期至：{new Date(me.OpenVPN.CertExpiresAt).toLocaleDateString()}</p>
-                )}
-              </div>
-            </div>
-            {me.OpenVPN?.ExpiringSoon && (
-              <Alert
-                type="warning"
-                showIcon
-                title="个人 OpenVPN 证书即将到期，请重新下载 .ovpn 并导入客户端（下载时将自动续签新证书）。"
-              />
-            )}
             {unavailable && <Alert type="info" showIcon title={unavailable} />}
-            <Button
-              type="primary"
-              size="large"
-              block
-              icon={<Icon name="download" />}
-              loading={busy}
-              disabled={Boolean(unavailable)}
-              onClick={onDownload}
-            >
-              下载我的 .ovpn
-            </Button>
+            <OpenVPNDeviceList
+              me={me}
+              busy={busy}
+              onDownload={onDownload}
+              onRevokeDevice={onRevokeDevice}
+            />
           </div>
         </Card>
         <WireGuardDownload
@@ -158,7 +138,8 @@ export function PersonalPortal({
           busy={busy}
           onDownload={onDownloadWireGuard}
           onShowQR={onShowWireGuardQR}
-          onRevoke={onRevokeWireGuard}
+          onRevokeDevice={onRevokeDevice}
+          onRevokeAll={onRevokeWireGuard}
         />
         <Card className="portal-card">
           <div className="portal-section-title">

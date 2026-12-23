@@ -6,6 +6,7 @@ import {
   Checkbox,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Select,
@@ -24,6 +25,7 @@ import { useAction } from '@/shared/useAction'
 
 type SecurityPolicyResponse = {
   Policy: { RequireAdminMFA: boolean }
+  MaxDevicesPerProtocol: number
   EncryptionConfigured: boolean
   SelfMFAEnabled: boolean
 }
@@ -77,6 +79,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const { act, busy, error, clear } = useAction()
   const [notice, setNotice] = useState('')
   const [policyData, setPolicyData] = useState<SecurityPolicyResponse>()
+  const [maxDevices, setMaxDevices] = useState<number>(3)
   const [oidcData, setOidcData] = useState<OIDCResponse>()
   const [alerts, setAlerts] = useState<AlertWebhook[]>([])
   const [alertsEnc, setAlertsEnc] = useState(false)
@@ -109,6 +112,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
         ),
       ])
       setPolicyData(pRes)
+      setMaxDevices(pRes.MaxDevicesPerProtocol || 3)
       setOidcData(oRes)
       setAlerts(aRes.Alerts || [])
       setAlertsEnc(aRes.EncryptionConfigured)
@@ -140,13 +144,18 @@ export function SecurityPage({ page }: { page: PageInfo }) {
     }
   }, [editingWebhook, webhookForm])
 
-  const savePolicy = (requireAdminMFA: boolean) =>
+  const savePolicy = (requireAdminMFA: boolean, nextMaxDevices?: number) =>
     void act(async () => {
       setNotice('')
+      const maxVal = nextMaxDevices ?? maxDevices ?? policyData?.MaxDevicesPerProtocol ?? 3
       const next: SecurityPolicyResponse = await (
-        await request('security/policy', 'PUT', { RequireAdminMFA: requireAdminMFA })
+        await request('security/policy', 'PUT', {
+          RequireAdminMFA: requireAdminMFA,
+          MaxDevicesPerProtocol: maxVal,
+        })
       ).json()
       setPolicyData(next)
+      setMaxDevices(next.MaxDevicesPerProtocol || 3)
       setNotice('全局安全策略已更新')
     })
 
@@ -287,7 +296,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                               !policyData?.EncryptionConfigured ||
                               (!policyData?.Policy.RequireAdminMFA && !policyData?.SelfMFAEnabled)
                             }
-                            onChange={savePolicy}
+                            onChange={(checked) => savePolicy(checked)}
                           />
                           <span>
                             {policyData?.Policy.RequireAdminMFA ? '已开启强制策略' : '当前为可选'}
@@ -298,6 +307,37 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                             请先前往「我的连接 → 两步验证 (2FA)」为当前超级管理员完成绑定后再开启。
                           </Typography.Text>
                         )}
+                      </Space>
+                    </Card>
+                    <Card size="small" title="每账号每协议最大设备数（OpenVPN / WireGuard）">
+                      <Space orientation="vertical" size="small">
+                        <Typography.Text type="secondary">
+                          控制单个用户在 OpenVPN 与 WireGuard
+                          协议下各自最多可同时签发的有效设备数量（默认 3 台，可配置 1–10
+                          台）。调低上限不会自动吊销已签发设备，但会阻止继续新增。
+                        </Typography.Text>
+                        <Space>
+                          <InputNumber
+                            aria-label="每协议最大设备数"
+                            min={1}
+                            max={10}
+                            value={maxDevices}
+                            onChange={(val) => {
+                              if (typeof val === 'number') setMaxDevices(val)
+                            }}
+                            disabled={busy}
+                          />
+                          <span>台 / 协议</span>
+                          <Button
+                            type="primary"
+                            loading={busy}
+                            onClick={() =>
+                              savePolicy(Boolean(policyData?.Policy.RequireAdminMFA), maxDevices)
+                            }
+                          >
+                            保存设备上限
+                          </Button>
+                        </Space>
                       </Space>
                     </Card>
                   </Space>

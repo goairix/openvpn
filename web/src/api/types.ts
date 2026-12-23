@@ -23,12 +23,32 @@ export type Resource = {
   NodeName?: string
   AccessMode?: 'lan' | 'tunnel'
 }
+export type DeviceView = {
+  ID: string
+  Name: string
+  Protocol: 'openvpn' | 'wireguard'
+  TunnelIP: string
+  Status: string
+  CreatedAt?: string
+  CertExpiresAt?: string
+  ExpiringSoon?: boolean
+  RoutesNeedUpdate?: boolean
+}
 export type MyVPN = {
   User: User
   Resources: Resource[]
   VPNConfigured: boolean
+  MaxDevicesPerProtocol?: number
+  Devices?: DeviceView[]
   OpenVPN?: { CertExpiresAt?: string; ExpiringSoon?: boolean }
-  WireGuard?: { Configured: boolean; CredentialState: string; RoutesNeedUpdate: boolean }
+  WireGuard?: {
+    Configured: boolean
+    CredentialState: string
+    RoutesNeedUpdate: boolean
+    SplitDNSConfigured?: boolean
+    SplitDNSDomains?: string[]
+    CanIncludeDNS?: boolean
+  }
 }
 export type Grant = {
   Kind: 'user' | 'department' | 'group'
@@ -143,6 +163,8 @@ export type Session = {
   UserID: string
   Username: string
   DisplayName: string
+  DeviceName?: string
+  SiteID?: string
   RemoteAddress: string
   TunnelIP: string
   ConnectedAt: string
@@ -154,6 +176,31 @@ export type Sessions = {
   ObservedAt: string
   Sessions?: Session[]
   OnlineUsers?: number
+}
+
+export type SessionHistoryRecord = {
+  ID: number
+  SessionKey: string
+  Protocol: 'openvpn' | 'wireguard'
+  DeviceID: string
+  UserID: string
+  Username: string
+  DeviceName: string
+  TunnelIP: string
+  RemoteAddr: string
+  ConnectedAt: string
+  LastSeenAt: string
+  DisconnectedAt?: string
+  DurationSeconds: number
+  BytesRx: number
+  BytesTx: number
+}
+
+export type SessionHistoryResponse = {
+  Items: SessionHistoryRecord[]
+  Total: number
+  Page: number
+  PageSize: number
 }
 
 export type GatewayDiagnostics = {
