@@ -290,6 +290,11 @@ func (s *Store) ConsumeMFAChallenge(ctx context.Context, tokenHash string) (doma
 	return ch, true, nil
 }
 
+func (s *Store) DeleteUserMFAChallenges(ctx context.Context, userID string) error {
+	_, err := s.db.ExecContext(ctx, s.bind("DELETE FROM mfa_challenges WHERE user_id = ?"), userID)
+	return err
+}
+
 func (s *Store) PurgeExpiredMFAChallenges(ctx context.Context, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, s.bind("DELETE FROM mfa_challenges WHERE expires_at <= ?"), formatSessionTime(now))
 	return err

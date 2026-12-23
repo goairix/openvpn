@@ -114,4 +114,16 @@ func TestOIDCDiscoveryExchangeAndRS256Verification(t *testing.T) {
 	if _, err := client.ExchangeAndVerify(context.Background(), cfg, "auth-code", verifier, "wrong-nonce"); err == nil {
 		t.Fatal("accepted mismatched nonce")
 	}
+
+	// Single-value aud with mismatched azp must fail (OIDC Core 3.1.3.7).
+	if audienceValid("vpn-client", "other-client", "vpn-client") {
+		t.Fatal("accepted mismatched azp on single-value aud")
+	}
+	if !audienceValid("vpn-client", "vpn-client", "vpn-client") {
+		t.Fatal("rejected matching azp on single-value aud")
+	}
+	// Discover must reject query/fragment in issuerURL.
+	if _, err := client.Discover(context.Background(), srv.URL+"?x=1"); err == nil {
+		t.Fatal("accepted issuerURL with query")
+	}
 }

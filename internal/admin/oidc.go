@@ -105,6 +105,15 @@ func (a *app) parseOIDCInput(w http.ResponseWriter, r *http.Request) (domain.OID
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = []string{"openid", "profile", "email"}
 	}
+	if cfg.IssuerURL != "" {
+		if parsed, err := auth.ValidateOutboundURLWithOptions(cfg.IssuerURL, a.oidcClient.NetOpts); err != nil {
+			fail(w, 400, errors.New("OIDC IssuerURL 无效："+err.Error()))
+			return domain.OIDCConfig{}, "", false
+		} else if parsed.RawQuery != "" || parsed.Fragment != "" {
+			fail(w, 400, errors.New("OIDC IssuerURL 不能包含查询参数或锚点"))
+			return domain.OIDCConfig{}, "", false
+		}
+	}
 	if cfg.Enabled {
 		if a.options.SecretBox == nil {
 			fail(w, http.StatusConflict, errors.New("启用 OIDC 登录前必须先配置静态加密主密钥（-encryption-key-file）"))
@@ -112,13 +121,6 @@ func (a *app) parseOIDCInput(w http.ResponseWriter, r *http.Request) (domain.OID
 		}
 		if cfg.IssuerURL == "" || cfg.ClientID == "" || cfg.RedirectURL == "" {
 			fail(w, 400, errors.New("启用 OIDC 时必须填写 IssuerURL、ClientID 和 RedirectURL"))
-			return domain.OIDCConfig{}, "", false
-		}
-		if parsed, err := auth.ValidateOutboundURLWithOptions(cfg.IssuerURL, a.oidcClient.NetOpts); err != nil {
-			fail(w, 400, errors.New("OIDC IssuerURL 无效："+err.Error()))
-			return domain.OIDCConfig{}, "", false
-		} else if parsed.RawQuery != "" || parsed.Fragment != "" {
-			fail(w, 400, errors.New("OIDC IssuerURL 不能包含查询参数或锚点"))
 			return domain.OIDCConfig{}, "", false
 		}
 		if _, err := auth.ValidateOutboundURLWithOptions(cfg.RedirectURL, a.oidcClient.NetOpts); err != nil {
@@ -201,6 +203,42 @@ func oidcRedirectError(w http.ResponseWriter, r *http.Request, realm sessionReal
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
+func (a *app) consumeOIDCStateOnce(state string, expiresAt int64, now time.Time) bool {
+	if state == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.oidcUsedStates == nil {
+		a.oidcUsedStates = make(map[string]int64)
+	}
+	nowUnix := now.Unix()
+	if _, seen := a.oidcUsedStates[state]; seen {
+		return false
+	}
+	if len(a.oidcUsedStates) >= 4096 {
+		for k, exp := range a.oidcUsedStates {
+			if exp <= nowUnix {
+				delete(a.oidcUsedStates, k)
+			}
+		}
+		if len(a.oidcUsedStates) >= 4096 {
+			var oldestKey string
+			var oldestExp int64
+			for k, exp := range a.oidcUsedStates {
+				if oldestKey == "" || exp < oldestExp {
+					oldestKey, oldestExp = k, exp
+				}
+			}
+			if oldestKey != "" {
+				delete(a.oidcUsedStates, oldestKey)
+			}
+		}
+	}
+	a.oidcUsedStates[state] = expiresAt
+	return true
+}
+
 func (a *app) oidcStart(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	realm := sessionRealm(r.URL.Query().Get("realm"))
@@ -212,31 +250,31 @@ func (a *app) oidcStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.options.SecretBox == nil {
-		fail(w, http.StatusConflict, errors.New("OIDC 需要配置静态加密主密钥"))
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	state, err := a.options.DB.State(r.Context())
 	if err != nil {
-		fail(w, 500, err)
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	if state.OIDC == nil || !state.OIDC.Enabled {
-		fail(w, 404, errors.New("未启用 OIDC 单点登录"))
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	stateVal, err := identifier()
 	if err != nil {
-		fail(w, 500, err)
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	nonceVal, err := identifier()
 	if err != nil {
-		fail(w, 500, err)
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	verifier, challenge, err := auth.GeneratePKCE()
 	if err != nil {
-		fail(w, 500, err)
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	txPayload, err := json.Marshal(oidcTransaction{
@@ -247,12 +285,12 @@ func (a *app) oidcStart(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt: time.Now().UTC().Add(oidcTxTTL).Unix(),
 	})
 	if err != nil {
-		fail(w, 500, err)
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	sealed, err := a.options.SecretBox.Encrypt(string(txPayload))
 	if err != nil {
-		fail(w, 500, err)
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -264,7 +302,7 @@ func (a *app) oidcStart(w http.ResponseWriter, r *http.Request) {
 		Scopes:      state.OIDC.Scopes,
 	}, stateVal, nonceVal, challenge)
 	if err != nil {
-		fail(w, 502, errors.New("无法连接 OIDC 身份源："+err.Error()))
+		oidcRedirectError(w, r, realm, "unavailable")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -315,8 +353,10 @@ func (a *app) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		realm = personalRealm
 	}
 	queryState := r.URL.Query().Get("state")
-	if time.Now().UTC().Unix() > tx.ExpiresAt || tx.State == "" || tx.Nonce == "" || tx.Verifier == "" ||
-		subtle.ConstantTimeCompare([]byte(queryState), []byte(tx.State)) != 1 {
+	now := time.Now().UTC()
+	if now.Unix() > tx.ExpiresAt || tx.State == "" || tx.Nonce == "" || tx.Verifier == "" ||
+		subtle.ConstantTimeCompare([]byte(queryState), []byte(tx.State)) != 1 ||
+		!a.consumeOIDCStateOnce(tx.State, tx.ExpiresAt, now) {
 		oidcRedirectError(w, r, realm, "invalid_state")
 		return
 	}
@@ -413,12 +453,13 @@ func (a *app) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, oidcRedirectHome(realm), http.StatusFound)
 }
 
-// matchOIDCUser requires an exact single active account match across allowed sources,
-// preventing cross-source account takeover when local and directory usernames collide.
+// matchOIDCUser requires an exact single account match across allowed sources before
+// checking enabled status, preventing a disabled directory account from silently failing
+// over to a colliding local account (e.g. a local SuperAdmin with the same username).
 func matchOIDCUser(users []domain.User, identity string, allowedSources []string) (domain.User, string) {
 	var matches []domain.User
 	for _, u := range users {
-		if u.Deleted || !u.Enabled || u.SourceDisabled {
+		if u.Deleted {
 			continue
 		}
 		if len(allowedSources) > 0 {
@@ -439,6 +480,9 @@ func matchOIDCUser(users []domain.User, identity string, allowedSources []string
 	}
 	if len(matches) > 1 {
 		return domain.User{}, "ambiguous"
+	}
+	if !matches[0].Enabled || matches[0].SourceDisabled {
+		return domain.User{}, "no_match"
 	}
 	return matches[0], ""
 }

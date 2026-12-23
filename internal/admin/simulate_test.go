@@ -117,7 +117,7 @@ func TestSimulateEndpointPermissionsAndModuleClipping(t *testing.T) {
 		t.Fatalf("expected 200 for resources admin, got %d %s", rec.Code, rec.Body.String())
 	}
 	raw := rec.Body.String()
-	for _, forbidden := range []string{"UserStatus", "TunnelIP", "dev-wg-alice", "AnyIsolated", `"GatewayStatusAvailable":true`} {
+	for _, forbidden := range []string{"UserStatus", "TunnelIP", "dev-wg-alice", "AnyIsolated", `"GatewayStatusAvailable":true`, `"HasWireGuard":true`} {
 		if strings.Contains(raw, forbidden) {
 			t.Fatalf("clipped response leaked %q: %s", forbidden, raw)
 		}

@@ -57,6 +57,13 @@ func (a *app) simulatePolicy(w http.ResponseWriter, r *http.Request) {
 	// Clip cross-module fields strictly according to the caller's effective permissions.
 	if !caller.Can(domain.ModuleAccounts) {
 		result.UserStatus = nil
+		if result.AccountBlocked {
+			result.AccountBlocked = false
+			result.Reason = "拒绝：当前策略不允许访问目标地址"
+		}
+		if !caller.IsSuperAdmin() {
+			result.DeviceSummary = policy.DeviceSummary{}
+		}
 	}
 	if !caller.IsSuperAdmin() {
 		result.Devices = nil

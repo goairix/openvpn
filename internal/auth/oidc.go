@@ -146,8 +146,12 @@ func GeneratePKCE() (verifier string, challenge string, err error) {
 // Discover fetches and validates the OpenID Connect Discovery metadata for issuerURL.
 func (c *OIDCClient) Discover(ctx context.Context, issuerURL string) (OIDCDiscovery, error) {
 	issuer := strings.TrimRight(strings.TrimSpace(issuerURL), "/")
-	if _, err := ValidateOutboundURLWithOptions(issuer, c.NetOpts); err != nil {
+	parsed, err := ValidateOutboundURLWithOptions(issuer, c.NetOpts)
+	if err != nil {
 		return OIDCDiscovery{}, fmt.Errorf("invalid OIDC issuer URL: %w", err)
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return OIDCDiscovery{}, fmt.Errorf("invalid OIDC issuer URL: query and fragment are not allowed")
 	}
 	c.mu.Lock()
 	if cached, ok := c.discovery[issuer]; ok && c.now().Sub(cached.fetchedAt) < discoveryCacheTTL {
@@ -496,6 +500,12 @@ func (c *OIDCClient) fetchJWKS(ctx context.Context, jwksURI string) ([]jwksKey, 
 }
 
 func audienceValid(rawAud, rawAzp any, clientID string) bool {
+	if rawAzp != nil {
+		azp, ok := rawAzp.(string)
+		if !ok || azp != clientID {
+			return false
+		}
+	}
 	switch v := rawAud.(type) {
 	case string:
 		return v == clientID

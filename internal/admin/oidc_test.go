@@ -200,16 +200,17 @@ func TestOIDCLoginFlowAmbiguityAndMFAHandoff(t *testing.T) {
 		t.Fatal("expected HttpOnly SameSite=Lax MFA challenge cookie on OIDC -> 2FA handoff")
 	}
 
-	// 3. Ambiguous username across local and LDAP is rejected with oidc_error=ambiguous.
+	// 3. Ambiguous username across local and LDAP is rejected with oidc_error=ambiguous,
+	// even when the LDAP account is disabled (must not fail over to local account).
 	if err := service.Update(ctx, "test", "seed.collision", func(s *domain.State) error {
-		s.Users = append(s.Users, domain.User{ID: "directory:ldap:dup", Username: "alice", DisplayName: "LDAP Alice", Source: "ldap", ExternalID: "dup", Enabled: true})
+		s.Users = append(s.Users, domain.User{ID: "directory:ldap:dup", Username: "alice", DisplayName: "LDAP Alice", Source: "ldap", ExternalID: "dup", Enabled: false, SourceDisabled: true})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	ambigCB := runOIDCFlow("personal")
 	if ambigCB.Code != http.StatusFound || ambigCB.Header().Get("Location") != "/?oidc_error=ambiguous" {
-		t.Fatalf("expected /?oidc_error=ambiguous, got %d %q", ambigCB.Code, ambigCB.Header().Get("Location"))
+		t.Fatalf("expected /?oidc_error=ambiguous even with disabled colliding LDAP account, got %d %q", ambigCB.Code, ambigCB.Header().Get("Location"))
 	}
 
 	// 4. Plaintext (unencrypted) openvpn_oidc_tx cookie MUST be rejected (AEAD bypass regression test).
@@ -222,5 +223,28 @@ func TestOIDCLoginFlowAmbiguityAndMFAHandoff(t *testing.T) {
 	handler.ServeHTTP(forgedRec, forgedReq)
 	if forgedRec.Code != http.StatusFound || forgedRec.Header().Get("Location") != "/?oidc_error=invalid_state" {
 		t.Fatalf("plaintext forged OIDC tx cookie was not rejected: %d %q", forgedRec.Code, forgedRec.Header().Get("Location"))
+	}
+
+	// 5. Replaying a consumed OIDC tx cookie/state must be rejected without invoking IdP again.
+	startRec := httptest.NewRecorder()
+	handler.ServeHTTP(startRec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/start?realm=personal", nil))
+	var txCookie *http.Cookie
+	for _, c := range startRec.Result().Cookies() {
+		if c.Name == oidcTxCookie {
+			txCookie = c
+		}
+	}
+	loc, _ := url.Parse(startRec.Header().Get("Location"))
+	stateVal := loc.Query().Get("state")
+	nextNonce = loc.Query().Get("nonce")
+	replayReq1 := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=ok&state="+url.QueryEscape(stateVal), nil)
+	replayReq1.AddCookie(txCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), replayReq1)
+	replayReq2 := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/callback?code=ok&state="+url.QueryEscape(stateVal), nil)
+	replayReq2.AddCookie(txCookie)
+	replayRec2 := httptest.NewRecorder()
+	handler.ServeHTTP(replayRec2, replayReq2)
+	if replayRec2.Code != http.StatusFound || replayRec2.Header().Get("Location") != "/?oidc_error=invalid_state" {
+		t.Fatalf("replayed OIDC tx cookie was not rejected: %d %q", replayRec2.Code, replayRec2.Header().Get("Location"))
 	}
 }

@@ -342,15 +342,51 @@ func (a *app) queryAuditEntries(ctx context.Context, state domain.State, filter 
 	var events []domain.Event
 	var err error
 	if hasSQL {
-		sqlFilter := filter
-		sqlFilter.Limit = 0
-		sqlFilter.Offset = 0
-		descEvents, _, qErr := querier.AuditQuery(ctx, sqlFilter)
-		if qErr != nil {
-			return nil, 0, qErr
+		const (
+			auditScanBatch   = 1000
+			maxAuditScanRows = 50000
+		)
+		filtered := make([]auditEntry, 0, min(max(pageSize, exportLimit), 256))
+		totalMatched := 0
+		scanned := 0
+		for offset := 0; scanned < maxAuditScanRows; offset += auditScanBatch {
+			batchLimit := min(auditScanBatch, maxAuditScanRows-scanned)
+			sqlFilter := filter
+			sqlFilter.Limit = batchLimit
+			sqlFilter.Offset = offset
+			descBatch, _, qErr := querier.AuditQuery(ctx, sqlFilter)
+			if qErr != nil {
+				return nil, 0, qErr
+			}
+			if len(descBatch) == 0 {
+				break
+			}
+			scanned += len(descBatch)
+			slices.Reverse(descBatch)
+			batchEntries := auditEntries(descBatch, state)
+			slices.Reverse(batchEntries)
+			matched := filterAuditEntriesByQuery(batchEntries, query)
+			for _, item := range matched {
+				totalMatched++
+				if exportLimit > 0 {
+					if len(filtered) < exportLimit {
+						filtered = append(filtered, item)
+					}
+				} else {
+					start := (page - 1) * pageSize
+					if totalMatched-1 >= start && len(filtered) < pageSize {
+						filtered = append(filtered, item)
+					}
+				}
+			}
+			if exportLimit > 0 && len(filtered) >= exportLimit {
+				break
+			}
+			if len(descBatch) < batchLimit {
+				break
+			}
 		}
-		slices.Reverse(descEvents)
-		events = descEvents
+		return filtered, totalMatched, nil
 	} else {
 		events, err = a.options.DB.Audit(ctx)
 		if err != nil {

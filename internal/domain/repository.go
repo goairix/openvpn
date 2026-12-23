@@ -65,6 +65,7 @@ type MFAStore interface {
 	GetMFAChallenge(ctx context.Context, tokenHash string) (MFAChallenge, bool, error)
 	IncrementMFAChallengeAttempts(ctx context.Context, tokenHash string, maxAttempts int) (exceeded bool, err error)
 	ConsumeMFAChallenge(ctx context.Context, tokenHash string) (MFAChallenge, bool, error)
+	DeleteUserMFAChallenges(ctx context.Context, userID string) error
 	PurgeExpiredMFAChallenges(ctx context.Context, now time.Time) error
 }
 

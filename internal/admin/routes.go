@@ -105,6 +105,7 @@ type app struct {
 	historyStore     domain.SessionHistoryStore
 	obs              *observabilityTracker
 	oidcClient       *auth.OIDCClient
+	oidcUsedStates   map[string]int64
 	notifier         *notify.Dispatcher
 	last             publish.Result
 	limiter          *loginLimiter
@@ -487,6 +488,8 @@ func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	// Defensively clear any stale MFA state when recreating a deleted local username.
+	_ = a.deleteUserMFA(r.Context(), user.ID)
 	write(w, 201, user)
 }
 
@@ -505,6 +508,7 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Enabled != nil && !*input.Enabled {
 		a.deleteUserSessions(r.Context(), id)
+		a.deleteUserMFAChallenges(r.Context(), id)
 	}
 	if input.Admin != nil {
 		roleLabel := "取消管理员角色"
@@ -931,6 +935,7 @@ func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.deleteUserSessions(r.Context(), r.PathValue("id"))
+	a.deleteUserMFAChallenges(r.Context(), r.PathValue("id"))
 	write(w, 200, struct{}{})
 }
 
@@ -1003,6 +1008,7 @@ func (a *app) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	a.deleteUserMFAChallenges(r.Context(), user.ID)
 	user.MustChangePassword = false
 	http.SetCookie(w, &http.Cookie{Name: realm.cookieName(), Value: newToken, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
 	write(w, 200, map[string]any{"CSRF": newCSRF, "User": user})

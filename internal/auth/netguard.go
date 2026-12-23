@@ -59,14 +59,21 @@ func ValidateOutboundURLWithOptions(raw string, opts NetGuardOptions) (*url.URL,
 	return parsed, nil
 }
 
+var (
+	nat64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+	nat64LocalPrefix     = netip.MustParsePrefix("64:ff9b:1::/48")
+	awsIPv6IMDS          = netip.MustParseAddr("fd00:ec2::254")
+)
+
 // IsBlockedIP reports whether addr must be blocked by SSRF protections.
 // Loopback, link-local (including cloud metadata 169.254.169.254), unspecified, multicast,
-// and IPv4 broadcast addresses are always blocked unless allowLoopback is explicitly set for tests.
+// IPv6 zone-scoped, NAT64, AWS/Alibaba IMDS, and IPv4 broadcast addresses are always blocked
+// unless allowLoopback is explicitly set for tests.
 func IsBlockedIP(addr netip.Addr, allowPrivate, allowLoopback bool) bool {
-	if !addr.IsValid() {
+	if !addr.IsValid() || addr.Zone() != "" {
 		return true
 	}
-	addr = addr.Unmap()
+	addr = addr.WithZone("").Unmap()
 	if addr.IsLoopback() {
 		return !allowLoopback
 	}
@@ -87,8 +94,8 @@ func IsBlockedIP(addr netip.Addr, allowPrivate, allowLoopback bool) bool {
 			return true
 		}
 	}
-	// Always block AWS IPv6 IMDS (fd00:ec2::254).
-	if addr == netip.MustParseAddr("fd00:ec2::254") {
+	// Always block AWS IPv6 IMDS (fd00:ec2::254) and NAT64 translation prefixes.
+	if addr == awsIPv6IMDS || nat64WellKnownPrefix.Contains(addr) || nat64LocalPrefix.Contains(addr) {
 		return true
 	}
 	if !allowPrivate && addr.IsPrivate() {

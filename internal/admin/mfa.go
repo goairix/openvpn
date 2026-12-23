@@ -55,9 +55,19 @@ func (a *app) mfaSetupRequired(ctx context.Context, state domain.State, user dom
 	return !enabled, nil
 }
 
-func (a *app) deleteUserMFA(ctx context.Context, userID string) {
+func (a *app) deleteUserMFA(ctx context.Context, userID string) error {
+	if a.mfaStore == nil || userID == "" {
+		return nil
+	}
+	if err := a.mfaStore.DeleteUserMFAChallenges(ctx, userID); err != nil {
+		return err
+	}
+	return a.mfaStore.DeleteUserMFA(ctx, userID)
+}
+
+func (a *app) deleteUserMFAChallenges(ctx context.Context, userID string) {
 	if a.mfaStore != nil && userID != "" {
-		_ = a.mfaStore.DeleteUserMFA(ctx, userID)
+		_ = a.mfaStore.DeleteUserMFAChallenges(ctx, userID)
 	}
 }
 
@@ -155,27 +165,39 @@ func (a *app) verifyTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	realm := requestRealm(r)
-	if !found || now.After(ch.ExpiresAt) || sessionRealm(ch.Realm) != realm {
+	if !found || now.After(ch.ExpiresAt) || sessionRealm(ch.Realm) != realm || (ch.ClientIP != "" && ch.ClientIP != ip) {
 		a.clearMFAChallengeCookie(w)
 		fail(w, 401, errors.New("两步验证会话已过期，请重新登录"))
 		return
 	}
 
-	// Rate-limit per user ID (not per ephemeral challenge token) so minting fresh challenges cannot bypass lockout.
+	// Rate-limit both per (IP, userID) and globally per userID (IP-independent) so rotating IPs
+	// after obtaining a user's password cannot bypass TOTP brute-force lockout.
 	limiterKey := "totp:" + ch.UserID
+	globalKey := "totp-global:" + ch.UserID
 	if !a.limiter.Acquire(ip, limiterKey, now) {
 		fail(w, http.StatusTooManyRequests, errors.New("验证尝试过于频繁，请稍后重试"))
+		return
+	}
+	if !a.limiter.Acquire("*", globalKey, now) {
+		a.limiter.ReleaseNeutral(ip, limiterKey)
+		fail(w, http.StatusTooManyRequests, errors.New("该账号验证码尝试过于频繁，请稍后重试"))
 		return
 	}
 	outcome := "neutral"
 	defer func() {
 		switch outcome {
 		case "failed":
-			a.limiter.Release(ip, limiterKey, true, time.Now())
+			t := time.Now()
+			a.limiter.Release(ip, limiterKey, true, t)
+			a.limiter.Release("*", globalKey, true, t)
 		case "succeeded":
-			a.limiter.Release(ip, limiterKey, false, time.Now())
+			t := time.Now()
+			a.limiter.Release(ip, limiterKey, false, t)
+			a.limiter.Release("*", globalKey, false, t)
 		default:
 			a.limiter.ReleaseNeutral(ip, limiterKey)
+			a.limiter.ReleaseNeutral("*", globalKey)
 		}
 	}()
 
@@ -606,7 +628,7 @@ func (a *app) readSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		RequireAdminMFA       bool
+		RequireAdminMFA       *bool
 		MaxDevicesPerProtocol *int
 	}
 	if !decode(w, r, &input) {
@@ -618,7 +640,7 @@ func (a *app) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if input.RequireAdminMFA {
+	if input.RequireAdminMFA != nil && *input.RequireAdminMFA {
 		if a.options.SecretBox == nil {
 			fail(w, http.StatusConflict, errors.New("开启强制管理员 2FA 前必须先配置静态加密主密钥（-encryption-key-file）"))
 			return
@@ -634,7 +656,9 @@ func (a *app) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.options.DB.Update(r.Context(), principal(r).ID, "security.policy", func(s *domain.State) error {
-		s.SecurityPolicy.RequireAdminMFA = input.RequireAdminMFA
+		if input.RequireAdminMFA != nil {
+			s.SecurityPolicy.RequireAdminMFA = *input.RequireAdminMFA
+		}
 		if input.MaxDevicesPerProtocol != nil {
 			s.MaxDevicesPerProtocol = *input.MaxDevicesPerProtocol
 		}
