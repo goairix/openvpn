@@ -256,7 +256,9 @@ func (a *app) SampleObservability(ctx context.Context, now time.Time, retentionD
 		if status, stErr := a.options.Publisher.Status(ctx); stErr == nil {
 			activeVer = status.Version
 			isolatedCount = len(status.Isolated)
-			gwHealthy = 1
+			if !status.Blocked && !status.ConfigPaused && len(status.Isolated) == 0 && (lErr != nil || publish.RuntimeConfirmed(latest, status)) {
+				gwHealthy = 1
+			}
 			if lErr == nil {
 				digest, _ := gateway.SnapshotDigest(latest)
 				if latest.Version == status.Version && digest == status.Digest && !status.Blocked && !status.ConfigPaused && len(status.Isolated) == 0 && publish.RuntimeConfirmed(latest, status) {
@@ -385,10 +387,10 @@ func (a *app) reconcileOpenVPNHistory(ctx context.Context, now time.Time, live [
 		}
 	}
 	needRecovery := !a.obs.recoveredOV
-	a.obs.recoveredOV = true
 	a.obs.mu.Unlock()
 
 	if a.historyStore != nil {
+		hadCloseErr := false
 		for _, item := range closed {
 			closedAt := now
 			if !item.lastSeenAt.IsZero() && now.Sub(item.lastSeenAt) > 2*observabilitySampleInterval {
@@ -398,10 +400,20 @@ func (a *app) reconcileOpenVPNHistory(ctx context.Context, now time.Time, live [
 			if dur < 0 {
 				dur = 0
 			}
-			_ = a.historyStore.CloseSessionHistory(ctx, item.sessionKey, closedAt, dur, item.bytesRx, item.bytesTx)
+			if err := a.historyStore.CloseSessionHistory(ctx, item.sessionKey, closedAt, dur, item.bytesRx, item.bytesTx); err != nil {
+				hadCloseErr = true
+			}
 		}
-		if needRecovery {
-			_ = a.historyStore.CloseStaleOpenSessions(ctx, domain.ProtocolOpenVPN, activeKeys)
+		if hadCloseErr {
+			a.obs.mu.Lock()
+			a.obs.recoveredOV = false
+			a.obs.mu.Unlock()
+		} else if needRecovery {
+			if err := a.historyStore.CloseStaleOpenSessions(ctx, domain.ProtocolOpenVPN, activeKeys); err == nil {
+				a.obs.mu.Lock()
+				a.obs.recoveredOV = true
+				a.obs.mu.Unlock()
+			}
 		}
 	}
 	return count
@@ -411,6 +423,7 @@ func (a *app) reconcileWireGuardHistory(ctx context.Context, now time.Time, peer
 	activeCount := 0
 	activeKeys := make([]string, 0, len(peers))
 	seenPeers := make(map[string]bool, len(peers))
+	hadCloseErr := false
 
 	for _, p := range peers {
 		dev, ok := devMap[p.DeviceID]
@@ -518,7 +531,9 @@ func (a *app) reconcileWireGuardHistory(ctx context.Context, now time.Time, peer
 				_ = a.historyStore.UpsertSessionHistory(ctx, *upsertRec)
 			}
 			if closeKey != "" {
-				_ = a.historyStore.CloseSessionHistory(ctx, closeKey, closeAt, closeDur, closeRx, closeTx)
+				if err := a.historyStore.CloseSessionHistory(ctx, closeKey, closeAt, closeDur, closeRx, closeTx); err != nil {
+					hadCloseErr = true
+				}
 			}
 		}
 	}
@@ -550,15 +565,24 @@ func (a *app) reconcileWireGuardHistory(ctx context.Context, now time.Time, peer
 		}
 	}
 	needRecovery := !a.obs.recoveredWG
-	a.obs.recoveredWG = true
 	a.obs.mu.Unlock()
 
 	if a.historyStore != nil {
 		for _, r := range removed {
-			_ = a.historyStore.CloseSessionHistory(ctx, r.key, r.at, r.dur, r.rx, r.tx)
+			if err := a.historyStore.CloseSessionHistory(ctx, r.key, r.at, r.dur, r.rx, r.tx); err != nil {
+				hadCloseErr = true
+			}
 		}
-		if needRecovery {
-			_ = a.historyStore.CloseStaleOpenSessions(ctx, domain.ProtocolWireGuard, activeKeys)
+		if hadCloseErr {
+			a.obs.mu.Lock()
+			a.obs.recoveredWG = false
+			a.obs.mu.Unlock()
+		} else if needRecovery {
+			if err := a.historyStore.CloseStaleOpenSessions(ctx, domain.ProtocolWireGuard, activeKeys); err == nil {
+				a.obs.mu.Lock()
+				a.obs.recoveredWG = true
+				a.obs.mu.Unlock()
+			}
 		}
 	}
 	return activeCount

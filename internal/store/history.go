@@ -38,6 +38,7 @@ func (s *Store) UpsertSessionHistory(ctx context.Context, rec domain.SessionHist
 			duration_seconds = excluded.duration_seconds,
 			bytes_rx = CASE WHEN excluded.bytes_rx > session_history.bytes_rx THEN excluded.bytes_rx ELSE session_history.bytes_rx END,
 			bytes_tx = CASE WHEN excluded.bytes_tx > session_history.bytes_tx THEN excluded.bytes_tx ELSE session_history.bytes_tx END
+		WHERE session_history.disconnected_at = ''
 	`),
 		rec.SessionKey,
 		string(rec.Protocol.Effective()),
@@ -66,9 +67,13 @@ func (s *Store) CloseSessionHistory(ctx context.Context, sessionKey string, disc
 	}
 	_, err := s.db.ExecContext(ctx, s.bind(`
 		UPDATE session_history
-		SET disconnected_at = ?, last_seen_at = ?, duration_seconds = ?, bytes_rx = ?, bytes_tx = ?
+		SET disconnected_at = ?,
+			last_seen_at = ?,
+			duration_seconds = ?,
+			bytes_rx = CASE WHEN ? > bytes_rx THEN ? ELSE bytes_rx END,
+			bytes_tx = CASE WHEN ? > bytes_tx THEN ? ELSE bytes_tx END
 		WHERE session_key = ? AND disconnected_at = ''
-	`), formatSessionTime(disconnectedAt), formatSessionTime(disconnectedAt), durationSeconds, int64(bytesRx), int64(bytesTx), sessionKey)
+	`), formatSessionTime(disconnectedAt), formatSessionTime(disconnectedAt), durationSeconds, int64(bytesRx), int64(bytesRx), int64(bytesTx), int64(bytesTx), sessionKey)
 	return err
 }
 
@@ -206,7 +211,7 @@ func (s *Store) QuerySessionHistory(ctx context.Context, filter domain.SessionHi
 }
 
 func (s *Store) PurgeOldSessionHistory(ctx context.Context, cutoff time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, s.bind("DELETE FROM session_history WHERE disconnected_at != '' AND connected_at < ?"), formatSessionTime(cutoff))
+	res, err := s.db.ExecContext(ctx, s.bind("DELETE FROM session_history WHERE disconnected_at != '' AND disconnected_at < ?"), formatSessionTime(cutoff))
 	if err != nil {
 		return 0, err
 	}

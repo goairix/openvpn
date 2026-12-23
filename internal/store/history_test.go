@@ -68,8 +68,32 @@ func TestSessionHistoryStoreContract(t *testing.T) {
 				t.Fatalf("unexpected closed history row: %+v", items[0])
 			}
 
+			// Monotonic byte guard: closing with smaller post-restart delta must not decrease bytes_rx/tx.
+			if err := db.UpsertSessionHistory(ctx, domain.SessionHistoryRecord{
+				SessionKey:  "test-hist-wg-1",
+				Protocol:    domain.ProtocolWireGuard,
+				DeviceID:    "dev-wg",
+				UserID:      "test-hist-alice",
+				Username:    "alice",
+				DeviceName:  "iPhone",
+				TunnelIP:    "10.9.0.2",
+				ConnectedAt: base,
+				LastSeenAt:  base.Add(2 * time.Minute),
+				BytesRx:     50000,
+				BytesTx:     60000,
+			}); err != nil {
+				t.Fatalf("UpsertSessionHistory wg: %v", err)
+			}
+			if err := db.CloseSessionHistory(ctx, "test-hist-wg-1", base.Add(3*time.Minute), 180, 10, 20); err != nil {
+				t.Fatalf("CloseSessionHistory wg: %v", err)
+			}
+			wgItems, _, err := db.QuerySessionHistory(ctx, domain.SessionHistoryFilter{Protocol: "wireguard", UserID: "test-hist-alice", Limit: 10})
+			if err != nil || len(wgItems) != 1 || wgItems[0].BytesRx != 50000 || wgItems[0].BytesTx != 60000 {
+				t.Fatalf("CloseSessionHistory overwrote higher byte counters: %+v err=%v", wgItems, err)
+			}
+
 			purged, err := db.PurgeOldSessionHistory(ctx, base.Add(time.Hour))
-			if err != nil || purged < 1 {
+			if err != nil || purged < 2 {
 				t.Fatalf("PurgeOldSessionHistory: purged=%d err=%v", purged, err)
 			}
 		})

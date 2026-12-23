@@ -337,6 +337,22 @@ func UserResourcesAt(state domain.State, user domain.User, now time.Time) ([]Res
 	return resources, nil
 }
 
+func readySites(state domain.State) map[string]bool {
+	ready := make(map[string]bool)
+	protocolEnabled := func(d domain.Device) bool {
+		return d.Protocol.Effective() == domain.ProtocolOpenVPN || (d.Protocol == domain.ProtocolWireGuard && state.WireGuard != nil && state.WireGuard.Enabled)
+	}
+	for _, d := range state.Devices {
+		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
+			site := state.Sites[d.SiteID]
+			if site.Enabled && !site.Deleted {
+				ready[d.SiteID] = true
+			}
+		}
+	}
+	return ready
+}
+
 // UserDestinations returns the compacted address union for an account.
 func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
 	resources, err := UserResources(state, user)
@@ -350,8 +366,27 @@ func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, err
 	return compactPrefixes(prefixes), nil
 }
 
+// UserReadyDestinations returns the compacted address union for resources that are active
+// in gateway policy snapshots (excluding resources bound to access nodes without an active
+// gateway credential, matching BuildSnapshot).
+func UserReadyDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
+	resources, err := UserResources(state, user)
+	if err != nil {
+		return nil, err
+	}
+	ready := readySites(state)
+	prefixes := make([]netip.Prefix, 0, len(resources))
+	for _, resource := range resources {
+		if owner := state.ResourceSites[resource.ID]; owner != "" && !ready[owner] {
+			continue
+		}
+		prefixes = append(prefixes, resource.Addresses...)
+	}
+	return compactPrefixes(prefixes), nil
+}
+
 // UserCanAccessDNS reports whether user is authorized to reach every DNS IP in dnsIPs
-// via either L3 full access or an L4 rule permitting udp:53.
+// via either L3 full access or an L4 rule permitting udp:53 on ready resources.
 func UserCanAccessDNS(state domain.State, user domain.User, dnsIPs []netip.Addr, now time.Time) bool {
 	if len(dnsIPs) == 0 {
 		return false
@@ -363,9 +398,13 @@ func UserCanAccessDNS(state domain.State, user domain.User, dnsIPs []netip.Addr,
 	if err != nil || len(resources) == 0 {
 		return false
 	}
+	ready := readySites(state)
 	for _, dnsIP := range dnsIPs {
 		allowed := false
 		for _, res := range resources {
+			if owner := state.ResourceSites[res.ID]; owner != "" && !ready[owner] {
+				continue
+			}
 			addrMatched := false
 			for _, prefix := range res.Addresses {
 				if prefix.Contains(dnsIP) {

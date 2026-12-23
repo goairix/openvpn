@@ -84,12 +84,18 @@ func (a *app) deleteUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	for _, device := range state.Devices {
-		if device.UserID == id && !device.Revoked {
-			if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
-				fail(w, 502, err)
-				return
+	if a.options.Devices != nil {
+		var revokeErrs []error
+		for _, device := range state.Devices {
+			if device.UserID == id && !device.Revoked {
+				if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
+					revokeErrs = append(revokeErrs, err)
+				}
 			}
+		}
+		if err := errors.Join(revokeErrs...); err != nil {
+			fail(w, 502, err)
+			return
 		}
 	}
 	write(w, 200, struct{}{})

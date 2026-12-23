@@ -54,6 +54,22 @@ func run(cfg config) error {
 		return err
 	}
 
+	// Bind optional metrics listener synchronously before starting any background goroutines
+	// so bind failures exit cleanly without deadlocking shutdown waits.
+	var metricsLn net.Listener
+	if cfg.metricsAddr != "" {
+		metricsLn, err = net.Listen("tcp", cfg.metricsAddr)
+		if err != nil {
+			return fmt.Errorf("listen metrics %s: %w", cfg.metricsAddr, err)
+		}
+	}
+	metricsOwned := false
+	defer func() {
+		if metricsLn != nil && !metricsOwned {
+			_ = metricsLn.Close()
+		}
+	}()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	db, err := openStore(ctx, cfg)
@@ -92,7 +108,6 @@ func run(cfg config) error {
 	}
 	notifier := notify.NewDispatcher(auth.NetGuardOptions{AllowPrivate: true})
 	notifier.Start(ctx)
-	defer notifier.Wait()
 
 	handler := admin.New(admin.Options{
 		DB:               management,
@@ -116,6 +131,13 @@ func run(cfg config) error {
 		TrustedProxies: trustedProxies,
 		SecretBox:      box,
 	})
+	devices.Publish = func(ctx context.Context) error {
+		result := handler.PublishGateway(ctx)
+		if result.State != "applied" {
+			return fmt.Errorf("gateway state %s: %v", result.State, result.Err)
+		}
+		return nil
+	}
 
 	reconcileDone := make(chan struct{})
 	go func() {
@@ -132,26 +154,27 @@ func run(cfg config) error {
 		defer close(obsDone)
 		handler.RunObservabilityLoop(ctx, cfg.historyRetentionDays)
 	}()
-	var metricsLn net.Listener
-	if cfg.metricsAddr != "" {
-		metricsLn, err = net.Listen("tcp", cfg.metricsAddr)
-		if err != nil {
-			return fmt.Errorf("listen metrics %s: %w", cfg.metricsAddr, err)
-		}
-	}
 	metricsDone := make(chan struct{})
 	if metricsLn != nil {
+		metricsOwned = true
 		go func() {
 			defer close(metricsDone)
-			if err := serveMetrics(ctx, metricsLn, handler.MetricsHandler(metricsToken)); err != nil && ctx.Err() == nil {
+			if err := serveMetrics(ctx, cfg, metricsLn, handler.MetricsHandler(metricsToken)); err != nil && ctx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "metrics server: %v\n", err)
 			}
 		}()
 	} else {
 		close(metricsDone)
 	}
-	// Wait for background loops and optional metrics server before closing the database.
-	defer func() { stop(); <-reconcileDone; <-syncDone; <-obsDone; <-metricsDone }()
+	// Cancel ctx first, then wait for all background loops, metrics server, and notifier before closing DB.
+	defer func() {
+		stop()
+		<-reconcileDone
+		<-syncDone
+		<-obsDone
+		<-metricsDone
+		notifier.Wait()
+	}()
 	return serveHTTP(ctx, cfg, handler)
 }
 

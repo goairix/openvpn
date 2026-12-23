@@ -103,7 +103,9 @@ func (s *Service) DownloadForUserDevice(ctx context.Context, userID, deviceID, n
 			}
 		}
 	}
+	createdNew := false
 	if profile.ID == "" {
+		createdNew = true
 		var random [16]byte
 		if _, err := rand.Read(random[:]); err != nil {
 			return Delivery{}, err
@@ -152,6 +154,9 @@ func (s *Service) DownloadForUserDevice(ctx context.Context, userID, deviceID, n
 	}
 	body, err := s.VPN.IssueDevice(ctx, gateway.DeviceConfig{ID: profile.ID, CommonName: profile.ID, TunnelIP: profile.TunnelIP, AccountProfile: true})
 	if err != nil {
+		if createdNew {
+			s.abortPendingDevice(ctx, profile.ID, userID)
+		}
 		return Delivery{}, err
 	}
 	if profile.Pending {
@@ -168,6 +173,9 @@ func (s *Service) DownloadForUserDevice(ctx context.Context, userID, deviceID, n
 			}
 			return fmt.Errorf("凭证状态已变更，请重试")
 		}); err != nil {
+			if createdNew {
+				s.abortPendingDevice(ctx, profile.ID, userID)
+			}
 			return Delivery{}, err
 		}
 	}
@@ -230,7 +238,7 @@ func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 			return err
 		}
 	}
-	return s.DB.Update(ctx, actor, "device.revoked "+deviceID, func(state *domain.State) error {
+	if err := s.DB.Update(ctx, actor, "device.revoked "+deviceID, func(state *domain.State) error {
 		for i := range state.Devices {
 			if state.Devices[i].ID == deviceID {
 				state.Devices[i].Revoked = true
@@ -238,7 +246,51 @@ func (s *Service) Revoke(ctx context.Context, deviceID, actor string) error {
 			}
 		}
 		return fmt.Errorf("unknown device %q", deviceID)
+	}); err != nil {
+		return err
+	}
+	if s.Publish != nil {
+		_ = s.Publish(ctx)
+	}
+	return nil
+}
+
+// abortPendingDevice marks an aborted newly-created pending device non-pending so Reconcile
+// (and best-effort immediate gateway cleanup) releases its slot and tunnel IP.
+func (s *Service) abortPendingDevice(ctx context.Context, deviceID, actor string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	var proto domain.VPNProtocol
+	_ = s.DB.Update(cleanupCtx, actor, "device.abort_pending "+deviceID, func(state *domain.State) error {
+		for i := range state.Devices {
+			if state.Devices[i].ID == deviceID && state.Devices[i].Pending && !state.Devices[i].Revoked {
+				proto = state.Devices[i].Protocol
+				state.Devices[i].Pending = false
+				state.Devices[i].Enabled = false
+				return nil
+			}
+		}
+		return nil
 	})
+	var revokeErr error
+	if proto.Effective() == domain.ProtocolWireGuard {
+		if s.WireGuard != nil {
+			revokeErr = s.WireGuard.RemoveKey(cleanupCtx, deviceID)
+		}
+	} else if s.VPN != nil {
+		revokeErr = s.VPN.RevokeDevice(cleanupCtx, deviceID)
+	}
+	if revokeErr == nil {
+		_ = s.DB.Update(cleanupCtx, actor, "device.revoked "+deviceID, func(state *domain.State) error {
+			for i := range state.Devices {
+				if state.Devices[i].ID == deviceID && !state.Devices[i].Enabled && !state.Devices[i].Pending {
+					state.Devices[i].Revoked = true
+					return nil
+				}
+			}
+			return nil
+		})
+	}
 }
 
 func allocate(network netip.Prefix, devices []policy.Device) (netip.Addr, error) {

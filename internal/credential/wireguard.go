@@ -63,12 +63,12 @@ func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Pre
 		}
 		return routes, nil
 	}
-	routes, err := policy.UserDestinations(st, st.User(userID))
+	routes, err := policy.UserReadyDestinations(st, st.User(userID))
 	if err != nil {
 		return nil, err
 	}
 	if len(routes) == 0 {
-		return nil, fmt.Errorf("账号尚未获得资源授权")
+		return nil, fmt.Errorf("账号尚未获得可用资源授权（若资源归属接入节点，请先确认节点凭证已生效）")
 	}
 	return routes, nil
 }
@@ -164,7 +164,9 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 	if binding.ID != "" && !binding.Enabled && !binding.Pending {
 		return Delivery{}, fmt.Errorf("旧 WireGuard 凭证正在吊销，请稍后重试")
 	}
+	createdNew := false
 	if binding.ID == "" {
+		createdNew = true
 		var random [16]byte
 		if _, err = rand.Read(random[:]); err != nil {
 			return Delivery{}, err
@@ -227,6 +229,9 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 	}
 	public, err := s.WireGuard.EnsureKey(ctx, binding.ID)
 	if err != nil {
+		if createdNew {
+			s.abortPendingDevice(ctx, binding.ID, actor)
+		}
 		return Delivery{}, err
 	}
 	if binding.Pending {
@@ -246,6 +251,9 @@ func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, act
 			return fmt.Errorf("WireGuard 凭证状态已变更")
 		})
 		if err != nil {
+			if createdNew {
+				s.abortPendingDevice(ctx, binding.ID, actor)
+			}
 			return Delivery{}, err
 		}
 	} else if binding.PublicKey != public {
@@ -317,7 +325,7 @@ func WireGuardRoutesNeedUpdate(st domain.State, userID string) bool {
 
 // WireGuardDeviceRoutesNeedUpdate checks whether one specific WireGuard device's exported routes cover all current grants.
 func WireGuardDeviceRoutesNeedUpdate(st domain.State, userID, deviceID string) bool {
-	routes, err := policy.UserDestinations(st, st.User(userID))
+	routes, err := policy.UserReadyDestinations(st, st.User(userID))
 	if err != nil {
 		return false
 	}

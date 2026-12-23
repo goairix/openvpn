@@ -36,22 +36,28 @@ func (a *app) saveWireGuard(w http.ResponseWriter, r *http.Request) {
 	a.publish(w, r)
 }
 func wireGuardCredentialState(state domain.State, userID string) string {
+	rank := 0
 	status := "待签发"
+	set := func(r int, label string) {
+		if r > rank {
+			rank = r
+			status = label
+		}
+	}
 	for _, d := range state.Devices {
 		if d.UserID != userID || d.SiteID != "" || d.Protocol != domain.ProtocolWireGuard {
 			continue
 		}
-		if d.Revoked {
-			status = "已吊销"
-			continue
+		switch {
+		case d.Revoked:
+			set(1, "已吊销")
+		case !d.Enabled && !d.Pending:
+			set(2, "待吊销")
+		case d.Pending:
+			set(3, "待发布")
+		default:
+			set(4, "有效")
 		}
-		if d.Pending {
-			return "待发布"
-		}
-		if !d.Enabled {
-			return "待吊销"
-		}
-		return "有效"
 	}
 	return status
 }

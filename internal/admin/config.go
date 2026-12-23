@@ -98,10 +98,7 @@ func (a *app) publishConfig(ctx context.Context, previous *domain.Config, next d
 		if err != nil {
 			return err
 		}
-		result := a.options.Publisher.PublishLatest(ctx)
-		a.mu.Lock()
-		a.last = result
-		a.mu.Unlock()
+		result := a.PublishGateway(ctx)
 		if result.State != "applied" {
 			return fmt.Errorf("策略发布失败: %v", result.Err)
 		}

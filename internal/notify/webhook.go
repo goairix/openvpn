@@ -153,6 +153,18 @@ func (d *Dispatcher) allowCooldown(targetID string, event domain.AlertEvent, fin
 				delete(d.sent, k)
 			}
 		}
+		if len(d.sent) >= 2048 {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, ts := range d.sent {
+				if oldestKey == "" || ts.Before(oldestTime) {
+					oldestKey, oldestTime = k, ts
+				}
+			}
+			if oldestKey != "" {
+				delete(d.sent, oldestKey)
+			}
+		}
 	}
 	d.sent[key] = now
 	return true

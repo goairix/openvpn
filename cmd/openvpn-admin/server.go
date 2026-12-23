@@ -65,7 +65,7 @@ func serveHTTP(ctx context.Context, cfg config, handler http.Handler) error {
 	return err
 }
 
-func serveMetrics(ctx context.Context, ln net.Listener, handler http.Handler) error {
+func serveMetrics(ctx context.Context, cfg config, ln net.Listener, handler http.Handler) error {
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -79,7 +79,31 @@ func serveMetrics(ctx context.Context, ln net.Listener, handler http.Handler) er
 		_ = server.Shutdown(shutdown)
 	})
 	defer stop()
-	err := server.Serve(ln)
+	// Protect bearer tokens on non-loopback metrics listeners with TLS when server certs are available.
+	useTLS := false
+	if cfg.cert != "" && cfg.key != "" {
+		if host, _, err := net.SplitHostPort(cfg.metricsAddr); err == nil {
+			ip := net.ParseIP(host)
+			if !(ip != nil && ip.IsLoopback()) && host != "localhost" {
+				useTLS = true
+			}
+		}
+	}
+	var err error
+	if useTLS {
+		reloader, loadErr := admin.NewCertReloader(cfg.cert, cfg.key)
+		if loadErr != nil {
+			_ = ln.Close()
+			return loadErr
+		}
+		server.TLSConfig = &tls.Config{
+			MinVersion:     tls.VersionTLS12,
+			GetCertificate: reloader.GetCertificate,
+		}
+		err = server.ServeTLS(ln, "", "")
+	} else {
+		err = server.Serve(ln)
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

@@ -234,37 +234,41 @@ func (a *app) runDirectorySync(ctx context.Context, actor, trigger string) error
 		syncErr = err
 		return err
 	}
+	sourceUsers := make(map[string]bool)
 	for _, u := range state.Users {
-		if u.Source == snapshot.Source && !u.Deleted && (!u.Enabled || u.SourceDisabled) {
-			disabledCount++
-			a.deleteUserSessions(ctx, u.ID)
+		if u.Source == snapshot.Source {
+			sourceUsers[u.ID] = true
+			if !u.Deleted && (!u.Enabled || u.SourceDisabled) {
+				disabledCount++
+				a.deleteUserSessions(ctx, u.ID)
+				a.deleteUserMFAChallenges(ctx, u.ID)
+			}
 		}
 	}
 	if a.options.Publisher != nil {
-		result := a.options.Publisher.PublishLatest(ctx)
-		a.mu.Lock()
-		a.last = result
-		a.mu.Unlock()
+		result := a.PublishGateway(ctx)
 		if result.State != "applied" {
 			syncErr = fmt.Errorf("策略版本 %d %s: %v", result.DesiredVersion, result.State, result.Err)
-			a.emitAlert(ctx, notify.Message{
-				Event:       domain.AlertPolicyPublishFailed,
-				Title:       "目录同步后策略发布失败",
-				Body:        syncErr.Error(),
-				Fingerprint: fmt.Sprintf("publish-%d", result.DesiredVersion),
-			})
 			return syncErr
 		}
 	}
 	if a.options.Devices != nil {
+		var revokeErrs []error
 		for _, device := range state.Devices {
+			if device.SiteID != "" || !sourceUsers[device.UserID] {
+				continue
+			}
 			if !device.Enabled && !device.Revoked && !device.Pending {
 				if err := a.options.Devices.Revoke(ctx, device.ID, actor); err != nil {
-					syncErr = err
-					return err
+					revokeErrs = append(revokeErrs, err)
+					continue
 				}
 				revokedDevices++
 			}
+		}
+		if err := errors.Join(revokeErrs...); err != nil {
+			syncErr = err
+			return err
 		}
 	}
 	return nil

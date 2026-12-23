@@ -260,8 +260,9 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			fail(w, http.StatusForbidden, domain.ErrForbidden)
 			return
 		}
-		// POST /api/directory/sync manages its own lock so LDAP network I/O does not block mutations.
-		if r.Method != http.MethodGet && r.URL.Path != "/api/session" && pattern != "POST /api/directory/sync" {
+		// Exempt read-only / outbound-probe POST routes and directory sync (which manages its own lock)
+		// so slow network I/O never stalls revocations or Reconcile.
+		if r.Method != http.MethodGet && r.URL.Path != "/api/session" && !mutationLockExempt(pattern) {
 			a.mutation.Lock()
 			defer a.mutation.Unlock()
 		}
@@ -530,12 +531,18 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	for _, device := range state.Devices {
-		if device.UserID == id && !device.Enabled && !device.Revoked {
-			if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
-				fail(w, 502, err)
-				return
+	if a.options.Devices != nil {
+		var revokeErrs []error
+		for _, device := range state.Devices {
+			if device.UserID == id && !device.Enabled && !device.Revoked {
+				if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
+					revokeErrs = append(revokeErrs, err)
+				}
 			}
+		}
+		if err := errors.Join(revokeErrs...); err != nil {
+			fail(w, 502, err)
+			return
 		}
 	}
 
@@ -747,15 +754,17 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *app) apply(w http.ResponseWriter, r *http.Request) bool {
+// PublishGateway publishes the latest desired policy to the gateway while consistently
+// updating a.last, Prometheus publish metrics, and isolation/failure alerts.
+func (a *app) PublishGateway(ctx context.Context) publish.Result {
 	start := time.Now()
-	result := a.options.Publisher.PublishLatest(r.Context())
+	result := a.options.Publisher.PublishLatest(ctx)
 	a.recordPublishMetric(result.State == "applied", time.Since(start))
 	a.mu.Lock()
 	a.last = result
 	a.mu.Unlock()
 	if len(result.Active.Isolated) > 0 {
-		a.emitAlert(r.Context(), notify.Message{
+		a.emitAlert(ctx, notify.Message{
 			Event:       domain.AlertDeviceIsolated,
 			Title:       "存在 VPN 设备被隔离",
 			Body:        fmt.Sprintf("策略版本 %d 发布期间共有 %d 个隧道地址处于隔离状态", result.DesiredVersion, len(result.Active.Isolated)),
@@ -763,12 +772,19 @@ func (a *app) apply(w http.ResponseWriter, r *http.Request) bool {
 		})
 	}
 	if result.State != "applied" {
-		a.emitAlert(r.Context(), notify.Message{
+		a.emitAlert(ctx, notify.Message{
 			Event:       domain.AlertPolicyPublishFailed,
 			Title:       "网关策略发布失败",
 			Body:        fmt.Sprintf("策略版本 %d 状态=%s：%v", result.DesiredVersion, result.State, result.Err),
 			Fingerprint: fmt.Sprintf("publish-%d", result.DesiredVersion),
 		})
+	}
+	return result
+}
+
+func (a *app) apply(w http.ResponseWriter, r *http.Request) bool {
+	result := a.PublishGateway(r.Context())
+	if result.State != "applied" {
 		fail(w, 502, fmt.Errorf("策略版本 %d %s: %v", result.DesiredVersion, result.State, result.Err))
 		return false
 	}
@@ -815,6 +831,20 @@ func failCode(w http.ResponseWriter, status int, code string, err error) {
 		payload["Code"] = code
 	}
 	write(w, status, payload)
+}
+
+func mutationLockExempt(pattern string) bool {
+	switch pattern {
+	case "POST /api/directory/sync",
+		"POST /api/directory/test",
+		"POST /api/auth/oidc/test",
+		"POST /api/alerts/test",
+		"POST /api/policy/simulate",
+		"POST /api/config/preview":
+		return true
+	default:
+		return false
+	}
 }
 
 func passwordChangeExempt(pattern string) bool {
@@ -885,12 +915,7 @@ func (a *app) Reconcile(ctx context.Context) error {
 	if _, err := a.options.DB.ExpireGrants(ctx, time.Now().UTC()); err != nil {
 		failures = append(failures, fmt.Errorf("expire grants: %w", err))
 	}
-	publishStart := time.Now()
-	result := a.options.Publisher.PublishLatest(ctx)
-	a.recordPublishMetric(result.State == "applied", time.Since(publishStart))
-	a.mu.Lock()
-	a.last = result
-	a.mu.Unlock()
+	result := a.PublishGateway(ctx)
 	if result.State != "applied" {
 		a.observeGatewayHealth(ctx, false, fmt.Sprintf("策略版本 %d 状态=%s：%v", result.DesiredVersion, result.State, result.Err))
 		failures = append(failures, result.Err)
@@ -909,13 +934,18 @@ func (a *app) Reconcile(ctx context.Context) error {
 			}
 		}
 	}
-	if err := errors.Join(failures...); err != nil {
-		return err
-	}
-	for _, device := range state.Devices {
-		if !device.Enabled && !device.Revoked && (!device.Pending || (!device.AccountProfile && device.SiteID == "" && !time.Now().Before(device.DeliveryUntil))) {
-			if err := a.options.Devices.Revoke(ctx, device.ID, "system"); err != nil {
-				failures = append(failures, fmt.Errorf("revoke %s: %w", device.ID, err))
+	if a.options.Devices != nil {
+		now := time.Now().UTC()
+		for _, device := range state.Devices {
+			if device.Enabled || device.Revoked {
+				continue
+			}
+			stalePending := device.Pending && device.AccountProfile && device.SiteID == "" && !device.CreatedAt.IsZero() && now.Sub(device.CreatedAt) > 15*time.Minute
+			expiredDelivery := device.Pending && !device.AccountProfile && device.SiteID == "" && !now.Before(device.DeliveryUntil)
+			if !device.Pending || stalePending || expiredDelivery {
+				if err := a.options.Devices.Revoke(ctx, device.ID, "system"); err != nil {
+					failures = append(failures, fmt.Errorf("revoke %s: %w", device.ID, err))
+				}
 			}
 		}
 	}
