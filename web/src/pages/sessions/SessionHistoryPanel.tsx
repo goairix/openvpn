@@ -96,13 +96,12 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
   }, [load, page, pageSize])
 
   return (
-    <Card className="table-card" title="VPN 连接历史记录" extra="后台每 30 秒采样落库">
-      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-        <Typography.Text type="secondary">
-          记录 OpenVPN 会话与 WireGuard
-          活跃窗口的起止时间、时长与累计流量（按采样增量统计，重启不丢失；默认保留 90 天，可通过{' '}
-          <Typography.Text code>-history-retention-days</Typography.Text> 调整）。
-        </Typography.Text>
+    <Card
+      className="table-card"
+      title="VPN 连接历史记录"
+      extra={<span className="muted">后台每 30 秒采样落库</span>}
+    >
+      <div className="table-toolbar">
         <Space wrap>
           <Select
             aria-label="协议筛选"
@@ -153,83 +152,87 @@ export function SessionHistoryPanel({ send }: { send: ApiRequest }) {
             刷新
           </Button>
         </Space>
-        {error && <Alert type="error" showIcon title={error} />}
-        <Table<SessionHistoryRecord>
-          rowKey="SessionKey"
-          size="small"
-          loading={loading}
-          scroll={{ x: 960 }}
-          dataSource={data.Items}
-          locale={{ emptyText: '暂无符合条件的连接历史' }}
-          pagination={{
-            current: page,
-            pageSize,
-            total: data.Total,
-            showSizeChanger: true,
-            pageSizeOptions: [20, 50, 100],
-            showTotal: (total) => `共 ${total} 条记录`,
-            onChange: (nextPage, nextSize) => {
-              setPage(nextPage)
-              setPageSize(nextSize)
-            },
-          }}
-          columns={[
-            {
-              title: '协议',
-              dataIndex: 'Protocol',
-              width: 100,
-              render: (p: string) => (
-                <Tag color={p === 'wireguard' ? 'cyan' : 'blue'}>
-                  {p === 'wireguard' ? 'WireGuard' : 'OpenVPN'}
-                </Tag>
+      </div>
+      {error && <Alert className="table-card-alert" type="error" showIcon title={error} />}
+      <Table<SessionHistoryRecord>
+        rowKey="SessionKey"
+        size="middle"
+        loading={loading}
+        scroll={{ x: 960 }}
+        dataSource={data.Items}
+        locale={{ emptyText: '暂无符合条件的连接历史' }}
+        pagination={{
+          current: page,
+          pageSize,
+          total: data.Total,
+          showSizeChanger: true,
+          pageSizeOptions: [20, 50, 100],
+          showTotal: (total) => `共 ${total} 条记录`,
+          onChange: (nextPage, nextSize) => {
+            setPage(nextPage)
+            setPageSize(nextSize)
+          },
+        }}
+        columns={[
+          {
+            title: '协议',
+            dataIndex: 'Protocol',
+            width: 100,
+            render: (p: string) => (
+              <Tag color={p === 'wireguard' ? 'cyan' : 'blue'}>
+                {p === 'wireguard' ? 'WireGuard' : 'OpenVPN'}
+              </Tag>
+            ),
+          },
+          {
+            title: '账号',
+            dataIndex: 'Username',
+            render: (u: string, rec) => u || rec.UserID || '—',
+          },
+          {
+            title: '设备',
+            dataIndex: 'DeviceName',
+            render: (d: string) => d || '默认设备',
+          },
+          {
+            title: '隧道 IPv4',
+            dataIndex: 'TunnelIP',
+            render: (ip: string) => <Typography.Text code>{ip || '—'}</Typography.Text>,
+          },
+          {
+            title: '来源地址',
+            dataIndex: 'RemoteAddr',
+            render: (addr: string) => addr || '—',
+          },
+          {
+            title: '连接时间',
+            dataIndex: 'ConnectedAt',
+            render: formatDate,
+          },
+          {
+            title: '状态 / 结束时间',
+            render: (_, rec) =>
+              rec.DisconnectedAt ? (
+                formatDate(rec.DisconnectedAt)
+              ) : (
+                <Tag color="processing">活跃中</Tag>
               ),
-            },
-            {
-              title: '账号',
-              dataIndex: 'Username',
-              render: (u: string, rec) => u || rec.UserID || '—',
-            },
-            {
-              title: '设备',
-              dataIndex: 'DeviceName',
-              render: (d: string) => d || '默认设备',
-            },
-            {
-              title: '隧道 IPv4',
-              dataIndex: 'TunnelIP',
-              render: (ip: string) => <Typography.Text code>{ip || '—'}</Typography.Text>,
-            },
-            {
-              title: '来源地址',
-              dataIndex: 'RemoteAddr',
-              render: (addr: string) => addr || '—',
-            },
-            {
-              title: '连接时间',
-              dataIndex: 'ConnectedAt',
-              render: formatDate,
-            },
-            {
-              title: '状态 / 结束时间',
-              render: (_, rec) =>
-                rec.DisconnectedAt ? (
-                  formatDate(rec.DisconnectedAt)
-                ) : (
-                  <Tag color="processing">活跃中</Tag>
-                ),
-            },
-            {
-              title: '时长',
-              dataIndex: 'DurationSeconds',
-              render: formatDuration,
-            },
-            {
-              title: '接收 / 发送',
-              render: (_, rec) => `${bytes(rec.BytesRx)} / ${bytes(rec.BytesTx)}`,
-            },
-          ]}
-        />
-      </Space>
+          },
+          {
+            title: '时长',
+            dataIndex: 'DurationSeconds',
+            render: formatDuration,
+          },
+          {
+            title: '接收 / 发送',
+            render: (_, rec) => `${bytes(rec.BytesRx)} / ${bytes(rec.BytesTx)}`,
+          },
+        ]}
+      />
+      <Typography.Text type="secondary">
+        记录 OpenVPN 会话与 WireGuard 活跃窗口的起止时间、时长与累计流量（默认保留 90 天，可通过
+        -history-retention-days 调整）。
+      </Typography.Text>
     </Card>
   )
 }

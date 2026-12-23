@@ -19,6 +19,7 @@ export function SessionsPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
   const { refresh: refreshAdmin } = useAdminData()
   const { sessions, refresh } = useSessions(true)
+  const [activeTab, setActiveTab] = useState('live')
   const [search, setSearch] = useState('')
   const [confirmation, confirmationHolder] = Modal.useModal()
   const { act, busy, error, notice } = useAction()
@@ -58,13 +59,15 @@ export function SessionsPage({ page }: { page: PageInfo }) {
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <Alert type="success" showIcon title={notice} />}
       <Tabs
-        defaultActiveKey="live"
+        className="page-tabs"
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'live',
             label: '实时在线与自检',
             children: (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="page-stack">
                 <div className="metric-grid">
                   <Card>
                     <Statistic

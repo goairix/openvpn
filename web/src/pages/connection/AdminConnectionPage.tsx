@@ -58,6 +58,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
       <WireGuardDownload
         me={me}
         busy={busy}
+        cardClassName="connection-card"
         onDownload={downloadWireGuard}
         onShowQR={openWireGuardQR}
         onRevokeDevice={revokeDevice}
@@ -83,7 +84,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
         }
       >
         {!me.VPNConfigured ? (
-          <Alert type="info" title="OpenVPN 实例尚未配置" />
+          <Alert type="info" showIcon title="OpenVPN 实例尚未配置" />
         ) : (
           <Space orientation="vertical" size="small" style={{ width: '100%' }}>
             {!me.Resources?.length && <Alert type="info" showIcon title="尚未获得资源授权" />}

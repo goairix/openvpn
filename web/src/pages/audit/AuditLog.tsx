@@ -89,16 +89,17 @@ export function AuditLog({
               <Input
                 type="datetime-local"
                 aria-label="起始时间"
-                style={{ width: 200 }}
+                style={{ width: 190 }}
                 value={fromTime}
                 onChange={(e) => onFromTimeChange(e.target.value)}
               />
             )}
+            {onFromTimeChange && onToTimeChange && <span className="muted">至</span>}
             {onToTimeChange && (
               <Input
                 type="datetime-local"
                 aria-label="结束时间"
-                style={{ width: 200 }}
+                style={{ width: 190 }}
                 value={toTime}
                 onChange={(e) => onToTimeChange(e.target.value)}
               />

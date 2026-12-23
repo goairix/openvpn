@@ -13,11 +13,13 @@ import {
   Typography,
 } from 'antd'
 import type { DeviceView, MyVPN } from '@/api/types'
+import { Icon } from '@/components/ui'
 import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
 
 export function WireGuardDownload({
   me,
   busy,
+  cardClassName = 'portal-card',
   onDownload,
   onShowQR,
   onRevokeDevice,
@@ -25,6 +27,7 @@ export function WireGuardDownload({
 }: {
   me: MyVPN
   busy: boolean
+  cardClassName?: string
   onDownload: (opts?: DeviceDownloadOptions) => void
   onShowQR?: (opts?: DeviceDownloadOptions) => void
   onRevokeDevice: (deviceId: string) => void
@@ -56,8 +59,19 @@ export function WireGuardDownload({
 
   return (
     <Card
-      className="portal-card"
-      title="WireGuard 家庭与多端连接"
+      className={cardClassName}
+      title={
+        cardClassName === 'connection-card' ? (
+          <Space>
+            <span className="connection-icon">
+              <Icon name="shield" />
+            </span>
+            WireGuard 家庭与多端连接
+          </Space>
+        ) : (
+          'WireGuard 家庭与多端连接'
+        )
+      }
       extra={
         <Typography.Text type="secondary">
           已签发 {devices.length} / {maxDevices} 台

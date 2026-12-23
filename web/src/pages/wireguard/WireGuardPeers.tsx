@@ -23,8 +23,14 @@ export function WireGuardPeers({ send }: { send: ApiRequest }) {
   )
   const { data, error } = useRemoteData(load)
   return (
-    <Card className="table-card" title="WireGuard 观测" extra="每 10 秒更新">
-      {(error || !data?.Available) && <Alert type="warning" showIcon title="WireGuard 状态未知" />}
+    <Card
+      className="table-card"
+      title="WireGuard 观测"
+      extra={<span className="muted">每 10 秒更新</span>}
+    >
+      {(error || !data?.Available) && (
+        <Alert className="table-card-alert" type="warning" showIcon title="WireGuard 状态未知" />
+      )}
       <Typography.Paragraph type="secondary">
         最近握手和累计流量仅代表观测记录，不等同于持续在线。WireGuard
         凭证可在个人页吊销，账号停用会撤销全部协议访问。
