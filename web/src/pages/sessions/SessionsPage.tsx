@@ -55,7 +55,6 @@ export function SessionsPage({ page }: { page: PageInfo }) {
       {confirmationHolder}
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <Alert type="success" showIcon title={notice} />}
-      <WireGuardPeers send={request} />
       <div className="metric-grid">
         <Card>
           <Statistic
@@ -129,6 +128,7 @@ export function SessionsPage({ page }: { page: PageInfo }) {
           <Typography.Text type="secondary">更新时间 {date(sessions.ObservedAt)}</Typography.Text>
         )}
       </Card>
+      <WireGuardPeers send={request} />
     </AdminPage>
   )
 }

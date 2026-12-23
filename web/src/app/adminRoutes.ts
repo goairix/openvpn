@@ -82,7 +82,7 @@ export const adminRoutes: AdminRoute[] = [
     module: 'sites',
     title: '接入节点',
     group: '网络配置',
-    description: '管理专用接入节点，通过隧道地址或内网地址访问授权资源。',
+    description: '管理用于穿透远端隔离内网或专用目标主机的接入节点（网关直连内网无需添加）。',
     icon: 'resources',
     Page: AccessNodesPage,
   },

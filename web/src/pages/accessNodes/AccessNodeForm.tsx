@@ -86,6 +86,13 @@ export function AccessNodeForm({
       onOk={form.submit}
     >
       {error && <Alert type="error" title={error} showIcon />}
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        title="仅用于远端隔离内网或专用目标主机"
+        description="如果目标内网可由当前 VPN 网关直接访问（例如同 VPC 内网），无需创建节点，请直接在「资源授权」中选择「公网网关（直接可达）」。"
+      />
       <Form
         name="node"
         form={form}
@@ -220,6 +227,16 @@ export function AccessNodeForm({
                   <span>保存节点不会自动完成内网侧配置；仅建立隧道连接还不能保证资源可达。</span>
                 </>
               }
+            />
+          </Form.Item>
+        )}
+        {protocol === 'openvpn' && (
+          <Form.Item>
+            <Alert
+              type="info"
+              showIcon
+              title="OpenVPN 接入节点使用说明"
+              description="保存后需在节点列表点击「下载配置」并部署到远端节点机器，使节点连回本网关，同时在远端节点开启 IPv4 转发与回程路由（或 SNAT）；节点未签发凭证并上线前，关联资源不会生效。"
             />
           </Form.Item>
         )}

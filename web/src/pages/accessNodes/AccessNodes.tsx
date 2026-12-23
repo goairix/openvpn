@@ -89,6 +89,24 @@ export function AccessNodes({ send, refresh }: { send: ApiRequest; refresh: () =
     <Space orientation="vertical" size="large" style={{ width: '100%' }}>
       {confirmationHolder}
       {(error || readError) && <Alert type="error" showIcon title={error || readError} />}
+      <Alert
+        type="info"
+        showIcon
+        title="什么时候需要添加接入节点？"
+        description={
+          <ul style={{ paddingLeft: 18, margin: '6px 0 0' }}>
+            <li>
+              <strong>网关同网段 / 同 VPC 内网不需要添加节点</strong>
+              ：如果目标服务器与当前 VPN
+              网关直接互通，请直接到「资源授权」添加资源，关联节点选择「公网网关（直接可达）」即可。不要把网关直连网段填到这里，否则会与直连资源冲突且因无远端节点在线导致无法访问。
+            </li>
+            <li>
+              <strong>仅用于远端隔离内网或专用目标主机</strong>
+              ：当目标位于办公室机房、分支机构或其他隔离网络时，在此添加节点、下载节点专用配置并安装到远端机器上，使其主动连回本网关；之后再在「资源授权」中将资源关联到该节点。
+            </li>
+          </ul>
+        }
+      />
       <Card
         className="table-card node-card"
         title={

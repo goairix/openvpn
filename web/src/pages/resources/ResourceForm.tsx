@@ -54,7 +54,11 @@ export function ResourceForm({
         <Form.Item name="Name" label="资源名称" rules={required}>
           <Input />
         </Form.Item>
-        <Form.Item name="SiteID" label="关联节点">
+        <Form.Item
+          name="SiteID"
+          label="关联节点"
+          extra="目标与当前 VPN 网关直连（如同 VPC / 局域网）选「公网网关（直接可达）」；目标位于远端隔离内网且已部署接入节点时才选择对应节点。"
+        >
           <Select
             options={[{ value: '', label: '公网网关（直接可达）' }, ...nodes]}
             onChange={(id) => {

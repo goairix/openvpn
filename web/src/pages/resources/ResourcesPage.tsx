@@ -92,6 +92,30 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     >
       {error && <Alert type="error" showIcon title={error} />}
       {saved && <Alert type="success" showIcon title="已保存" />}
+      <Alert
+        type="info"
+        showIcon
+        title="配置步骤与节点选择说明"
+        description={
+          <ol style={{ paddingLeft: 18, margin: '6px 0 0' }}>
+            <li>
+              <strong>添加资源</strong>：目标与当前 VPN 服务器在同一内网 /
+              VPC（网关可直接访问）时，关联节点选
+              <strong>「公网网关（直接可达）」</strong>
+              ，无需在「接入节点」重复添加；仅当目标位于远端隔离内网时，才关联已部署上线的接入节点。
+            </li>
+            <li>
+              <strong>授予访问</strong>
+              ：网关默认拒绝一切未授权流量。创建资源后，须在「授权关系」标签页或「用户管理」中授权给对应用户、部门或目录组才会放行。
+            </li>
+            <li>
+              <strong>路由配合</strong>：OpenVPN 客户端需在「VPN配置 →
+              地址路由」的业务路由中包含目标网段（Docker / 云 VPC 未配回程路由时建议开启 NAT
+              模式）。
+            </li>
+          </ol>
+        }
+      />
       <Card className="table-card resource-card">
         <Tabs
           activeKey={tab}

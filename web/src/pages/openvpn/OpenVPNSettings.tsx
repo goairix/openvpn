@@ -13,7 +13,6 @@ import {
   Space,
   Table,
   Tabs,
-  Typography,
 } from 'antd'
 
 import { Icon } from '@/components/ui'
@@ -240,9 +239,12 @@ export function VPNSettings({
                       ])}
                       {list('Routes', '输入 IPv4 CIDR 后按 Enter')}
                     </div>
-                    <Typography.Text type="secondary">
-                      路由转发需要业务网络配置回程路由。两种模式均执行资源访问策略。
-                    </Typography.Text>
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="转发模式与业务路由说明"
+                      description="Docker 容器部署或未配置内网回程路由的云 VPC 环境建议选择「源地址转换（NAT）」；「路由转发」需在业务网络/路由器配置指向本网关的回程路由。两种模式均严格执行资源授权策略；业务路由需包含目标内网网段，修改后客户端需重新连接生效。"
+                    />
                   </>
                 ),
               },
