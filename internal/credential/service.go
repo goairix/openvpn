@@ -6,7 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/gateway"
@@ -41,8 +44,31 @@ type Service struct {
 	mu        sync.Mutex
 }
 
-// DownloadForUser issues or returns the account's VPN profile after checking its effective grants.
+func normalizeDeviceName(name string) (string, error) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(trimmed) > 40 || strings.ContainsAny(trimmed, "\r\n\t") {
+		return "", fmt.Errorf("设备名称须为 1–40 个字符，且不含换行符")
+	}
+	return trimmed, nil
+}
+
+// DownloadForUser issues or returns the account's default OpenVPN profile after checking its effective grants.
 func (s *Service) DownloadForUser(ctx context.Context, userID string) (Delivery, error) {
+	return s.DownloadForUserDevice(ctx, userID, "", "")
+}
+
+// DownloadForUserDevice issues a new named OpenVPN device or re-downloads an existing one.
+// When both deviceID and name are empty, it preserves legacy single-device behavior by reusing the
+// user's first active OpenVPN device or creating one named "默认设备".
+func (s *Service) DownloadForUserDevice(ctx context.Context, userID, deviceID, name string) (Delivery, error) {
+	cleanName, err := normalizeDeviceName(name)
+	if err != nil {
+		return Delivery{}, err
+	}
+	deviceID = strings.TrimSpace(deviceID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, err := s.DB.State(ctx)
@@ -53,13 +79,28 @@ func (s *Service) DownloadForUser(ctx context.Context, userID string) (Delivery,
 		return Delivery{}, err
 	}
 	var profile domain.Device
-	for _, item := range state.Devices {
-		if item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.AccountProfile && !item.Revoked {
-			if !item.Enabled && !item.Pending {
-				return Delivery{}, fmt.Errorf("凭证正在吊销，请稍后重试")
+	if deviceID != "" {
+		for _, item := range state.Devices {
+			if item.ID == deviceID && item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.SiteID == "" && !item.Revoked {
+				if !item.Enabled && !item.Pending {
+					return Delivery{}, fmt.Errorf("凭证正在吊销，请稍后重试")
+				}
+				profile = item
+				break
 			}
-			profile = item
-			break
+		}
+		if profile.ID == "" {
+			return Delivery{}, fmt.Errorf("未找到指定的 OpenVPN 设备")
+		}
+	} else if cleanName == "" {
+		for _, item := range state.Devices {
+			if item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.SiteID == "" && item.AccountProfile && !item.Revoked {
+				if !item.Enabled && !item.Pending {
+					return Delivery{}, fmt.Errorf("凭证正在吊销，请稍后重试")
+				}
+				profile = item
+				break
+			}
 		}
 	}
 	if profile.ID == "" {
@@ -68,20 +109,40 @@ func (s *Service) DownloadForUser(ctx context.Context, userID string) (Delivery,
 			return Delivery{}, err
 		}
 		id := "dev-" + hex.EncodeToString(random[:])
+		assignName := cleanName
+		if assignName == "" {
+			assignName = "默认设备"
+		}
 		err = s.DB.Update(ctx, userID, "profile.issue "+id, func(state *domain.State) error {
 			if err := checkProfileAccess(*state, userID); err != nil {
 				return err
 			}
+			activeCount := 0
 			for _, item := range state.Devices {
-				if item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.AccountProfile && !item.Revoked {
-					return fmt.Errorf("账号凭证已存在，请重试")
+				if item.Protocol.Effective() == domain.ProtocolOpenVPN && item.UserID == userID && item.SiteID == "" && !item.Revoked {
+					if cleanName == "" && item.AccountProfile {
+						return fmt.Errorf("账号凭证已存在，请重试")
+					}
+					activeCount++
 				}
+			}
+			limit := state.EffectiveMaxDevicesPerProtocol()
+			if activeCount >= limit {
+				return fmt.Errorf("OpenVPN 设备数量已达上限（最多 %d 台），请先吊销旧设备", limit)
 			}
 			ip, err := allocate(state.Instance.TunnelNetwork, state.Devices)
 			if err != nil {
 				return err
 			}
-			profile = domain.Device{ID: id, UserID: userID, TunnelIP: ip, AccountProfile: true, Pending: true}
+			profile = domain.Device{
+				ID:             id,
+				Name:           assignName,
+				UserID:         userID,
+				TunnelIP:       ip,
+				AccountProfile: true,
+				Pending:        true,
+				CreatedAt:      time.Now().UTC(),
+			}
 			state.Devices = append(state.Devices, profile)
 			return nil
 		})
@@ -113,7 +174,7 @@ func (s *Service) DownloadForUser(ctx context.Context, userID string) (Delivery,
 	if err := s.Publish(ctx); err != nil {
 		return Delivery{}, err
 	}
-	return Delivery{DeviceID: profile.ID, Profile: body}, nil
+	return Delivery{DeviceID: profile.ID, Profile: body, Protocol: domain.ProtocolOpenVPN}, nil
 }
 
 func checkProfileAccess(state domain.State, userID string) error {

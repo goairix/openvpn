@@ -23,8 +23,9 @@ func (a *app) userDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := state.Users[index]
+	devices := a.listUserDeviceViews(r.Context(), state, id, false)
 	if !principal(r).Can(domain.ModuleResources) {
-		write(w, 200, map[string]any{"User": user, "Membership": state.Memberships[id]})
+		write(w, 200, map[string]any{"User": user, "Membership": state.Memberships[id], "Devices": devices})
 		return
 	}
 	now := time.Now().UTC()
@@ -46,7 +47,7 @@ func (a *app) userDetail(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	write(w, 200, map[string]any{"User": user, "Membership": state.Memberships[id], "Resources": resources, "DirectResourceIDs": direct, "InheritedResources": inherited})
+	write(w, 200, map[string]any{"User": user, "Membership": state.Memberships[id], "Devices": devices, "Resources": resources, "DirectResourceIDs": direct, "InheritedResources": inherited})
 }
 
 func (a *app) userResources(w http.ResponseWriter, r *http.Request) {

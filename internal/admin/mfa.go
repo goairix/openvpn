@@ -597,16 +597,26 @@ func (a *app) readSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 200, map[string]any{
-		"Policy":               state.SecurityPolicy,
-		"EncryptionConfigured": a.options.SecretBox != nil,
-		"SelfMFAEnabled":       selfMFA,
+		"Policy":                state.SecurityPolicy,
+		"MaxDevicesPerProtocol": state.EffectiveMaxDevicesPerProtocol(),
+		"EncryptionConfigured":  a.options.SecretBox != nil,
+		"SelfMFAEnabled":        selfMFA,
 	})
 }
 
 func (a *app) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
-	var input domain.SecurityPolicy
+	var input struct {
+		RequireAdminMFA       bool
+		MaxDevicesPerProtocol *int
+	}
 	if !decode(w, r, &input) {
 		return
+	}
+	if input.MaxDevicesPerProtocol != nil {
+		if *input.MaxDevicesPerProtocol < 1 || *input.MaxDevicesPerProtocol > domain.MaxAllowedDevicesPerProtocol {
+			fail(w, 400, errors.New("每协议最大设备数须在 1–10 之间"))
+			return
+		}
 	}
 	if input.RequireAdminMFA {
 		if a.options.SecretBox == nil {
@@ -624,7 +634,10 @@ func (a *app) saveSecurityPolicy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.options.DB.Update(r.Context(), principal(r).ID, "security.policy", func(s *domain.State) error {
-		s.SecurityPolicy = input
+		s.SecurityPolicy.RequireAdminMFA = input.RequireAdminMFA
+		if input.MaxDevicesPerProtocol != nil {
+			s.MaxDevicesPerProtocol = *input.MaxDevicesPerProtocol
+		}
 		return nil
 	}); err != nil {
 		fail(w, 500, err)

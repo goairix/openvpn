@@ -60,12 +60,21 @@ func (a *app) downloadWireGuard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("WireGuard 网关未配置"))
 		return
 	}
+	var input struct {
+		DeviceID   string
+		Name       string
+		IncludeDNS bool
+	}
+	if !decodeOptional(w, r, &input) {
+		return
+	}
 	// Identity comes solely from the session, never from request parameters.
-	delivery, err := a.options.Devices.DownloadForProtocol(r.Context(), principal(r).ID, domain.ProtocolWireGuard)
+	delivery, err := a.options.Devices.DownloadWireGuardDevice(r.Context(), principal(r).ID, input.DeviceID, input.Name, input.IncludeDNS)
 	if err != nil {
 		fail(w, 409, err)
 		return
 	}
+	w.Header().Set("X-Device-ID", delivery.DeviceID)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="home.conf"`)
 	_, _ = io.WriteString(w, delivery.Profile)
@@ -100,7 +109,7 @@ func (a *app) wireGuardPeers(w http.ResponseWriter, r *http.Request) {
 	}
 	type row struct {
 		wireguard.PeerStatus
-		Name, Username, SiteID, TunnelIP string
+		Name, Username, SiteID, TunnelIP, DeviceName string
 	}
 	rows := []row{}
 	available := false
@@ -118,10 +127,12 @@ func (a *app) wireGuardPeers(w http.ResponseWriter, r *http.Request) {
 					if name == "" {
 						name = u.Username
 					}
+					devName := deviceDisplayName(d)
 					if d.SiteID != "" {
 						name = state.Sites[d.SiteID].Name
+						devName = ""
 					}
-					rows = append(rows, row{PeerStatus: p, Name: name, Username: u.Username, SiteID: d.SiteID, TunnelIP: d.TunnelIP.String()})
+					rows = append(rows, row{PeerStatus: p, Name: name, Username: u.Username, SiteID: d.SiteID, TunnelIP: d.TunnelIP.String(), DeviceName: devName})
 				}
 			}
 		}

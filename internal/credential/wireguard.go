@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/policy"
@@ -30,9 +32,18 @@ func (s *Service) DownloadForProtocol(ctx context.Context, userID string, protoc
 	if protocol != domain.ProtocolWireGuard {
 		return Delivery{}, fmt.Errorf("未知 VPN 协议")
 	}
+	return s.DownloadWireGuardDevice(ctx, userID, "", "", false)
+}
+
+// DownloadWireGuardDevice issues a new named WireGuard device or re-downloads an existing one.
+func (s *Service) DownloadWireGuardDevice(ctx context.Context, userID, deviceID, name string, includeDNS bool) (Delivery, error) {
+	cleanName, err := normalizeDeviceName(name)
+	if err != nil {
+		return Delivery{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.downloadWireGuardLocked(ctx, userID, userID, "")
+	return s.downloadWireGuardDeviceLocked(ctx, userID, userID, "", strings.TrimSpace(deviceID), cleanName, includeDNS)
 }
 func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Prefix, error) {
 	if st.WireGuard == nil || !st.WireGuard.Enabled {
@@ -82,6 +93,10 @@ func wireGuardRequest(st domain.State, userID, actor, siteID, id string) (wiregu
 	return wireguard.ProfileRequest{}, fmt.Errorf("WireGuard 凭证状态已变更")
 }
 func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, siteID string) (Delivery, error) {
+	return s.downloadWireGuardDeviceLocked(ctx, userID, actor, siteID, "", "", false)
+}
+
+func (s *Service) downloadWireGuardDeviceLocked(ctx context.Context, userID, actor, siteID, deviceID, cleanName string, includeDNS bool) (Delivery, error) {
 	if s.WireGuard == nil {
 		return Delivery{}, fmt.Errorf("WireGuard 网关未配置")
 	}
@@ -93,10 +108,29 @@ func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, si
 		return Delivery{}, err
 	}
 	var binding domain.Device
-	for _, d := range state.Devices {
-		if d.Protocol == domain.ProtocolWireGuard && d.UserID == userID && d.SiteID == siteID && !d.Revoked {
-			binding = d
-			break
+	if siteID != "" {
+		for _, d := range state.Devices {
+			if d.Protocol == domain.ProtocolWireGuard && d.UserID == userID && d.SiteID == siteID && !d.Revoked {
+				binding = d
+				break
+			}
+		}
+	} else if deviceID != "" {
+		for _, d := range state.Devices {
+			if d.ID == deviceID && d.Protocol == domain.ProtocolWireGuard && d.UserID == userID && d.SiteID == "" && !d.Revoked {
+				binding = d
+				break
+			}
+		}
+		if binding.ID == "" {
+			return Delivery{}, fmt.Errorf("未找到指定的 WireGuard 设备")
+		}
+	} else if cleanName == "" {
+		for _, d := range state.Devices {
+			if d.Protocol == domain.ProtocolWireGuard && d.UserID == userID && d.SiteID == "" && !d.Revoked {
+				binding = d
+				break
+			}
 		}
 	}
 	if binding.ID != "" && !binding.Enabled && !binding.Pending {
@@ -107,13 +141,28 @@ func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, si
 		if _, err = rand.Read(random[:]); err != nil {
 			return Delivery{}, err
 		}
-		err = s.DB.Update(ctx, actor, "wireguard.profile.issue", func(st *domain.State) error {
+		newID := "dev-" + hex.EncodeToString(random[:])
+		assignName := cleanName
+		if assignName == "" && siteID == "" {
+			assignName = "默认设备"
+		}
+		err = s.DB.Update(ctx, actor, "wireguard.profile.issue "+newID, func(st *domain.State) error {
 			if _, err := wireGuardRoutes(*st, userID, actor, siteID); err != nil {
 				return err
 			}
+			activeCount := 0
 			for _, d := range st.Devices {
 				if d.Protocol == domain.ProtocolWireGuard && d.UserID == userID && d.SiteID == siteID && !d.Revoked {
-					return fmt.Errorf("WireGuard 凭证已存在，请重试")
+					if siteID != "" || cleanName == "" {
+						return fmt.Errorf("WireGuard 凭证已存在，请重试")
+					}
+					activeCount++
+				}
+			}
+			if siteID == "" {
+				limit := st.EffectiveMaxDevicesPerProtocol()
+				if activeCount >= limit {
+					return fmt.Errorf("WireGuard 设备数量已达上限（最多 %d 台），请先吊销旧设备", limit)
 				}
 			}
 			var ip netip.Addr
@@ -127,7 +176,17 @@ func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, si
 			if err != nil {
 				return err
 			}
-			binding = domain.Device{ID: "dev-" + hex.EncodeToString(random[:]), Protocol: domain.ProtocolWireGuard, UserID: userID, SiteID: siteID, TunnelIP: ip, Pending: true, AccountProfile: siteID == ""}
+			binding = domain.Device{
+				ID:             newID,
+				Name:           assignName,
+				Protocol:       domain.ProtocolWireGuard,
+				UserID:         userID,
+				SiteID:         siteID,
+				TunnelIP:       ip,
+				Pending:        true,
+				AccountProfile: siteID == "",
+				CreatedAt:      time.Now().UTC(),
+			}
 			st.Devices = append(st.Devices, binding)
 			return nil
 		})
@@ -135,6 +194,7 @@ func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, si
 			return Delivery{}, err
 		}
 	}
+	_ = includeDNS
 	public, err := s.WireGuard.EnsureKey(ctx, binding.ID)
 	if err != nil {
 		return Delivery{}, err
@@ -215,12 +275,24 @@ func (s *Service) downloadWireGuardLocked(ctx context.Context, userID, actor, si
 
 // WireGuardRoutesNeedUpdate compares generated routes, never claims to know what the client imported.
 func WireGuardRoutesNeedUpdate(st domain.State, userID string) bool {
+	for _, d := range st.Devices {
+		if d.UserID == userID && d.SiteID == "" && d.Protocol == domain.ProtocolWireGuard && !d.Revoked {
+			if WireGuardDeviceRoutesNeedUpdate(st, userID, d.ID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// WireGuardDeviceRoutesNeedUpdate checks whether one specific WireGuard device's exported routes cover all current grants.
+func WireGuardDeviceRoutesNeedUpdate(st domain.State, userID, deviceID string) bool {
 	routes, err := policy.UserDestinations(st, st.User(userID))
 	if err != nil {
 		return false
 	}
 	for _, d := range st.Devices {
-		if d.UserID == userID && d.Protocol == domain.ProtocolWireGuard && !d.Revoked {
+		if d.ID == deviceID && d.UserID == userID && d.SiteID == "" && d.Protocol == domain.ProtocolWireGuard && !d.Revoked {
 			for _, p := range routes {
 				covered := false
 				for _, old := range d.ExportedRoutes {
@@ -233,6 +305,7 @@ func WireGuardRoutesNeedUpdate(st domain.State, userID string) bool {
 					return true
 				}
 			}
+			return false
 		}
 	}
 	return false

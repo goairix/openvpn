@@ -85,6 +85,7 @@ func (a *app) sessionsStatus(w http.ResponseWriter, r *http.Request) {
 		UserID      string
 		Username    string
 		DisplayName string
+		DeviceName  string
 		SiteID      string
 	}
 	rows := make([]row, 0, len(live))
@@ -96,9 +97,14 @@ func (a *app) sessionsStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		item := row{Session: session, UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName}
 		for _, d := range state.Devices {
-			if d.ID == session.CommonName && d.SiteID != "" {
-				item.SiteID = d.SiteID
-				item.DisplayName = "节点：" + state.Sites[d.SiteID].Name
+			if d.ID == session.CommonName {
+				if d.SiteID != "" {
+					item.SiteID = d.SiteID
+					item.DisplayName = "节点：" + state.Sites[d.SiteID].Name
+				} else {
+					item.DeviceName = deviceDisplayName(d)
+				}
+				break
 			}
 		}
 		rows = append(rows, item)

@@ -171,6 +171,9 @@ func New(options Options) *app {
 	a.route("POST /api/me/wireguard/profile", a.downloadWireGuard)
 	a.route("DELETE /api/me/wireguard/profile", a.revokeWireGuard)
 	a.route("GET /api/me", a.myVPN)
+	a.route("GET /api/me/devices", a.myDevices)
+	a.route("POST /api/me/devices", a.createOrDownloadMyDevice)
+	a.route("DELETE /api/me/devices/{id}", a.revokeMyDevice)
 	a.route("PUT /api/me/password", a.changeOwnPassword)
 	a.route("GET /api/me/mfa", a.readMyMFA)
 	a.route("POST /api/me/mfa/setup", a.setupMyMFA)
@@ -209,6 +212,7 @@ func New(options Options) *app {
 	a.route("PUT /api/users/{id}/modules", a.adminModules)
 	a.route("PUT /api/users/{id}/resources", a.userResources)
 	a.route("DELETE /api/users/{id}", a.deleteUser)
+	a.route("DELETE /api/users/{id}/devices/{deviceId}", a.revokeUserDevice)
 	a.route("POST /api/resources", a.createResource)
 	a.route("PUT /api/resources/{id}", a.createResource)
 	a.route("DELETE /api/resources/{id}", a.removeResource)
@@ -678,8 +682,15 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		DeviceID string
+		Name     string
+	}
+	if !decodeOptional(w, r, &input) {
+		return
+	}
 	user := principal(r)
-	delivery, err := a.options.Devices.DownloadForUser(r.Context(), user.ID)
+	delivery, err := a.options.Devices.DownloadForUserDevice(r.Context(), user.ID, input.DeviceID, input.Name)
 	if err != nil {
 		fail(w, 409, err)
 		return
@@ -688,6 +699,7 @@ func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	w.Header().Set("X-Device-ID", delivery.DeviceID)
 	w.Header().Set("Content-Type", "application/x-openvpn-profile")
 	w.Header().Set("Content-Disposition", `attachment; filename="client.ovpn"`)
 	_, _ = io.WriteString(w, delivery.Profile)

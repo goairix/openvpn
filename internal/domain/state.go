@@ -58,10 +58,27 @@ type State struct {
 	LDAPConfiguration []byte `json:",omitempty"`
 	// SecurityPolicy holds platform-wide authentication requirements.
 	SecurityPolicy SecurityPolicy `json:",omitempty"`
+	// MaxDevicesPerProtocol caps active named credentials per user per VPN protocol (0 means default 3).
+	MaxDevicesPerProtocol int `json:",omitempty"`
 	// OIDC holds optional OpenID Connect single sign-on provider settings.
 	OIDC *OIDCConfig `json:",omitempty"`
 	// Alerts holds configured outbound webhook alert destinations.
 	Alerts []AlertWebhook `json:",omitempty"`
+}
+
+const (
+	// DefaultMaxDevicesPerProtocol is the per-user per-protocol named device limit when unset.
+	DefaultMaxDevicesPerProtocol = 3
+	// MaxAllowedDevicesPerProtocol bounds administrator configuration of MaxDevicesPerProtocol.
+	MaxAllowedDevicesPerProtocol = 10
+)
+
+// EffectiveMaxDevicesPerProtocol returns the active per-user per-protocol device cap.
+func (s State) EffectiveMaxDevicesPerProtocol() int {
+	if s.MaxDevicesPerProtocol <= 0 {
+		return DefaultMaxDevicesPerProtocol
+	}
+	return s.MaxDevicesPerProtocol
 }
 
 // SecurityPolicy governs global authentication hardening rules.
@@ -196,6 +213,8 @@ type Device struct {
 	DeliveryUntil time.Time
 	// Revoked records completion of both gateway and certificate revocation.
 	Revoked bool
+	// CreatedAt records when this credential binding was issued (optional for legacy devices).
+	CreatedAt time.Time `json:",omitempty"`
 }
 
 // DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
