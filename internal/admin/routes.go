@@ -54,21 +54,22 @@ type ManagementStore interface {
 
 // Options provides administration dependencies and deployment settings.
 type Options struct {
-	DB             ManagementStore
-	Publisher      *publish.Publisher
-	Devices        *credential.Service
-	Directory      directory.LDAP
-	ConfigBarrier  func(context.Context, bool) error
-	ConfigReady    func(context.Context) error
-	PublishConfig  func(context.Context, instance.Config) error
-	WireGuardPeers func(context.Context) ([]wireguard.PeerStatus, error)
-	Sessions       func(context.Context) ([]vpn.Session, error)
-	Disconnect     func(context.Context, vpn.SessionTarget) error
-	ReadConfig     func(context.Context) (*instance.Config, error)
-	StaticDir      string
-	SecureCookie   bool
-	TrustedProxies []netip.Prefix
-	SessionStore   domain.SessionStore
+	DB               ManagementStore
+	Publisher        *publish.Publisher
+	Devices          *credential.Service
+	Directory        directory.LDAP
+	ConfigBarrier    func(context.Context, bool) error
+	ConfigReady      func(context.Context) error
+	PublishConfig    func(context.Context, instance.Config) error
+	DeviceCertExpiry func(context.Context, string) (time.Time, error)
+	WireGuardPeers   func(context.Context) ([]wireguard.PeerStatus, error)
+	Sessions         func(context.Context) ([]vpn.Session, error)
+	Disconnect       func(context.Context, vpn.SessionTarget) error
+	ReadConfig       func(context.Context) (*instance.Config, error)
+	StaticDir        string
+	SecureCookie     bool
+	TrustedProxies   []netip.Prefix
+	SessionStore     domain.SessionStore
 }
 
 type session struct {

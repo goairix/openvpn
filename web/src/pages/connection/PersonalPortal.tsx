@@ -106,8 +106,18 @@ export function PersonalPortal({
               <div>
                 <h3>个人 VPN 配置</h3>
                 <p>已包含连接所需的证书与私钥，无需手动填写。</p>
+                {me.OpenVPN?.CertExpiresAt && (
+                  <p>证书有效期至：{new Date(me.OpenVPN.CertExpiresAt).toLocaleDateString()}</p>
+                )}
               </div>
             </div>
+            {me.OpenVPN?.ExpiringSoon && (
+              <Alert
+                type="warning"
+                showIcon
+                title="个人 OpenVPN 证书即将到期，请重新下载 .ovpn 并导入客户端（下载时将自动续签新证书）。"
+              />
+            )}
             {unavailable && <Alert type="info" showIcon title={unavailable} />}
             <Button
               type="primary"

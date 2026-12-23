@@ -22,6 +22,13 @@ import (
 	"github.com/goairix/openvpn/internal/instance"
 )
 
+const (
+	// ClientCertRenewalWindow triggers automatic certificate renewal when an account profile is re-downloaded close to expiry.
+	ClientCertRenewalWindow = 30 * 24 * time.Hour
+	// ServerCertRenewalWindow triggers automatic OpenVPN server certificate renewal before the 825-day cert expires.
+	ServerCertRenewalWindow = 90 * 24 * time.Hour
+)
+
 var (
 	deviceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 	remoteHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
@@ -184,7 +191,7 @@ func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protoco
 		if err != nil {
 			return "", err
 		}
-		exists = time.Now().Before(cert.NotAfter)
+		exists = time.Until(cert.NotAfter) >= ClientCertRenewalWindow
 	}
 	if exists && (len(device.Key) == 0 || (!account && !time.Now().Before(device.DeliverUntil))) {
 		return "", fmt.Errorf("device profile delivery has expired")
@@ -278,6 +285,79 @@ func (p *PKI) RefreshCRL() error {
 		return err
 	}
 	return p.writeCRL(state)
+}
+
+// ServerCertExpiry returns the NotAfter timestamp of the managed OpenVPN server certificate.
+func (p *PKI) ServerCertExpiry() (time.Time, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state, err := p.read()
+	if err != nil {
+		return time.Time{}, err
+	}
+	cert, err := x509.ParseCertificate(state.Server.Cert)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return cert.NotAfter, nil
+}
+
+// RenewServerCertIfNeeded re-issues the OpenVPN server certificate using the existing CA
+// when its remaining validity drops below threshold, returning true when renewed.
+func (p *PKI) RenewServerCertIfNeeded(threshold time.Duration) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state, err := p.read()
+	if err != nil {
+		return false, err
+	}
+	cert, err := x509.ParseCertificate(state.Server.Cert)
+	if err != nil {
+		return false, err
+	}
+	if time.Until(cert.NotAfter) >= threshold {
+		return false, nil
+	}
+	renewed, err := generate("openvpn", state.CA, false, 825*24*time.Hour, x509.ExtKeyUsageServerAuth)
+	if err != nil {
+		return false, err
+	}
+	state.Server = renewed
+	if err := p.save(state); err != nil {
+		return false, err
+	}
+	if err := instance.WriteFile(filepath.Join(p.dir, "server.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.Server.Cert}), 0600); err != nil {
+		return false, err
+	}
+	if err := instance.WriteFile(filepath.Join(p.dir, "server.key"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: state.Server.Key}), 0600); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// DeviceCertExpiry returns the certificate NotAfter timestamp for an active, non-revoked device.
+func (p *PKI) DeviceCertExpiry(name string) (time.Time, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !deviceName.MatchString(name) {
+		return time.Time{}, false, nil
+	}
+	state, err := p.read()
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if _, revoked := state.Revoked[name]; revoked {
+		return time.Time{}, false, nil
+	}
+	device, exists := state.Devices[name]
+	if !exists || len(device.Cert) == 0 {
+		return time.Time{}, false, nil
+	}
+	cert, err := x509.ParseCertificate(device.Cert)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return cert.NotAfter, true, nil
 }
 
 // PurgeExpiredDelivery removes expired device private keys while retaining certificate metadata.

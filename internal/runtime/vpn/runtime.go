@@ -137,6 +137,27 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 		}
 		_ = json.NewEncoder(w).Encode(response{})
 	})
+	mux.HandleFunc("GET /device/expiry", func(w http.ResponseWriter, request *http.Request) {
+		id := request.URL.Query().Get("id")
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if !deviceID.MatchString(id) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(response{Error: "invalid device id"})
+			return
+		}
+		expiry, ok, err := r.pki.DeviceCertExpiry(id)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(response{Error: err.Error()})
+			return
+		}
+		if !ok {
+			_ = json.NewEncoder(w).Encode(map[string]any{})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ExpiresAt": expiry.UTC().Format(time.RFC3339)})
+	})
 	mux.HandleFunc("GET /sessions", func(w http.ResponseWriter, request *http.Request) {
 		output, err := r.management(request.Context(), "status 3")
 		if err != nil {
@@ -327,8 +348,57 @@ func (c Client) call(ctx context.Context, path string, value any) (string, error
 	return result.Profile, err
 }
 
-// RefreshCRL keeps the revocation list current during uninterrupted operation.
+// ServerCertExpiry returns the expiration timestamp of the managed OpenVPN server certificate.
+func (r *Runtime) ServerCertExpiry() (time.Time, error) {
+	return r.pki.ServerCertExpiry()
+}
+
+// DeviceCertExpiry queries the expiration timestamp of an issued OpenVPN client certificate.
+func (c Client) DeviceCertExpiry(ctx context.Context, id string) (time.Time, error) {
+	var result struct {
+		ExpiresAt string
+		Error     string
+	}
+	err := c.Gateway.Do(ctx, http.MethodGet, "/device/expiry?id="+id, nil, &result)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if result.ExpiresAt == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, result.ExpiresAt)
+}
+
+func (r *Runtime) renewServerCert(ctx context.Context) {
+	r.mu.Lock()
+	renewed, err := r.pki.RenewServerCertIfNeeded(credential.ServerCertRenewalWindow)
+	if err != nil {
+		r.mu.Unlock()
+		log.Printf("renew OpenVPN server certificate: %v", err)
+		return
+	}
+	if !renewed {
+		r.mu.Unlock()
+		return
+	}
+	_, cfgErr := instance.ReadConfig(r.dir)
+	r.mu.Unlock()
+	if errors.Is(cfgErr, os.ErrNotExist) {
+		log.Printf("renewed OpenVPN server certificate (instance not configured yet)")
+		return
+	}
+	restartCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := r.restart(restartCtx); err != nil {
+		log.Printf("renewed OpenVPN server certificate but failed to restart OpenVPN: %v", err)
+		return
+	}
+	log.Printf("renewed OpenVPN server certificate and reloaded OpenVPN")
+}
+
+// RefreshCRL keeps the revocation list and server certificate current during uninterrupted operation.
 func (r *Runtime) RefreshCRL(ctx context.Context) {
+	r.renewServerCert(ctx)
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	delivery := time.NewTicker(time.Minute)
@@ -345,6 +415,7 @@ func (r *Runtime) RefreshCRL(ctx context.Context) {
 			if err := r.pki.RefreshCRL(); err != nil {
 				log.Printf("refresh OpenVPN CRL: %v", err)
 			}
+			r.renewServerCert(ctx)
 		}
 	}
 }

@@ -23,6 +23,7 @@ export type MyVPN = {
   User: User
   Resources: Resource[]
   VPNConfigured: boolean
+  OpenVPN?: { CertExpiresAt?: string; ExpiringSoon?: boolean }
   WireGuard?: { Configured: boolean; CredentialState: string; RoutesNeedUpdate: boolean }
 }
 export type Grant = { Kind: 'user' | 'department' | 'group'; SubjectID: string; ResourceID: string }
