@@ -157,6 +157,7 @@ func New(options Options) *app {
 	a.route("DELETE /api/resources/{id}", a.removeResource)
 	a.route("POST /api/grants", a.grant)
 	a.route("DELETE /api/grants", a.revokeGrant)
+	a.route("POST /api/policy/simulate", a.simulatePolicy)
 	a.route("POST /api/directory/sync", a.sync)
 	a.route("POST /api/config/preview", a.previewConfig)
 	a.route("PUT /api/config", a.config)

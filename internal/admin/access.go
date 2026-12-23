@@ -29,7 +29,7 @@ func permitted(user domain.User, pattern string) bool {
 		return user.Can(domain.ModuleAccounts)
 	case "PUT /api/users/{id}/resources":
 		return user.Can(domain.ModuleAccounts) && user.Can(domain.ModuleResources)
-	case "POST /api/resources", "PUT /api/resources/{id}", "DELETE /api/resources/{id}", "POST /api/grants", "DELETE /api/grants":
+	case "POST /api/resources", "PUT /api/resources/{id}", "DELETE /api/resources/{id}", "POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate":
 		return user.Can(domain.ModuleResources)
 	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":
 		return user.Can(domain.ModuleDirectory)
