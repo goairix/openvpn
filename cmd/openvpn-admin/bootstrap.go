@@ -11,8 +11,10 @@ import (
 
 	"github.com/goairix/openvpn/internal/admin"
 	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/gateway"
+	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/publish"
 	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
@@ -80,11 +82,16 @@ func run(cfg config) error {
 			return nil
 		},
 	}
+	notifier := notify.NewDispatcher(auth.NetGuardOptions{AllowPrivate: true})
+	notifier.Start(ctx)
+	defer notifier.Wait()
+
 	handler := admin.New(admin.Options{
 		DB:               management,
 		Publisher:        publisher,
 		Devices:          devices,
 		Directory:        source,
+		Notifier:         notifier,
 		PublishConfig:    vpnClient.PublishConfig,
 		ReadConfig:       vpnClient.ReadConfig,
 		DeviceCertExpiry: vpnClient.DeviceCertExpiry,
@@ -107,8 +114,13 @@ func run(cfg config) error {
 		defer close(reconcileDone)
 		reconcile(ctx, handler.Reconcile)
 	}()
-	// Wait for the reconciler before closing its database.
-	defer func() { stop(); <-reconcileDone }()
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		handler.RunScheduledDirectorySync(ctx)
+	}()
+	// Wait for background loops before closing the database.
+	defer func() { stop(); <-reconcileDone; <-syncDone }()
 	return serveHTTP(ctx, cfg, handler)
 }
 

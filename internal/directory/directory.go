@@ -42,12 +42,18 @@ type Snapshot struct {
 	Groups          map[string]string
 }
 
-// Sync replaces the visible memberships of one source, preserving local users.
+// Sync fetches and applies one directory snapshot, preserving local users.
 func Sync(ctx context.Context, db ManagementStore, source Source, actor string) error {
 	snapshot, err := source.Fetch(ctx)
 	if err != nil {
 		return err
 	}
+	return ApplySnapshot(ctx, db, snapshot, actor)
+}
+
+// ApplySnapshot replaces the visible memberships of one source from an already-fetched snapshot,
+// allowing callers to perform network Fetch outside database/application mutation locks.
+func ApplySnapshot(ctx context.Context, db ManagementStore, snapshot Snapshot, actor string) error {
 	if !sourceName.MatchString(snapshot.Source) {
 		return fmt.Errorf("invalid directory source")
 	}

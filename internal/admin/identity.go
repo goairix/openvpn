@@ -11,9 +11,24 @@ import (
 	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/directory"
 	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/policy"
 	"github.com/goairix/openvpn/internal/secretbox"
 )
+
+// DirectorySyncStatus reports the latest manual or scheduled LDAP sync execution.
+type DirectorySyncStatus struct {
+	Running        bool   `json:"Running"`
+	Trigger        string `json:"Trigger,omitempty"`
+	LastRunAt      string `json:"LastRunAt,omitempty"`
+	LastSuccessAt  string `json:"LastSuccessAt,omitempty"`
+	LastError      string `json:"LastError,omitempty"`
+	UsersCount     int    `json:"UsersCount"`
+	DisabledCount  int    `json:"DisabledCount"`
+	RevokedDevices int    `json:"RevokedDevices"`
+}
+
+var errSyncInProgress = errors.New("目录同步正在进行中，请稍候")
 
 type principalKey struct{}
 
@@ -106,11 +121,160 @@ func (a *app) readLDAP(w http.ResponseWriter, r *http.Request) {
 		"HasPassword":          hasPassword,
 		"EncryptionConfigured": a.options.SecretBox != nil,
 		"PasswordEncrypted":    encrypted,
+		"SyncStatus":           a.currentDirectorySyncStatus(),
 	}
 	if decryptError != "" {
 		payload["DecryptError"] = decryptError
 	}
 	write(w, 200, payload)
+}
+
+func (a *app) currentDirectorySyncStatus() DirectorySyncStatus {
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	return a.syncStatus
+}
+
+// runDirectorySync fetches LDAP data outside app.mutation.Lock(), then commits the snapshot,
+// invalidates disabled users' web sessions, publishes policy, and revokes disabled credentials.
+func (a *app) runDirectorySync(ctx context.Context, actor, trigger string) error {
+	a.syncMu.Lock()
+	if a.syncStatus.Running {
+		a.syncMu.Unlock()
+		return errSyncInProgress
+	}
+	a.syncStatus.Running = true
+	a.syncStatus.Trigger = trigger
+	a.syncStatus.LastRunAt = time.Now().UTC().Format(time.RFC3339)
+	a.syncMu.Unlock()
+
+	var (
+		usersCount     int
+		disabledCount  int
+		revokedDevices int
+		syncErr        error
+	)
+	defer func() {
+		a.syncMu.Lock()
+		a.syncStatus.Running = false
+		a.syncStatus.UsersCount = usersCount
+		a.syncStatus.DisabledCount = disabledCount
+		a.syncStatus.RevokedDevices = revokedDevices
+		if syncErr != nil {
+			a.syncStatus.LastError = syncErr.Error()
+		} else {
+			a.syncStatus.LastError = ""
+			a.syncStatus.LastSuccessAt = time.Now().UTC().Format(time.RFC3339)
+		}
+		a.syncMu.Unlock()
+		if syncErr != nil {
+			a.emitAlert(ctx, notify.Message{
+				Event:       domain.AlertLDAPSyncFailed,
+				Title:       "LDAP 目录同步失败",
+				Body:        fmt.Sprintf("触发方式：%s；错误：%v", trigger, syncErr),
+				Fingerprint: "ldap-sync",
+			})
+		}
+	}()
+
+	config, err := a.ldapSettings(ctx)
+	if err != nil {
+		syncErr = err
+		return err
+	}
+	if config.URL == "" {
+		syncErr = errors.New("未配置企业目录")
+		return syncErr
+	}
+
+	// Perform network LDAP fetch outside app.mutation.Lock() so write APIs & Reconcile never freeze.
+	fetchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	snapshot, err := config.Fetch(fetchCtx)
+	cancel()
+	if err != nil {
+		syncErr = err
+		return err
+	}
+	usersCount = len(snapshot.Users)
+
+	a.mutation.Lock()
+	defer a.mutation.Unlock()
+
+	if err := directory.ApplySnapshot(ctx, a.options.DB, snapshot, actor); err != nil {
+		syncErr = err
+		return err
+	}
+	state, err := a.options.DB.State(ctx)
+	if err != nil {
+		syncErr = err
+		return err
+	}
+	for _, u := range state.Users {
+		if u.Source == snapshot.Source && (!u.Enabled || u.SourceDisabled) {
+			disabledCount++
+			a.deleteUserSessions(ctx, u.ID)
+		}
+	}
+	if a.options.Publisher != nil {
+		result := a.options.Publisher.PublishLatest(ctx)
+		a.mu.Lock()
+		a.last = result
+		a.mu.Unlock()
+		if result.State != "applied" {
+			syncErr = fmt.Errorf("策略版本 %d %s: %v", result.DesiredVersion, result.State, result.Err)
+			a.emitAlert(ctx, notify.Message{
+				Event:       domain.AlertPolicyPublishFailed,
+				Title:       "目录同步后策略发布失败",
+				Body:        syncErr.Error(),
+				Fingerprint: fmt.Sprintf("publish-%d", result.DesiredVersion),
+			})
+			return syncErr
+		}
+	}
+	if a.options.Devices != nil {
+		for _, device := range state.Devices {
+			if !device.Enabled && !device.Revoked && !device.Pending {
+				if err := a.options.Devices.Revoke(ctx, device.ID, actor); err != nil {
+					syncErr = err
+					return err
+				}
+				revokedDevices++
+			}
+		}
+	}
+	return nil
+}
+
+// RunScheduledDirectorySync periodically executes LDAP sync whenever SyncIntervalMinutes > 0.
+// Changes to the configured interval take effect dynamically without restarting openvpn-admin.
+func (a *app) RunScheduledDirectorySync(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cfg, err := a.ldapSettingsRaw(ctx)
+			if err != nil || cfg.URL == "" || cfg.SyncIntervalMinutes < 5 {
+				continue
+			}
+			status := a.currentDirectorySyncStatus()
+			if status.Running {
+				continue
+			}
+			if status.LastRunAt != "" {
+				if lastRun, parseErr := time.Parse(time.RFC3339, status.LastRunAt); parseErr == nil {
+					if time.Since(lastRun) < time.Duration(cfg.SyncIntervalMinutes)*time.Minute {
+						continue
+					}
+				}
+			}
+			syncCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			_ = a.runDirectorySync(syncCtx, "system", "scheduled")
+			cancel()
+		}
+	}
 }
 
 func (a *app) ldapInput(w http.ResponseWriter, r *http.Request) (directory.LDAP, bool) {

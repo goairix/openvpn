@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/notify"
 )
 
 // Explicit route mapping defaults to deny so new endpoints cannot silently inherit full admin access.
@@ -17,7 +18,8 @@ func permitted(user domain.User, pattern string) bool {
 		return user.Admin
 	case "PUT /api/users/{id}/modules", "DELETE /api/users/{id}/mfa",
 		"GET /api/auth/oidc", "PUT /api/auth/oidc", "POST /api/auth/oidc/test",
-		"GET /api/security/policy", "PUT /api/security/policy":
+		"GET /api/security/policy", "PUT /api/security/policy",
+		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}", "POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile":
 		return user.Can(domain.ModuleSites)
@@ -54,6 +56,12 @@ func (a *app) adminModules(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	a.emitAlert(r.Context(), notify.Message{
+		Event:       domain.AlertAdminRoleChanged,
+		Title:       "管理员模块权限变更",
+		Body:        "操作人：" + principal(r).Username + "；目标账号：" + r.PathValue("id"),
+		Fingerprint: "modules-" + r.PathValue("id"),
+	})
 	write(w, 200, struct{}{})
 }
 

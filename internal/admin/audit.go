@@ -138,6 +138,9 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		case "oidc.login":
 			entry.Operation = "OIDC 单点登录"
 			entry.Target = userName(event.Actor)
+		case "alerts.configure":
+			entry.Operation = "更新 Webhook 告警配置"
+			entry.Target = "告警配置"
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {

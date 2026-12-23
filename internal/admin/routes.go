@@ -28,6 +28,7 @@ import (
 	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/gateway"
 	"github.com/goairix/openvpn/internal/instance"
+	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/policy"
 	"github.com/goairix/openvpn/internal/publish"
 	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
@@ -80,6 +81,7 @@ type Options struct {
 	SessionStore     domain.SessionStore
 	MFAStore         domain.MFAStore
 	OIDCClient       *auth.OIDCClient
+	Notifier         *notify.Dispatcher
 	SecretBox        *secretbox.Box
 }
 
@@ -92,16 +94,20 @@ type session struct {
 }
 
 type app struct {
-	options      Options
-	mux          *http.ServeMux
-	mu           sync.Mutex
-	mutation     sync.Mutex
-	sessions     map[string]session
-	sessionStore domain.SessionStore
-	mfaStore     domain.MFAStore
-	oidcClient   *auth.OIDCClient
-	last         publish.Result
-	limiter      *loginLimiter
+	options          Options
+	mux              *http.ServeMux
+	mu               sync.Mutex
+	mutation         sync.Mutex
+	sessions         map[string]session
+	sessionStore     domain.SessionStore
+	mfaStore         domain.MFAStore
+	oidcClient       *auth.OIDCClient
+	notifier         *notify.Dispatcher
+	last             publish.Result
+	limiter          *loginLimiter
+	gatewayUnhealthy bool
+	syncMu           sync.Mutex
+	syncStatus       DirectorySyncStatus
 }
 
 // New constructs the protected API and static asset handler.
@@ -110,6 +116,10 @@ func New(options Options) *app {
 	if oidcClient == nil {
 		oidcClient = auth.NewOIDCClient(auth.NetGuardOptions{AllowPrivate: true})
 	}
+	notifier := options.Notifier
+	if notifier == nil {
+		notifier = notify.NewDispatcher(auth.NetGuardOptions{AllowPrivate: true})
+	}
 	a := &app{
 		options:      options,
 		mux:          http.NewServeMux(),
@@ -117,6 +127,7 @@ func New(options Options) *app {
 		sessionStore: resolveSessionStore(options),
 		mfaStore:     resolveMFAStore(options),
 		oidcClient:   oidcClient,
+		notifier:     notifier,
 		limiter:      newLoginLimiter(),
 	}
 	a.mux.HandleFunc("GET /api/auth/providers", a.authProviders)
@@ -164,6 +175,9 @@ func New(options Options) *app {
 	a.route("POST /api/auth/oidc/test", a.testOIDC)
 	a.route("GET /api/security/policy", a.readSecurityPolicy)
 	a.route("PUT /api/security/policy", a.saveSecurityPolicy)
+	a.route("GET /api/alerts", a.readAlerts)
+	a.route("PUT /api/alerts", a.saveAlerts)
+	a.route("POST /api/alerts/test", a.testAlert)
 	a.route("DELETE /api/users/{id}/mfa", a.resetUserMFA)
 	a.route("GET /api/directory", a.readLDAP)
 	a.route("PUT /api/directory", a.saveLDAP)
@@ -227,7 +241,8 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			fail(w, http.StatusForbidden, domain.ErrForbidden)
 			return
 		}
-		if r.Method != http.MethodGet && r.URL.Path != "/api/session" {
+		// POST /api/directory/sync manages its own lock so LDAP network I/O does not block mutations.
+		if r.Method != http.MethodGet && r.URL.Path != "/api/session" && pattern != "POST /api/directory/sync" {
 			a.mutation.Lock()
 			defer a.mutation.Unlock()
 		}
@@ -463,6 +478,18 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 	if input.Enabled != nil && !*input.Enabled {
 		a.deleteUserSessions(r.Context(), id)
 	}
+	if input.Admin != nil {
+		roleLabel := "取消管理员角色"
+		if *input.Admin {
+			roleLabel = "设为普通管理员"
+		}
+		a.emitAlert(r.Context(), notify.Message{
+			Event:       domain.AlertAdminRoleChanged,
+			Title:       "管理员角色发生变更",
+			Body:        fmt.Sprintf("操作人：%s；目标账号：%s；变更：%s", principal(r).Username, id, roleLabel),
+			Fingerprint: "role-" + id,
+		})
+	}
 	if !a.apply(w, r) {
 		return
 	}
@@ -649,36 +676,17 @@ func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) sync(w http.ResponseWriter, r *http.Request) {
-	config, err := a.ldapSettings(r.Context())
+	err := a.runDirectorySync(r.Context(), principal(r).ID, "manual")
 	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	if config.URL == "" {
-		fail(w, 409, errors.New("未配置企业目录"))
-		return
-	}
-	if err := directory.Sync(r.Context(), a.options.DB, config, principal(r).ID); err != nil {
-		fail(w, 502, err)
-		return
-	}
-	if !a.apply(w, r) {
-		return
-	}
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	for _, device := range state.Devices {
-		if !device.Enabled && !device.Revoked && !device.Pending {
-			if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
-				fail(w, 502, err)
-				return
-			}
+		switch {
+		case errors.Is(err, errSyncInProgress) || err.Error() == "未配置企业目录":
+			fail(w, http.StatusConflict, err)
+		default:
+			fail(w, 502, err)
 		}
+		return
 	}
-	write(w, 200, struct{}{})
+	write(w, 200, a.currentDirectorySyncStatus())
 }
 
 func (a *app) change(w http.ResponseWriter, r *http.Request, action string, change func(*domain.State) error) {
@@ -700,7 +708,21 @@ func (a *app) apply(w http.ResponseWriter, r *http.Request) bool {
 	a.mu.Lock()
 	a.last = result
 	a.mu.Unlock()
+	if len(result.Active.Isolated) > 0 {
+		a.emitAlert(r.Context(), notify.Message{
+			Event:       domain.AlertDeviceIsolated,
+			Title:       "存在 VPN 设备被隔离",
+			Body:        fmt.Sprintf("策略版本 %d 发布期间共有 %d 个隧道地址处于隔离状态", result.DesiredVersion, len(result.Active.Isolated)),
+			Fingerprint: fmt.Sprintf("isolated-%d", len(result.Active.Isolated)),
+		})
+	}
 	if result.State != "applied" {
+		a.emitAlert(r.Context(), notify.Message{
+			Event:       domain.AlertPolicyPublishFailed,
+			Title:       "网关策略发布失败",
+			Body:        fmt.Sprintf("策略版本 %d 状态=%s：%v", result.DesiredVersion, result.State, result.Err),
+			Fingerprint: fmt.Sprintf("publish-%d", result.DesiredVersion),
+		})
 		fail(w, 502, fmt.Errorf("策略版本 %d %s: %v", result.DesiredVersion, result.State, result.Err))
 		return false
 	}
@@ -822,8 +844,22 @@ func (a *app) Reconcile(ctx context.Context) error {
 	a.last = result
 	a.mu.Unlock()
 	if result.State != "applied" {
+		a.observeGatewayHealth(ctx, false, fmt.Sprintf("策略版本 %d 状态=%s：%v", result.DesiredVersion, result.State, result.Err))
 		failures = append(failures, result.Err)
 		return errors.Join(failures...)
+	}
+	a.observeGatewayHealth(ctx, true, "")
+	if a.options.Diagnostics != nil {
+		if diag, diagErr := a.options.Diagnostics(ctx); diagErr == nil {
+			if diag.OpenVPN.Configured && diag.OpenVPN.ServerCertExpiry != "" && diag.OpenVPN.ServerCertDays <= 30 {
+				a.emitAlert(ctx, notify.Message{
+					Event:       domain.AlertCertExpiring,
+					Title:       "OpenVPN 服务端证书即将到期",
+					Body:        fmt.Sprintf("剩余有效期约 %d 天（到期时间：%s）", diag.OpenVPN.ServerCertDays, diag.OpenVPN.ServerCertExpiry),
+					Fingerprint: "server-cert-" + diag.OpenVPN.ServerCertExpiry,
+				})
+			}
+		}
 	}
 	if err := errors.Join(failures...); err != nil {
 		return err

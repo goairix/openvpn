@@ -18,15 +18,16 @@ type LDAP struct {
 	ID  string
 	URL string
 	// StartTLS upgrades ldap:// before binding; it is invalid with ldaps://.
-	StartTLS         bool
-	BindDN           string
-	Password         string
-	PasswordFile     string
-	BaseDN           string
-	UserFilter       string
-	GroupFilter      string
-	DepartmentFilter string
-	Fields           LDAPFields
+	StartTLS            bool
+	BindDN              string
+	Password            string
+	PasswordFile        string
+	BaseDN              string
+	UserFilter          string
+	GroupFilter         string
+	DepartmentFilter    string
+	Fields              LDAPFields
+	SyncIntervalMinutes int `json:",omitempty"`
 }
 
 // Fetch retrieves the configured users, organizational units and groups.
@@ -178,6 +179,9 @@ func (s LDAP) Validate() error {
 	}
 	if !sourceName.MatchString(s.ID) {
 		return fmt.Errorf("无效的身份源 ID")
+	}
+	if s.SyncIntervalMinutes != 0 && (s.SyncIntervalMinutes < 5 || s.SyncIntervalMinutes > 1440) {
+		return fmt.Errorf("自动同步周期须为 0（关闭）或 5–1440 分钟")
 	}
 	_, err = s.Fields.withDefaults()
 	return err
