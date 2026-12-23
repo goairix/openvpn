@@ -23,6 +23,8 @@ type SessionStore interface {
 	GetSession(ctx context.Context, tokenHash string) (SessionRecord, bool, error)
 	DeleteSession(ctx context.Context, tokenHash string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
+	// RotateUserSession atomically removes all existing sessions for userID and persists replacement.
+	RotateUserSession(ctx context.Context, userID string, replacement SessionRecord) error
 	PurgeExpiredSessions(ctx context.Context, now time.Time) error
 }
 

@@ -27,7 +27,7 @@ func (realm sessionRealm) cookieName() string {
 
 func personalRoute(pattern string) bool {
 	switch pattern {
-	case "GET /api/session", "DELETE /api/session", "GET /api/me", "POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
+	case "GET /api/session", "DELETE /api/session", "GET /api/me", "PUT /api/me/password", "POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
 		return true
 	default:
 		return false

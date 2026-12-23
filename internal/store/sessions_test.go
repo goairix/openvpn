@@ -106,6 +106,41 @@ func TestSessionStoreContract(t *testing.T) {
 			if _, found, err := reopened.GetSession(ctx, "hash-alice-3"); err != nil || found {
 				t.Fatalf("user session still present after DeleteUserSessions: found=%v err=%v", found, err)
 			}
+
+			// RotateUserSession atomically replaces all sessions for one user without affecting other users.
+			for _, rec := range []domain.SessionRecord{
+				{TokenHash: "hash-rot-a1", Realm: "personal", UserID: "test-sess-rot-a", PasswordHash: "pw-v1", CSRF: "c1", CreatedAt: base, ExpiresAt: base.Add(8 * time.Hour)},
+				{TokenHash: "hash-rot-a2", Realm: "admin", UserID: "test-sess-rot-a", PasswordHash: "pw-v1", CSRF: "c2", CreatedAt: base.Add(time.Second), ExpiresAt: base.Add(8 * time.Hour)},
+				{TokenHash: "hash-rot-b1", Realm: "personal", UserID: "test-sess-rot-b", PasswordHash: "pw-b", CSRF: "cb", CreatedAt: base, ExpiresAt: base.Add(8 * time.Hour)},
+			} {
+				if err := reopened.SaveSession(ctx, rec, 16); err != nil {
+					t.Fatal(err)
+				}
+			}
+			replacement := domain.SessionRecord{
+				TokenHash:    "hash-rot-a-new",
+				Realm:        "personal",
+				UserID:       "test-sess-rot-a",
+				PasswordHash: "pw-v2",
+				CSRF:         "c-new",
+				CreatedAt:    base.Add(2 * time.Second),
+				ExpiresAt:    base.Add(8 * time.Hour),
+			}
+			if err := reopened.RotateUserSession(ctx, "test-sess-rot-a", replacement); err != nil {
+				t.Fatalf("RotateUserSession: %v", err)
+			}
+			for _, stale := range []string{"hash-rot-a1", "hash-rot-a2"} {
+				if _, found, err := reopened.GetSession(ctx, stale); err != nil || found {
+					t.Fatalf("stale session %s survived rotation: found=%v err=%v", stale, found, err)
+				}
+			}
+			gotRot, found, err := reopened.GetSession(ctx, "hash-rot-a-new")
+			if err != nil || !found || gotRot.PasswordHash != "pw-v2" || gotRot.CSRF != "c-new" {
+				t.Fatalf("rotated session missing or wrong: got=%+v found=%v err=%v", gotRot, found, err)
+			}
+			if _, found, err := reopened.GetSession(ctx, "hash-rot-b1"); err != nil || !found {
+				t.Fatalf("other user session affected by rotation: found=%v err=%v", found, err)
+			}
 		})
 	}
 }

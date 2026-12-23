@@ -50,8 +50,11 @@ type ManagementStore interface {
 	Record(context.Context, string, string) error
 	Update(context.Context, string, string, func(*domain.State) error) error
 	CreateAccount(context.Context, string, string, string, string) (domain.User, error)
+	CreateAccountWithOptions(context.Context, string, string, string, string, bool) (domain.User, error)
 	AuthenticateLocal(context.Context, string, string) (domain.User, error)
 	ResetPassword(context.Context, string, string, string) error
+	ResetPasswordWithOptions(context.Context, string, string, string, bool) error
+	ChangeOwnPassword(context.Context, string, string, string) (string, error)
 }
 
 // Options provides administration dependencies and deployment settings.
@@ -107,7 +110,8 @@ func New(options Options) *app {
 	a.mux.HandleFunc("POST /api/session", a.login)
 	a.route("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, value := a.session(r)
-		write(w, 200, map[string]any{"CSRF": value.csrf, "User": principal(r)})
+		user := principal(r)
+		write(w, 200, map[string]any{"CSRF": value.csrf, "User": user, "MustChangePassword": user.MustChangePassword})
 	})
 	a.route("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		token, _ := a.session(r)
@@ -124,6 +128,7 @@ func New(options Options) *app {
 	a.route("POST /api/me/wireguard/profile", a.downloadWireGuard)
 	a.route("DELETE /api/me/wireguard/profile", a.revokeWireGuard)
 	a.route("GET /api/me", a.myVPN)
+	a.route("PUT /api/me/password", a.changeOwnPassword)
 	a.route("POST /api/me/profile", a.downloadProfile)
 	a.route("GET /api/directory", a.readLDAP)
 	a.route("PUT /api/directory", a.saveLDAP)
@@ -201,6 +206,10 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			return
 		}
 		user := state.Users[index]
+		if user.MustChangePassword && !passwordChangeExempt(pattern) {
+			failCode(w, http.StatusForbidden, "PASSWORD_CHANGE_REQUIRED", errors.New("请先修改初始密码"))
+			return
+		}
 		if !permitted(user, pattern) {
 			fail(w, 403, domain.ErrForbidden)
 			return
@@ -300,7 +309,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: realm.cookieName(), Value: token, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
 	w.Header().Set("Cache-Control", "no-store")
-	write(w, 200, map[string]any{"CSRF": csrf, "User": user})
+	write(w, 200, map[string]any{"CSRF": csrf, "User": user, "MustChangePassword": user.MustChangePassword})
 }
 
 func (a *app) assets(w http.ResponseWriter, r *http.Request) {
@@ -396,11 +405,14 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Username, DisplayName, Password string }
+	var input struct {
+		Username, DisplayName, Password string
+		MustChangePassword              bool
+	}
 	if !decode(w, r, &input) {
 		return
 	}
-	user, err := a.options.DB.CreateAccount(r.Context(), principal(r).ID, input.Username, input.DisplayName, input.Password)
+	user, err := a.options.DB.CreateAccountWithOptions(r.Context(), principal(r).ID, input.Username, input.DisplayName, input.Password, input.MustChangePassword)
 	if err != nil {
 		fail(w, 400, err)
 		return
@@ -682,6 +694,26 @@ func fail(w http.ResponseWriter, status int, err error) {
 	write(w, status, map[string]string{"Error": err.Error()})
 }
 
+func failCode(w http.ResponseWriter, status int, code string, err error) {
+	if errors.Is(err, domain.ErrForbidden) {
+		status = http.StatusForbidden
+	}
+	payload := map[string]string{"Error": err.Error()}
+	if code != "" {
+		payload["Code"] = code
+	}
+	write(w, status, payload)
+}
+
+func passwordChangeExempt(pattern string) bool {
+	switch pattern {
+	case "GET /api/session", "DELETE /api/session", "PUT /api/me/password":
+		return true
+	default:
+		return false
+	}
+}
+
 // ValidateListener requires TLS for network-facing deployments.
 func ValidateListener(address, cert, key string) error {
 	if cert != "" && key != "" {
@@ -758,14 +790,75 @@ func (a *app) Reconcile(ctx context.Context) error {
 }
 
 func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Password string }
+	var input struct {
+		Password           string
+		MustChangePassword bool
+	}
 	if !decode(w, r, &input) {
 		return
 	}
-	if err := a.options.DB.ResetPassword(r.Context(), principal(r).ID, r.PathValue("id"), input.Password); err != nil {
+	if err := a.options.DB.ResetPasswordWithOptions(r.Context(), principal(r).ID, r.PathValue("id"), input.Password, input.MustChangePassword); err != nil {
 		fail(w, 400, err)
 		return
 	}
 	a.deleteUserSessions(r.Context(), r.PathValue("id"))
 	write(w, 200, struct{}{})
+}
+
+func (a *app) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
+	var input struct{ CurrentPassword, NewPassword string }
+	if !decode(w, r, &input) {
+		return
+	}
+	user := principal(r)
+	if user.Source != "" {
+		fail(w, 400, errors.New("仅本地账号支持在平台内修改密码"))
+		return
+	}
+	now := time.Now()
+	ip := clientIP(r, a.options.TrustedProxies)
+	limiterKey := "pwchange:" + user.ID
+	if !a.limiter.Acquire(ip, limiterKey, now) {
+		fail(w, http.StatusTooManyRequests, errors.New("密码验证尝试过于频繁，请稍后重试"))
+		return
+	}
+	wrongCurrent := false
+	defer func() {
+		a.limiter.Release(ip, limiterKey, wrongCurrent, time.Now())
+	}()
+
+	newHash, err := a.options.DB.ChangeOwnPassword(r.Context(), user.ID, input.CurrentPassword, input.NewPassword)
+	if err != nil {
+		if errors.Is(err, application.ErrCurrentPassword) {
+			wrongCurrent = true
+		}
+		fail(w, 400, err)
+		return
+	}
+
+	newToken, err := identifier()
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	newCSRF, err := identifier()
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	realm := requestRealm(r)
+	issuedAt := time.Now()
+	if err := a.rotateUserSession(r.Context(), user.ID, newToken, session{
+		realm:        realm,
+		userID:       user.ID,
+		passwordHash: newHash,
+		csrf:         newCSRF,
+		expires:      issuedAt.Add(8 * time.Hour),
+	}, issuedAt); err != nil {
+		fail(w, 500, err)
+		return
+	}
+	user.MustChangePassword = false
+	http.SetCookie(w, &http.Cookie{Name: realm.cookieName(), Value: newToken, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
+	write(w, 200, map[string]any{"CSRF": newCSRF, "User": user})
 }

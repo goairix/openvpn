@@ -112,6 +112,9 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		case "local-user.bootstrap", "local-user.create", "local-user.password", "user.delete":
 			entry.Operation = map[string]string{"local-user.bootstrap": "初始化本地管理员", "local-user.create": "创建本地账号", "local-user.password": "重置登录密码", "user.delete": "删除用户"}[code]
 			entry.Target = userName(id)
+		case "account.password.change":
+			entry.Operation = "修改个人密码"
+			entry.Target = userName(event.Actor)
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {

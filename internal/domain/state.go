@@ -26,6 +26,8 @@ type User struct {
 	NeedsReview    bool
 	// Deleted retains the identity while credentials are revoked and prevents directory resurrection.
 	Deleted bool
+	// MustChangePassword restricts a local account until it completes a self-service password change.
+	MustChangePassword bool `json:",omitempty"`
 }
 
 // State is the consistent business view used to build the next policy snapshot.

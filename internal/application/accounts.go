@@ -110,10 +110,16 @@ func (s *Service) BootstrapAdmin(ctx context.Context, username, password string)
 
 // CreateAccount creates a local VPN account and its login credentials in one transaction.
 func (s *Service) CreateAccount(ctx context.Context, actor, username, displayName, password string) (domain.User, error) {
+	return s.CreateAccountWithOptions(ctx, actor, username, displayName, password, false)
+}
+
+// CreateAccountWithOptions creates a local VPN account with an optional forced initial password change.
+func (s *Service) CreateAccountWithOptions(ctx context.Context, actor, username, displayName, password string, mustChange bool) (domain.User, error) {
 	user, err := localAccount(username, displayName)
 	if err != nil {
 		return domain.User{}, err
 	}
+	user.MustChangePassword = mustChange
 	hash, err := passwordHash(password)
 	if err != nil {
 		return domain.User{}, err
@@ -157,6 +163,11 @@ func (s *Service) AuthenticateLocal(ctx context.Context, username, password stri
 
 // ResetPassword replaces a local password and invalidates sessions holding the previous hash.
 func (s *Service) ResetPassword(ctx context.Context, actor, id, password string) error {
+	return s.ResetPasswordWithOptions(ctx, actor, id, password, false)
+}
+
+// ResetPasswordWithOptions replaces a local password and optionally forces a password change on next login.
+func (s *Service) ResetPasswordWithOptions(ctx context.Context, actor, id, password string, mustChange bool) error {
 	hash, err := passwordHash(password)
 	if err != nil {
 		return err
@@ -165,12 +176,52 @@ func (s *Service) ResetPassword(ctx context.Context, actor, id, password string)
 		if err := state.CanManageAccount(actor, state.User(id)); err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == id && u.Source == "" && !u.Deleted }) {
+		index := slices.IndexFunc(state.Users, func(u domain.User) bool { return u.ID == id && u.Source == "" && !u.Deleted })
+		if index < 0 {
 			return fmt.Errorf("本地账号不存在")
 		}
+		state.Users[index].MustChangePassword = mustChange
 		setHash(state, id, hash)
 		return nil
 	})
+}
+
+// ErrCurrentPassword indicates that a self-service password change supplied an incorrect current password.
+var ErrCurrentPassword = errors.New("当前密码错误")
+
+// ChangeOwnPassword updates a local account's password after verifying currentPassword, clears MustChangePassword,
+// and returns the new password hash for atomic session rotation.
+func (s *Service) ChangeOwnPassword(ctx context.Context, userID, currentPassword, newPassword string) (string, error) {
+	if newPassword == currentPassword {
+		return "", errors.New("新密码不能与当前密码相同")
+	}
+	newHash, err := passwordHash(newPassword)
+	if err != nil {
+		return "", err
+	}
+	err = s.Update(ctx, userID, "account.password.change", func(state *domain.State) error {
+		index := slices.IndexFunc(state.Users, func(u domain.User) bool { return u.ID == userID && !u.Deleted })
+		if index < 0 {
+			return errors.New("账号不存在")
+		}
+		user := &state.Users[index]
+		if user.Source != "" || state.PasswordHashes[userID] == "" {
+			return errors.New("仅本地账号支持在平台内修改密码")
+		}
+		if !user.Enabled || user.SourceDisabled {
+			return errors.New("账号已被停用")
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(state.PasswordHashes[userID]), []byte(currentPassword)); err != nil {
+			return ErrCurrentPassword
+		}
+		setHash(state, userID, newHash)
+		user.MustChangePassword = false
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return newHash, nil
 }
 
 func setHash(state *domain.State, id, hash string) {

@@ -100,6 +100,29 @@ func (a *app) deleteUserSessions(ctx context.Context, userID string) {
 	a.mu.Unlock()
 }
 
+func (a *app) rotateUserSession(ctx context.Context, userID, token string, value session, now time.Time) error {
+	if a.sessionStore != nil {
+		return a.sessionStore.RotateUserSession(ctx, userID, domain.SessionRecord{
+			TokenHash:    sessionTokenHash(token),
+			Realm:        string(value.realm),
+			UserID:       value.userID,
+			PasswordHash: value.passwordHash,
+			CSRF:         value.csrf,
+			ExpiresAt:    value.expires.UTC(),
+			CreatedAt:    now.UTC(),
+		})
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for key, existing := range a.sessions {
+		if existing.userID == userID {
+			delete(a.sessions, key)
+		}
+	}
+	a.sessions[token] = value
+	return nil
+}
+
 func (a *app) purgeExpiredSessions(ctx context.Context) {
 	now := time.Now().UTC()
 	if a.sessionStore != nil {

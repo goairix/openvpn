@@ -121,6 +121,29 @@ func (s *Store) DeleteUserSessions(ctx context.Context, userID string) error {
 	return err
 }
 
+// RotateUserSession atomically deletes all sessions for userID and stores replacement.
+func (s *Store) RotateUserSession(ctx context.Context, userID string, replacement domain.SessionRecord) error {
+	if replacement.CreatedAt.IsZero() {
+		replacement.CreatedAt = time.Now().UTC()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, s.bind("DELETE FROM sessions WHERE user_id = ?"), userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, s.bind(`
+		INSERT INTO sessions (token_hash, realm, user_id, password_hash, csrf, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`), replacement.TokenHash, replacement.Realm, replacement.UserID, replacement.PasswordHash, replacement.CSRF, formatSessionTime(replacement.ExpiresAt), formatSessionTime(replacement.CreatedAt)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // PurgeExpiredSessions removes all sessions whose expiry timestamp has passed.
 func (s *Store) PurgeExpiredSessions(ctx context.Context, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, s.bind("DELETE FROM sessions WHERE expires_at <= ?"), formatSessionTime(now))
