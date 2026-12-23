@@ -31,6 +31,8 @@ const fields = [
 type Settings = {
   Config: { URL: string; ID: string; Fields: Record<string, string> }
   HasPassword: boolean
+  EncryptionConfigured?: boolean
+  PasswordEncrypted?: boolean
 }
 
 export function LDAPSettings({
@@ -113,6 +115,15 @@ export function LDAPSettings({
     <Card className="settings-card">
       {error && <Alert className="settings-notice" type="error" showIcon title={error} />}
       {notice && <Alert className="settings-notice" type="success" showIcon title={notice} />}
+      {settings && settings.EncryptionConfigured === false && (
+        <Alert
+          className="settings-notice"
+          type="warning"
+          showIcon
+          title="未配置静态加密主密钥，LDAP 绑定密码将以明文存储在数据库中"
+          description="建议在部署中提供 secrets/encryption-key（Docker）或 -encryption-key-file 参数启用 AES-256-GCM 静态加密，保存配置后即可自动加密。"
+        />
+      )}
       {!settings ? (
         !error && (
           <div className="loading-panel">

@@ -16,6 +16,7 @@ import (
 	"github.com/goairix/openvpn/internal/publish"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
 	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/secretbox"
 	"github.com/goairix/openvpn/internal/store"
 )
 
@@ -29,6 +30,13 @@ func run(cfg config) error {
 	trustedProxies, err := admin.ParseTrustedProxies(cfg.trustedProxies)
 	if err != nil {
 		return err
+	}
+	var box *secretbox.Box
+	if cfg.encryptionKeyFile != "" {
+		box, err = secretbox.LoadFile(cfg.encryptionKeyFile)
+		if err != nil {
+			return err
+		}
 	}
 	password, err := admin.LoadPassword(cfg.passwordFile)
 	if err != nil {
@@ -87,6 +95,7 @@ func run(cfg config) error {
 		StaticDir:        cfg.static,
 		SecureCookie:     cfg.cert != "",
 		TrustedProxies:   trustedProxies,
+		SecretBox:        box,
 	})
 
 	reconcileDone := make(chan struct{})

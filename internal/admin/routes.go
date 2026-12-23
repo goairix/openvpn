@@ -31,6 +31,7 @@ import (
 	"github.com/goairix/openvpn/internal/publish"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
 	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/secretbox"
 )
 
 // ManagementStore is the application contract used by the administrator API.
@@ -70,6 +71,7 @@ type Options struct {
 	SecureCookie     bool
 	TrustedProxies   []netip.Prefix
 	SessionStore     domain.SessionStore
+	SecretBox        *secretbox.Box
 }
 
 type session struct {

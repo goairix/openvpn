@@ -57,6 +57,10 @@ case "${1:-}" in
     if [ -n "${TRUSTED_PROXIES:-}" ]; then
       extra_args+=(-trusted-proxies "$TRUSTED_PROXIES")
     fi
+    if test -f /run/input-secrets/encryption-key && test -s /run/input-secrets/encryption-key; then
+      install -m 0600 -o 10001 -g 10001 /run/input-secrets/encryption-key /run/admin-private/encryption-key
+      extra_args+=(-encryption-key-file /run/admin-private/encryption-key)
+    fi
     case "$db_driver" in
       sqlite)
         exec gosu 10001:10001 openvpn-admin \

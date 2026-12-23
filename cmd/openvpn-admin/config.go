@@ -20,6 +20,7 @@ type config struct {
 	cert                string
 	key                 string
 	trustedProxies      string
+	encryptionKeyFile   string
 	printDesiredVersion bool
 }
 
@@ -35,6 +36,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.cert, "tls-cert", "", "HTTPS certificate file")
 	flag.StringVar(&cfg.key, "tls-key", "", "HTTPS private key file")
 	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "", "comma-separated trusted reverse proxy IPs or CIDRs for X-Forwarded-For")
+	flag.StringVar(&cfg.encryptionKeyFile, "encryption-key-file", "", "optional master key file for encrypting stored LDAP credentials at rest")
 	flag.BoolVar(&cfg.printDesiredVersion, "print-desired-version", false, "print the latest desired policy version from the configured database and exit")
 	flag.Parse()
 	return cfg

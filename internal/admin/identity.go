@@ -12,6 +12,7 @@ import (
 	"github.com/goairix/openvpn/internal/directory"
 	"github.com/goairix/openvpn/internal/domain"
 	"github.com/goairix/openvpn/internal/policy"
+	"github.com/goairix/openvpn/internal/secretbox"
 )
 
 type principalKey struct{}
@@ -53,7 +54,7 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"User": user, "Destinations": destinations, "Resources": resources, "VPNConfigured": state.Instance != nil, "OpenVPN": openVPN, "WireGuard": map[string]any{"Configured": state.WireGuard != nil && state.WireGuard.Enabled, "CredentialState": wireGuardCredentialState(state, user.ID), "RoutesNeedUpdate": credential.WireGuardRoutesNeedUpdate(state, user.ID)}})
 }
 
-func (a *app) ldapSettings(ctx context.Context) (directory.LDAP, error) {
+func (a *app) ldapSettingsRaw(ctx context.Context) (directory.LDAP, error) {
 	state, err := a.options.DB.State(ctx)
 	if err != nil {
 		return directory.LDAP{}, err
@@ -66,7 +67,31 @@ func (a *app) ldapSettings(ctx context.Context) (directory.LDAP, error) {
 	return config, err
 }
 
+func (a *app) ldapSettings(ctx context.Context) (directory.LDAP, error) {
+	config, err := a.ldapSettingsRaw(ctx)
+	if err != nil {
+		return directory.LDAP{}, err
+	}
+	if secretbox.IsEncrypted(config.Password) {
+		if a.options.SecretBox == nil {
+			return directory.LDAP{}, errors.New("缺少主密钥文件（-encryption-key-file），无法解密已加密的 LDAP 绑定密码")
+		}
+		plain, decErr := a.options.SecretBox.Decrypt(config.Password)
+		if decErr != nil {
+			return directory.LDAP{}, fmt.Errorf("解密 LDAP 绑定密码失败: %w", decErr)
+		}
+		config.Password = plain
+	}
+	return config, nil
+}
+
 func (a *app) readLDAP(w http.ResponseWriter, r *http.Request) {
+	rawConfig, err := a.ldapSettingsRaw(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	encrypted := secretbox.IsEncrypted(rawConfig.Password)
 	config, err := a.ldapSettings(r.Context())
 	if err != nil {
 		fail(w, 500, err)
@@ -74,7 +99,12 @@ func (a *app) readLDAP(w http.ResponseWriter, r *http.Request) {
 	}
 	hasPassword := config.Password != "" || config.PasswordFile != ""
 	config.Password, config.PasswordFile = "", ""
-	write(w, 200, map[string]any{"Config": config, "HasPassword": hasPassword})
+	write(w, 200, map[string]any{
+		"Config":               config,
+		"HasPassword":          hasPassword,
+		"EncryptionConfigured": a.options.SecretBox != nil,
+		"PasswordEncrypted":    encrypted,
+	})
 }
 
 func (a *app) ldapInput(w http.ResponseWriter, r *http.Request) (directory.LDAP, bool) {
@@ -140,7 +170,16 @@ func (a *app) saveLDAP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := json.Marshal(config)
+	stored := config
+	if a.options.SecretBox != nil && stored.Password != "" {
+		encrypted, err := a.options.SecretBox.Encrypt(stored.Password)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		stored.Password = encrypted
+	}
+	body, err := json.Marshal(stored)
 	if err != nil {
 		fail(w, 500, err)
 		return
