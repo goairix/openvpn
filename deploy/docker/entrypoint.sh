@@ -53,13 +53,17 @@ case "${1:-}" in
       install -m 0600 -o 10001 -g 10001 "/run/input-secrets/$name" "/run/admin-private/$name"
     done
     db_driver="${DB_DRIVER:-sqlite}"
+    extra_args=()
+    if [ -n "${TRUSTED_PROXIES:-}" ]; then
+      extra_args+=(-trusted-proxies "$TRUSTED_PROXIES")
+    fi
     case "$db_driver" in
       sqlite)
         exec gosu 10001:10001 openvpn-admin \
           -listen 0.0.0.0:8443 -db-driver sqlite -db /var/lib/openvpn-admin/openvpn.db \
           -password-file /run/admin-private/admin-password \
           -tls-cert /run/admin-private/tls.crt -tls-key /run/admin-private/tls.key \
-          -web /usr/local/share/openvpn-management/web
+          -web /usr/local/share/openvpn-management/web "${extra_args[@]}"
         ;;
       postgres)
         prepare_postgres_dsn
@@ -67,7 +71,7 @@ case "${1:-}" in
           -listen 0.0.0.0:8443 -db-driver postgres -db-dsn-file /run/admin-private/db-dsn \
           -password-file /run/admin-private/admin-password \
           -tls-cert /run/admin-private/tls.crt -tls-key /run/admin-private/tls.key \
-          -web /usr/local/share/openvpn-management/web
+          -web /usr/local/share/openvpn-management/web "${extra_args[@]}"
         ;;
       *)
         echo "Unsupported DB_DRIVER: $db_driver (expected sqlite or postgres)" >&2

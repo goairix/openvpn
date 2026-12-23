@@ -26,6 +26,10 @@ func run(cfg config) error {
 	if err := admin.ValidateListener(cfg.listen, cfg.cert, cfg.key); err != nil {
 		return err
 	}
+	trustedProxies, err := admin.ParseTrustedProxies(cfg.trustedProxies)
+	if err != nil {
+		return err
+	}
 	password, err := admin.LoadPassword(cfg.passwordFile)
 	if err != nil {
 		return err
@@ -81,6 +85,7 @@ func run(cfg config) error {
 		ConfigReady:    vpnClient.Ready,
 		StaticDir:      cfg.static,
 		SecureCookie:   cfg.cert != "",
+		TrustedProxies: trustedProxies,
 	})
 
 	reconcileDone := make(chan struct{})

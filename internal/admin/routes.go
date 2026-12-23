@@ -67,6 +67,7 @@ type Options struct {
 	ReadConfig     func(context.Context) (*instance.Config, error)
 	StaticDir      string
 	SecureCookie   bool
+	TrustedProxies []netip.Prefix
 }
 
 type session struct {
@@ -78,19 +79,18 @@ type session struct {
 }
 
 type app struct {
-	options   Options
-	mux       *http.ServeMux
-	mu        sync.Mutex
-	mutation  sync.Mutex
-	sessions  map[string]session
-	last      publish.Result
-	nextLogin time.Time
-	loginMu   sync.Mutex
+	options  Options
+	mux      *http.ServeMux
+	mu       sync.Mutex
+	mutation sync.Mutex
+	sessions map[string]session
+	last     publish.Result
+	limiter  *loginLimiter
 }
 
 // New constructs the protected API and static asset handler.
 func New(options Options) *app {
-	a := &app{options: options, mux: http.NewServeMux(), sessions: make(map[string]session)}
+	a := &app{options: options, mux: http.NewServeMux(), sessions: make(map[string]session), limiter: newLoginLimiter()}
 	a.mux.HandleFunc("POST /api/session", a.login)
 	a.route("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, value := a.session(r)
@@ -225,11 +225,10 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("未知的登录来源"))
 		return
 	}
-	a.loginMu.Lock()
-	defer a.loginMu.Unlock()
 	now := time.Now()
-	if now.Before(a.nextLogin) {
-		fail(w, 429, errors.New("请稍后重试"))
+	ip := clientIP(r, a.options.TrustedProxies)
+	if !a.limiter.Allow(ip, input.Username, now) {
+		fail(w, 429, errors.New("登录尝试过于频繁，请稍后重试"))
 		return
 	}
 	initial, err := a.options.DB.State(r.Context())
@@ -258,10 +257,11 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		user, err = a.options.DB.AuthenticateLocal(r.Context(), input.Username, input.Password)
 	}
 	if err != nil {
-		a.nextLogin = time.Now().Add(time.Second)
+		a.limiter.RecordFailure(ip, input.Username, time.Now())
 		fail(w, 401, errors.New("账号或密码错误"))
 		return
 	}
+	a.limiter.RecordSuccess(ip, input.Username)
 	state, err := a.options.DB.State(r.Context())
 	if err != nil {
 		fail(w, 500, err)
