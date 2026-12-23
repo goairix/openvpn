@@ -26,6 +26,7 @@ export function PersonalPortal({
   onDownload,
   onLogout,
   onChangePassword,
+  onOpenMFA,
   onDownloadWireGuard,
   onShowWireGuardQR,
   onRevokeWireGuard,
@@ -37,6 +38,7 @@ export function PersonalPortal({
   onDownload: () => void
   onLogout: () => void
   onChangePassword?: () => void
+  onOpenMFA?: () => void
   onDownloadWireGuard: () => void
   onShowWireGuardQR?: () => void
   onRevokeWireGuard: () => void
@@ -63,7 +65,12 @@ export function PersonalPortal({
               </p>
             </div>
           </div>
-          <Space>
+          <Space wrap>
+            {onOpenMFA && (
+              <Button onClick={onOpenMFA} disabled={busy}>
+                两步验证 (2FA)
+              </Button>
+            )}
             {!me.User.Source && onChangePassword && (
               <Button onClick={onChangePassword} disabled={busy}>
                 修改密码

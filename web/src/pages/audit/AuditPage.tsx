@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert } from 'antd'
+import { Alert, Button, Space } from 'antd'
 import { errorMessage } from '@/api/client'
+import { downloadFile } from '@/api/download'
 import type { AuditPageResponse } from '@/api/types'
 import { useSession } from '@/auth/sessionContext'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
@@ -9,9 +10,13 @@ import { AuditLog } from '@/pages/audit/AuditLog'
 export function AuditPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
   const [search, setSearch] = useState('')
+  const [actionFilter, setActionFilter] = useState('')
+  const [fromTime, setFromTime] = useState('')
+  const [toTime, setToTime] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<AuditPageResponse>({
     Items: [],
@@ -20,16 +25,34 @@ export function AuditPage({ page }: { page: PageInfo }) {
     PageSize: 20,
   })
 
+  const buildFilterParams = useCallback(
+    (includePaging: boolean) => {
+      const params = new URLSearchParams()
+      if (includePaging) {
+        params.set('page', String(currentPage))
+        params.set('pageSize', String(pageSize))
+      }
+      if (search.trim()) params.set('q', search.trim())
+      if (actionFilter) params.set('action', actionFilter)
+      if (fromTime) {
+        const parsed = new Date(fromTime)
+        if (!Number.isNaN(parsed.getTime())) params.set('from', parsed.toISOString())
+      }
+      if (toTime) {
+        const parsed = new Date(toTime)
+        if (!Number.isNaN(parsed.getTime())) params.set('to', parsed.toISOString())
+      }
+      return params
+    },
+    [actionFilter, currentPage, fromTime, pageSize, search, toTime],
+  )
+
   const load = useCallback(
-    async (nextPage: number, nextPageSize: number, query: string, signal?: AbortSignal) => {
+    async (signal?: AbortSignal) => {
       setLoading(true)
       setError('')
       try {
-        const params = new URLSearchParams({
-          page: String(nextPage),
-          pageSize: String(nextPageSize),
-        })
-        if (query.trim()) params.set('q', query.trim())
+        const params = buildFilterParams(true)
         const response = await request(
           `audit?${params.toString()}`,
           'GET',
@@ -46,23 +69,48 @@ export function AuditPage({ page }: { page: PageInfo }) {
         if (!signal?.aborted) setLoading(false)
       }
     },
-    [request],
+    [buildFilterParams, request],
   )
 
   useEffect(() => {
     const controller = new AbortController()
-    const timer = window.setTimeout(
-      () => void load(currentPage, pageSize, search, controller.signal),
-      search ? 250 : 0,
-    )
+    const timer = window.setTimeout(() => void load(controller.signal), search ? 250 : 0)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [currentPage, pageSize, search, load])
+  }, [load, search])
+
+  const handleExport = async (format: 'csv' | 'json') => {
+    setExporting(true)
+    setError('')
+    try {
+      const params = buildFilterParams(false)
+      params.set('format', format)
+      const resp = await request(`audit/export?${params.toString()}`, 'GET')
+      await downloadFile(resp, `audit.${format}`)
+    } catch (failure) {
+      setError(errorMessage(failure, '导出审计日志失败'))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
-    <AdminPage page={page} refresh={() => load(currentPage, pageSize, search)}>
+    <AdminPage
+      page={page}
+      refresh={() => load()}
+      actions={
+        <Space>
+          <Button loading={exporting} onClick={() => void handleExport('csv')}>
+            导出 CSV
+          </Button>
+          <Button loading={exporting} onClick={() => void handleExport('json')}>
+            导出 JSON
+          </Button>
+        </Space>
+      }
+    >
       {error && <Alert type="error" showIcon title={error} />}
       <AuditLog
         events={result.Items}
@@ -71,8 +119,23 @@ export function AuditPage({ page }: { page: PageInfo }) {
         pageSize={pageSize}
         loading={loading}
         search={search}
+        actionFilter={actionFilter}
+        fromTime={fromTime}
+        toTime={toTime}
         onSearchChange={(value) => {
           setSearch(value)
+          setCurrentPage(1)
+        }}
+        onActionFilterChange={(value) => {
+          setActionFilter(value)
+          setCurrentPage(1)
+        }}
+        onFromTimeChange={(value) => {
+          setFromTime(value)
+          setCurrentPage(1)
+        }}
+        onToTimeChange={(value) => {
+          setToTime(value)
           setCurrentPage(1)
         }}
         onPageChange={(nextPage, nextPageSize) => {

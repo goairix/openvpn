@@ -440,10 +440,23 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                   <Title level={4}>身份认证、会话与限流</Title>
                   <ul className="guide-list">
                     <li>
-                      <strong>本地账号与 LDAP 共存</strong>
+                      <strong>本地账号与 LDAP 定时同步</strong>
                       ：系统始终保留至少一个可用的本地超级管理员，企业目录未配置或故障时本地账号完整流程仍可正常运行。LDAP
                       支持明文 <Text code>ldap://</Text>、StartTLS 与 <Text code>ldaps://</Text>
-                      ，通过稳定外部 ID 同步用户/部门/组，不覆盖本地账号。
+                      ，可配置 15 分钟至 24 小时的定时自动同步；发现上游禁用或移出目录组时自动清除
+                      Web 会话、发布网关撤权策略并吊销旧凭证。
+                    </li>
+                    <li>
+                      <strong>两步验证（TOTP 2FA）与 OIDC 单点登录</strong>
+                      ：所有账号均可在「我的连接」或个人门户绑定标准 TOTP 验证器（含 8
+                      组一次性恢复码，步长防重放且不触发策略版本变更）。超级管理员可在「安全与告警」开启「强制管理员
+                      2FA」、配置标准 OIDC 单点登录（PKCE + JWKS 验签，严格唯一匹配已有账号）以及
+                      Webhook 告警通知（飞书 / 钉钉 / 企业微信 / Slack / 通用 JSON）。
+                    </li>
+                    <li>
+                      <strong>审计筛选与合规导出</strong>
+                      ：「操作审计」支持按操作类型前缀、UTC 时间范围与关键词多维筛选，并可导出
+                      CSV（内置电子表格公式注入防护）或 JSON 文件。
                     </li>
                     <li>
                       <strong>LDAP 凭据静态加密</strong>

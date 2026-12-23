@@ -1,6 +1,19 @@
 import type { AuditEvent } from '@/api/types'
 import { useState } from 'react'
-import { Button, Card, Descriptions, Drawer, Empty, Input, Table, Tag } from 'antd'
+import { Button, Card, Descriptions, Drawer, Empty, Input, Select, Space, Table, Tag } from 'antd'
+
+const actionFilterOptions = [
+  { value: '', label: '全部动作' },
+  { value: 'grant.', label: '授权变更 (grant.*)' },
+  { value: 'resource.', label: '资源变更 (resource.*)' },
+  { value: 'local-user.', label: '本地账号 (local-user.*)' },
+  { value: 'user.', label: '用户与角色 (user.*)' },
+  { value: 'mfa.', label: '两步验证 (mfa.*)' },
+  { value: 'oidc.', label: 'OIDC 登录 (oidc.*)' },
+  { value: 'directory.', label: '目录同步 (directory.*)' },
+  { value: 'alerts.', label: '告警配置 (alerts.*)' },
+  { value: 'session.', label: '会话断开 (session.*)' },
+]
 
 const outcomes: Record<string, { label: string; color?: string }> = {
   recorded: { label: '已记录' },
@@ -22,7 +35,13 @@ export function AuditLog({
   pageSize,
   loading,
   search,
+  actionFilter = '',
+  fromTime = '',
+  toTime = '',
   onSearchChange,
+  onActionFilterChange,
+  onFromTimeChange,
+  onToTimeChange,
   onPageChange,
 }: {
   events: AuditEvent[]
@@ -31,7 +50,13 @@ export function AuditLog({
   pageSize: number
   loading: boolean
   search: string
+  actionFilter?: string
+  fromTime?: string
+  toTime?: string
   onSearchChange: (value: string) => void
+  onActionFilterChange?: (value: string) => void
+  onFromTimeChange?: (value: string) => void
+  onToTimeChange?: (value: string) => void
   onPageChange: (page: number, pageSize: number) => void
 }) {
   const [selected, setSelected] = useState<AuditEvent>()
@@ -43,13 +68,42 @@ export function AuditLog({
     <>
       <Card className="table-card audit-card" title="操作记录">
         <div className="table-toolbar">
-          <Input.Search
-            aria-label="搜索操作者、操作或对象"
-            placeholder="搜索操作者、操作或对象"
-            allowClear
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
+          <Space wrap style={{ width: '100%' }}>
+            <Input.Search
+              aria-label="搜索操作者、操作或对象"
+              placeholder="搜索操作者、操作或对象"
+              allowClear
+              style={{ width: 240 }}
+              value={search}
+              onChange={(event) => onSearchChange(event.target.value)}
+            />
+            {onActionFilterChange && (
+              <Select
+                style={{ width: 200 }}
+                value={actionFilter}
+                options={actionFilterOptions}
+                onChange={onActionFilterChange}
+              />
+            )}
+            {onFromTimeChange && (
+              <Input
+                type="datetime-local"
+                aria-label="起始时间"
+                style={{ width: 200 }}
+                value={fromTime}
+                onChange={(e) => onFromTimeChange(e.target.value)}
+              />
+            )}
+            {onToTimeChange && (
+              <Input
+                type="datetime-local"
+                aria-label="结束时间"
+                style={{ width: 200 }}
+                value={toTime}
+                onChange={(e) => onToTimeChange(e.target.value)}
+              />
+            )}
+          </Space>
         </div>
         <Table
           rowKey="key"

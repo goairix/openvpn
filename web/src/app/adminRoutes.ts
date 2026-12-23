@@ -35,11 +35,15 @@ const AccessNodesPage = lazy(() =>
 const AdminGuidePage = lazy(() =>
   import('@/pages/guide/AdminGuidePage').then((m) => ({ default: m.AdminGuidePage })),
 )
+const SecurityPage = lazy(() =>
+  import('@/pages/security/SecurityPage').then((m) => ({ default: m.SecurityPage })),
+)
 
 export type AdminRoute = PageInfo & {
   path: string
   legacyPath?: string
   module?: Module
+  superAdminOnly?: boolean
   group: string
   icon: Parameters<typeof Icon>[0]['name']
   Page: ComponentType<{ page: PageInfo }>
@@ -120,6 +124,15 @@ export const adminRoutes: AdminRoute[] = [
     Page: DirectoryPage,
   },
   {
+    path: 'security',
+    superAdminOnly: true,
+    title: '安全与告警',
+    group: '系统配置',
+    description: '配置管理员强制 2FA、OIDC 单点登录与关键事件 Webhook 告警（仅超级管理员可见）。',
+    icon: 'shield',
+    Page: SecurityPage,
+  },
+  {
     path: 'connection',
     title: '我的连接',
     group: '个人服务',
@@ -138,5 +151,8 @@ export const adminRoutes: AdminRoute[] = [
 ]
 
 export function visibleRoutes(user: ManagementUser) {
-  return adminRoutes.filter((route) => !route.module || can(user, route.module))
+  return adminRoutes.filter((route) => {
+    if (route.superAdminOnly) return user.SuperAdmin
+    return !route.module || can(user, route.module)
+  })
 }

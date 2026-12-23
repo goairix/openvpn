@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { useSession } from '@/auth/sessionContext'
 import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
+import { MFASettingsModal } from '@/pages/connection/MFASettingsModal'
 import { PersonalPortal } from '@/pages/connection/PersonalPortal'
 import { useConnectionActions } from '@/pages/connection/useConnectionActions'
 import { WireGuardQRModal } from '@/pages/wireguard/WireGuardQRModal'
 
 export function PersonalConnectionPage() {
-  const { error: sessionError } = useSession()
+  const { error: sessionError, request } = useSession()
   const [passwordOpen, setPasswordOpen] = useState(false)
+  const [mfaOpen, setMfaOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const {
     me,
@@ -31,6 +33,7 @@ export function PersonalConnectionPage() {
         notice={notice}
         onDownload={downloadOpenVPN}
         onLogout={logout}
+        onOpenMFA={() => setMfaOpen(true)}
         onChangePassword={() => {
           setNotice('')
           setPasswordOpen(true)
@@ -40,6 +43,7 @@ export function PersonalConnectionPage() {
         onRevokeWireGuard={revokeWireGuard}
       />
       <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
+      <MFASettingsModal open={mfaOpen} request={request} onClose={() => setMfaOpen(false)} />
       <ChangePasswordModal
         open={passwordOpen}
         onClose={() => setPasswordOpen(false)}

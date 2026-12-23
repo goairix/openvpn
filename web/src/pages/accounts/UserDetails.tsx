@@ -6,6 +6,7 @@ import {
   Checkbox,
   Descriptions,
   Drawer,
+  Popconfirm,
   Select,
   Space,
   Spin,
@@ -114,7 +115,28 @@ export function UserDetails({
       size={600}
       footer={
         <div className="drawer-footer">
-          <Typography.Text type="secondary">管理权限与个人 VPN 授权独立</Typography.Text>
+          <Space>
+            <Typography.Text type="secondary">管理权限与个人 VPN 授权独立</Typography.Text>
+            {currentUser.SuperAdmin && (
+              <Popconfirm
+                title="重置该用户的两步验证（2FA）？"
+                description="将清除该用户的 TOTP 绑定并强制下线其所有 Web 会话。"
+                onConfirm={() => {
+                  setBusy(true)
+                  setError('')
+                  setNotice('')
+                  void save(path + '/mfa', 'DELETE', undefined)
+                    .then(() => setNotice('已重置该用户的 2FA 绑定并清除其登录会话'))
+                    .catch((e) => setError(e instanceof Error ? e.message : '重置失败'))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                <Button size="small" danger disabled={busy}>
+                  重置 2FA
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
           {editable && (
             <Button type="primary" loading={busy} onClick={() => void submit()}>
               {tab === 'modules' ? '保存模块权限' : '保存资源授权'}

@@ -1,17 +1,21 @@
 import { useState } from 'react'
 import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd'
 import type { Resource } from '@/api/types'
+import { useSession } from '@/auth/sessionContext'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { Icon } from '@/components/ui'
 import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
+import { MFASettingsModal } from '@/pages/connection/MFASettingsModal'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { WireGuardQRModal } from '@/pages/wireguard/WireGuardQRModal'
 import { useConnectionActions } from '@/pages/connection/useConnectionActions'
 
 export function AdminConnectionPage({ page }: { page: PageInfo }) {
   const { refresh } = useAdminData()
+  const { request } = useSession()
   const [passwordOpen, setPasswordOpen] = useState(false)
+  const [mfaOpen, setMfaOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const {
     me,
@@ -29,17 +33,22 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
     <AdminPage
       page={page}
       actions={
-        !me.User.Source ? (
-          <Button
-            onClick={() => {
-              setNotice('')
-              setPasswordOpen(true)
-            }}
-            disabled={busy}
-          >
-            修改密码
+        <Space>
+          <Button onClick={() => setMfaOpen(true)} disabled={busy}>
+            两步验证 (2FA)
           </Button>
-        ) : undefined
+          {!me.User.Source && (
+            <Button
+              onClick={() => {
+                setNotice('')
+                setPasswordOpen(true)
+              }}
+              disabled={busy}
+            >
+              修改密码
+            </Button>
+          )}
+        </Space>
       }
     >
       {notice && <Alert type="success" showIcon title={notice} />}
@@ -52,6 +61,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
         onRevoke={revokeWireGuard}
       />
       <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
+      <MFASettingsModal open={mfaOpen} request={request} onClose={() => setMfaOpen(false)} />
       <ChangePasswordModal
         open={passwordOpen}
         onClose={() => setPasswordOpen(false)}

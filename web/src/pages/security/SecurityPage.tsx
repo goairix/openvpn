@@ -1,0 +1,524 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+} from 'antd'
+import { useSession } from '@/auth/sessionContext'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { required } from '@/shared/formRules'
+import { useAction } from '@/shared/useAction'
+
+type SecurityPolicyResponse = {
+  Policy: { RequireAdminMFA: boolean }
+  EncryptionConfigured: boolean
+  SelfMFAEnabled: boolean
+}
+
+type OIDCResponse = {
+  Config: {
+    Enabled: boolean
+    DisplayName: string
+    IssuerURL: string
+    ClientID: string
+    RedirectURL: string
+    Scopes?: string[]
+    UsernameClaim: string
+    AllowedSources?: string[]
+  }
+  HasClientSecret: boolean
+  EncryptionConfigured: boolean
+}
+
+type AlertWebhook = {
+  ID: string
+  Name: string
+  URL: string
+  Format: string
+  HasSecret?: boolean
+  Secret?: string
+  ClearSecret?: boolean
+  Events: string[]
+  Enabled: boolean
+}
+
+const alertEventOptions = [
+  { value: 'policy.publish_failed', label: '网关策略发布失败' },
+  { value: 'device.isolated', label: '设备进入隔离状态' },
+  { value: 'gateway.unhealthy', label: '网关健康异常' },
+  { value: 'cert.expiring', label: '服务端证书临近到期' },
+  { value: 'ldap.sync_failed', label: 'LDAP 自动同步失败' },
+  { value: 'admin.role_changed', label: '管理员角色/权限变更' },
+]
+
+const formatOptions = [
+  { value: 'generic', label: '通用 JSON（带 HMAC 签名头）' },
+  { value: 'feishu', label: '飞书群机器人' },
+  { value: 'dingtalk', label: '钉钉群机器人' },
+  { value: 'wecom', label: '企业微信机器人' },
+  { value: 'slack', label: 'Slack Incoming Webhook' },
+]
+
+export function SecurityPage({ page }: { page: PageInfo }) {
+  const { request } = useSession()
+  const { act, busy, error, clear } = useAction()
+  const [notice, setNotice] = useState('')
+  const [policyData, setPolicyData] = useState<SecurityPolicyResponse>()
+  const [oidcData, setOidcData] = useState<OIDCResponse>()
+  const [alerts, setAlerts] = useState<AlertWebhook[]>([])
+  const [alertsEnc, setAlertsEnc] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [editingWebhook, setEditingWebhook] = useState<AlertWebhook>()
+  const [oidcForm] = Form.useForm()
+  const [webhookForm] = Form.useForm()
+
+  const loadAll = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [pRes, oRes, aRes] = await Promise.all([
+        request('security/policy').then((r) => r.json() as Promise<SecurityPolicyResponse>),
+        request('auth/oidc').then((r) => r.json() as Promise<OIDCResponse>),
+        request('alerts').then(
+          (r) => r.json() as Promise<{ Alerts: AlertWebhook[]; EncryptionConfigured: boolean }>,
+        ),
+      ])
+      setPolicyData(pRes)
+      setOidcData(oRes)
+      setAlerts(aRes.Alerts || [])
+      setAlertsEnc(aRes.EncryptionConfigured)
+      oidcForm.setFieldsValue({
+        ...oRes.Config,
+        ScopesText: (oRes.Config.Scopes || ['openid', 'profile', 'email']).join(' '),
+        AllowedSourcesText: (oRes.Config.AllowedSources || []).join(','),
+        ClientSecret: '',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }, [oidcForm, request])
+
+  useEffect(() => {
+    void loadAll().catch(() => {})
+  }, [loadAll])
+
+  const savePolicy = (requireAdminMFA: boolean) =>
+    void act(async () => {
+      setNotice('')
+      const next: SecurityPolicyResponse = await (
+        await request('security/policy', 'PUT', { RequireAdminMFA: requireAdminMFA })
+      ).json()
+      setPolicyData(next)
+      setNotice('全局安全策略已更新')
+    })
+
+  const buildOIDCPayload = () => {
+    const values = oidcForm.getFieldsValue(true)
+    const scopes = String(values.ScopesText || '')
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const allowedSources = String(values.AllowedSourcesText || '')
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    return {
+      Enabled: Boolean(values.Enabled),
+      DisplayName: String(values.DisplayName || ''),
+      IssuerURL: String(values.IssuerURL || ''),
+      ClientID: String(values.ClientID || ''),
+      ClientSecret: String(values.ClientSecret || ''),
+      RedirectURL: String(values.RedirectURL || ''),
+      UsernameClaim: String(values.UsernameClaim || 'preferred_username'),
+      Scopes: scopes,
+      AllowedSources: allowedSources,
+    }
+  }
+
+  const saveOIDC = () =>
+    void act(async () => {
+      setNotice('')
+      const next: OIDCResponse = await (
+        await request('auth/oidc', 'PUT', buildOIDCPayload())
+      ).json()
+      setOidcData(next)
+      oidcForm.setFieldValue('ClientSecret', '')
+      setNotice('OIDC 单点登录配置已保存')
+    })
+
+  const testOIDC = () =>
+    void act(async () => {
+      setNotice('')
+      const doc: { issuer: string; authorization_endpoint: string } = await (
+        await request('auth/oidc/test', 'POST', buildOIDCPayload())
+      ).json()
+      setNotice(`Discovery 探测成功（Issuer：${doc.issuer}）`)
+    })
+
+  const persistAlerts = async (nextList: AlertWebhook[], successText: string) => {
+    setNotice('')
+    const res: { Alerts: AlertWebhook[]; EncryptionConfigured: boolean } = await (
+      await request('alerts', 'PUT', { Alerts: nextList })
+    ).json()
+    setAlerts(res.Alerts || [])
+    setAlertsEnc(res.EncryptionConfigured)
+    setNotice(successText)
+  }
+
+  const openWebhookEditor = (item?: AlertWebhook) => {
+    clear()
+    const draft: AlertWebhook = item
+      ? { ...item, Secret: '', ClearSecret: false }
+      : {
+          ID: '',
+          Name: '',
+          URL: '',
+          Format: 'feishu',
+          Secret: '',
+          Events: ['policy.publish_failed', 'device.isolated', 'gateway.unhealthy'],
+          Enabled: true,
+        }
+    setEditingWebhook(draft)
+    webhookForm.setFieldsValue(draft)
+  }
+
+  const saveWebhookModal = (values: AlertWebhook) =>
+    void act(async () => {
+      const updated: AlertWebhook = {
+        ID: editingWebhook?.ID || '',
+        Name: values.Name,
+        URL: values.URL,
+        Format: values.Format,
+        Secret: values.Secret || '',
+        ClearSecret: Boolean(values.ClearSecret),
+        Events: values.Events || [],
+        Enabled: Boolean(values.Enabled),
+      }
+      const nextList = updated.ID
+        ? alerts.map((a) => (a.ID === updated.ID ? updated : a))
+        : [...alerts, updated]
+      await persistAlerts(nextList, 'Webhook 告警配置已保存')
+      setEditingWebhook(undefined)
+    })
+
+  const testWebhook = (item: AlertWebhook) =>
+    void act(async () => {
+      setNotice('')
+      const res: { StatusCode: number; LatencyMs: number } = await (
+        await request('alerts/test', 'POST', item)
+      ).json()
+      setNotice(`测试告警已发送（HTTP ${res.StatusCode}，耗时 ${res.LatencyMs} ms）`)
+    })
+
+  return (
+    <AdminPage page={page} refresh={loadAll}>
+      {error && <Alert type="error" showIcon title={error} />}
+      {notice && <Alert type="success" showIcon title={notice} />}
+      {loading ? (
+        <Card>
+          <div className="loading-panel">
+            <Spin />
+          </div>
+        </Card>
+      ) : (
+        <Card className="settings-card">
+          <Tabs
+            items={[
+              {
+                key: 'policy',
+                label: '安全策略与 2FA',
+                children: (
+                  <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    {!policyData?.EncryptionConfigured && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        title="未配置静态加密主密钥（-encryption-key-file），暂不能启用 2FA 或 OIDC 密钥加密。"
+                      />
+                    )}
+                    <Card size="small" title="强制管理员启用两步验证（TOTP 2FA）">
+                      <Space orientation="vertical" size="small">
+                        <Typography.Text type="secondary">
+                          开启后，所有未绑定 2FA 的管理员（包括本地与 LDAP/OIDC
+                          管理员）登录管理端时必须先完成验证器绑定才能操作。
+                        </Typography.Text>
+                        <Space>
+                          <Switch
+                            checked={Boolean(policyData?.Policy.RequireAdminMFA)}
+                            loading={busy}
+                            disabled={
+                              !policyData?.EncryptionConfigured ||
+                              (!policyData?.Policy.RequireAdminMFA && !policyData?.SelfMFAEnabled)
+                            }
+                            onChange={savePolicy}
+                          />
+                          <span>
+                            {policyData?.Policy.RequireAdminMFA ? '已开启强制策略' : '当前为可选'}
+                          </span>
+                        </Space>
+                        {!policyData?.SelfMFAEnabled && !policyData?.Policy.RequireAdminMFA && (
+                          <Typography.Text type="warning">
+                            请先前往「我的连接 → 两步验证 (2FA)」为当前超级管理员完成绑定后再开启。
+                          </Typography.Text>
+                        )}
+                      </Space>
+                    </Card>
+                  </Space>
+                ),
+              },
+              {
+                key: 'oidc',
+                label: 'OIDC 单点登录',
+                children: (
+                  <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    {!oidcData?.EncryptionConfigured && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        title="启用 OIDC 登录或保存 ClientSecret 前，必须先配置静态加密主密钥（-encryption-key-file）。"
+                      />
+                    )}
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="账号匹配安全边界"
+                      description="OIDC 仅匹配平台内已存在且启用的账号（按唯一用户名或外部 ID 精确匹配，不自动建号、不自动授予管理员权限）；同名多账号冲突时自动拒绝。"
+                    />
+                    <Form form={oidcForm} layout="vertical" onFinish={saveOIDC}>
+                      <Form.Item name="Enabled" label="启用 OIDC 登录" valuePropName="checked">
+                        <Switch disabled={!oidcData?.EncryptionConfigured} />
+                      </Form.Item>
+                      <div className="settings-grid">
+                        <Form.Item name="DisplayName" label="登录按钮名称">
+                          <Input placeholder="例如：企业单点登录（OIDC）" />
+                        </Form.Item>
+                        <Form.Item name="IssuerURL" label="Issuer URL（须为 HTTPS）">
+                          <Input placeholder="https://idp.example.com/realms/corp" />
+                        </Form.Item>
+                        <Form.Item name="ClientID" label="Client ID">
+                          <Input placeholder="openvpn-admin" />
+                        </Form.Item>
+                        <Form.Item
+                          name="ClientSecret"
+                          label="Client Secret（留空保持原值）"
+                          extra={
+                            oidcData?.HasClientSecret
+                              ? '已加密保存（修改 Issuer/ClientID 须重填）'
+                              : ''
+                          }
+                        >
+                          <Input.Password autoComplete="new-password" />
+                        </Form.Item>
+                        <Form.Item
+                          name="RedirectURL"
+                          label="回调地址（Redirect URL）"
+                          extra="需在 IdP 后台登记为 https://<你的域名>/api/auth/oidc/callback"
+                        >
+                          <Input placeholder="https://vpn.example.com/api/auth/oidc/callback" />
+                        </Form.Item>
+                        <Form.Item name="UsernameClaim" label="用户名声明（Claim）">
+                          <Select
+                            options={[
+                              { value: 'preferred_username', label: 'preferred_username（默认）' },
+                              { value: 'email', label: 'email（强制要求 email_verified=true）' },
+                              { value: 'sub', label: 'sub（外部唯一 ID）' },
+                            ]}
+                          />
+                        </Form.Item>
+                        <Form.Item name="ScopesText" label="Scopes（空格分隔）">
+                          <Input placeholder="openid profile email" />
+                        </Form.Item>
+                        <Form.Item
+                          name="AllowedSourcesText"
+                          label="允许匹配的账号来源（留空不限）"
+                          extra="例如填 ldap 仅匹配 LDAP 账号，或填 local 仅匹配本地账号"
+                        >
+                          <Input placeholder="留空表示允许全部来源" />
+                        </Form.Item>
+                      </div>
+                      <Space>
+                        <Button onClick={testOIDC} loading={busy}>
+                          测试 Discovery 连通性
+                        </Button>
+                        <Button type="primary" htmlType="submit" loading={busy}>
+                          保存 OIDC 配置
+                        </Button>
+                      </Space>
+                    </Form>
+                  </Space>
+                ),
+              },
+              {
+                key: 'alerts',
+                label: 'Webhook 告警',
+                children: (
+                  <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography.Text type="secondary">
+                        支持飞书、钉钉、企业微信、Slack 及通用 JSON Webhook，内置 SSRF
+                        防护、禁重定向与事件冷却去重。
+                      </Typography.Text>
+                      <Button type="primary" onClick={() => openWebhookEditor()}>
+                        添加告警目标
+                      </Button>
+                    </div>
+                    {!alertsEnc && (
+                      <Alert
+                        type="info"
+                        showIcon
+                        title="未配置主密钥时可保存无签名密钥的 Webhook；如需配置 HMAC 签名密钥请先配置 -encryption-key-file。"
+                      />
+                    )}
+                    <Table
+                      rowKey="ID"
+                      pagination={false}
+                      dataSource={alerts}
+                      columns={[
+                        { title: '名称', dataIndex: 'Name' },
+                        {
+                          title: '格式',
+                          dataIndex: 'Format',
+                          width: 110,
+                          render: (v: string) => <Tag>{v}</Tag>,
+                        },
+                        {
+                          title: '目标地址',
+                          dataIndex: 'URL',
+                          ellipsis: true,
+                        },
+                        {
+                          title: '订阅事件',
+                          render: (_, item) => (
+                            <Space size={4} wrap>
+                              {item.Events.map((ev) => (
+                                <Tag color="blue" key={ev}>
+                                  {alertEventOptions.find((o) => o.value === ev)?.label || ev}
+                                </Tag>
+                              ))}
+                            </Space>
+                          ),
+                        },
+                        {
+                          title: '状态',
+                          width: 90,
+                          render: (_, item) => (
+                            <Tag color={item.Enabled ? 'green' : 'default'}>
+                              {item.Enabled ? '已启用' : '已停用'}
+                            </Tag>
+                          ),
+                        },
+                        {
+                          title: '操作',
+                          width: 210,
+                          render: (_, item) => (
+                            <Space size={4}>
+                              <Button
+                                type="link"
+                                size="small"
+                                disabled={busy}
+                                onClick={() => testWebhook(item)}
+                              >
+                                测试
+                              </Button>
+                              <Button
+                                type="link"
+                                size="small"
+                                disabled={busy}
+                                onClick={() => openWebhookEditor(item)}
+                              >
+                                编辑
+                              </Button>
+                              <Popconfirm
+                                title="删除此 Webhook 告警目标？"
+                                onConfirm={() =>
+                                  void act(() =>
+                                    persistAlerts(
+                                      alerts.filter((a) => a.ID !== item.ID),
+                                      '已删除告警目标',
+                                    ),
+                                  )
+                                }
+                              >
+                                <Button type="link" size="small" danger disabled={busy}>
+                                  删除
+                                </Button>
+                              </Popconfirm>
+                            </Space>
+                          ),
+                        },
+                      ]}
+                    />
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
+
+      <Modal
+        open={Boolean(editingWebhook)}
+        title={editingWebhook?.ID ? '编辑 Webhook 告警目标' : '添加 Webhook 告警目标'}
+        okText="保存"
+        cancelText="取消"
+        onCancel={() => setEditingWebhook(undefined)}
+        onOk={webhookForm.submit}
+        confirmLoading={busy}
+        destroyOnHidden
+      >
+        <Form form={webhookForm} layout="vertical" onFinish={saveWebhookModal}>
+          <Form.Item name="Name" label="名称" rules={required}>
+            <Input placeholder="例如：运维值班飞书群" />
+          </Form.Item>
+          <Form.Item name="Format" label="消息格式" rules={required}>
+            <Select options={formatOptions} />
+          </Form.Item>
+          <Form.Item
+            name="URL"
+            label="Webhook URL（须为 HTTPS）"
+            rules={required}
+            extra="禁止环回地址、链路本地地址与云元数据地址，且不跟随 30x 重定向。"
+          >
+            <Input placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
+          </Form.Item>
+          <Form.Item
+            name="Secret"
+            label="签名密钥（可选，留空保持原值）"
+            extra={editingWebhook?.HasSecret ? '已加密保存（修改 URL 时需重填或勾选清除）' : ''}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          {editingWebhook?.HasSecret && (
+            <Form.Item name="ClearSecret" valuePropName="checked">
+              <Checkbox>清除已保存的签名密钥</Checkbox>
+            </Form.Item>
+          )}
+          <Form.Item name="Events" label="订阅事件" rules={required}>
+            <Checkbox.Group options={alertEventOptions} />
+          </Form.Item>
+          <Form.Item name="Enabled" label="启用此目标" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </AdminPage>
+  )
+}

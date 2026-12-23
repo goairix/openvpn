@@ -1,5 +1,27 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Form, Grid, Input, Space, Spin, Switch, Tabs } from 'antd'
+import {
+  Alert,
+  Button,
+  Card,
+  Form,
+  Grid,
+  Input,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Tabs,
+  Tag,
+} from 'antd'
+
+const syncIntervalOptions = [
+  { value: 0, label: '关闭自动同步（仅手动触发）' },
+  { value: 15, label: '每 15 分钟自动同步' },
+  { value: 30, label: '每 30 分钟自动同步' },
+  { value: 60, label: '每 1 小时自动同步' },
+  { value: 360, label: '每 6 小时自动同步' },
+  { value: 1440, label: '每 24 小时自动同步' },
+]
 
 import type { ApiRequest } from '@/api/client'
 import { Icon } from '@/components/ui'
@@ -28,12 +50,24 @@ const fields = [
   ['DepartmentFilter', '部门过滤器', '(objectClass=organizationalUnit)'],
   ['GroupFilter', '组过滤器', '(objectClass=groupOfNames)'],
 ]
+type SyncStatus = {
+  Running: boolean
+  Trigger?: string
+  LastRunAt?: string
+  LastSuccessAt?: string
+  LastError?: string
+  UsersCount: number
+  DisabledCount: number
+  RevokedDevices: number
+}
+
 type Settings = {
-  Config: { URL: string; ID: string; Fields: Record<string, string> }
+  Config: { URL: string; ID: string; SyncIntervalMinutes?: number; Fields: Record<string, string> }
   HasPassword: boolean
   EncryptionConfigured?: boolean
   PasswordEncrypted?: boolean
   DecryptError?: string
+  SyncStatus?: SyncStatus
 }
 
 export function LDAPSettings({
@@ -144,7 +178,11 @@ export function LDAPSettings({
         <Form
           form={form}
           layout="vertical"
-          initialValues={{ ...settings.Config, ID: settings.Config.ID || 'ldap' }}
+          initialValues={{
+            ...settings.Config,
+            ID: settings.Config.ID || 'ldap',
+            SyncIntervalMinutes: settings.Config.SyncIntervalMinutes || 0,
+          }}
           onFinish={() => void submit(false)}
           onFinishFailed={() => setTab('connection')}
         >
@@ -213,10 +251,49 @@ export function LDAPSettings({
                 children: (
                   <>
                     <div className="settings-section-heading">
-                      <h2>同步范围</h2>
-                      <p>设置目录中需要读取的用户、部门与目录组。</p>
+                      <h2>同步范围与自动同步</h2>
+                      <p>设置目录中需要读取的用户、部门与目录组，以及后台定时自动同步周期。</p>
                     </div>
-                    <div className="settings-grid">{fields.slice(4).map(field)}</div>
+                    <div className="settings-grid">
+                      {fields.slice(4).map(field)}
+                      <Form.Item
+                        name="SyncIntervalMinutes"
+                        label="定时自动同步周期"
+                        extra="开启后后台自动拉取最新组织与禁用状态，发现离职/锁定账号时自动清除 Web 会话并触发网关撤权。"
+                      >
+                        <Select options={syncIntervalOptions} />
+                      </Form.Item>
+                    </div>
+                    {settings.SyncStatus &&
+                      (settings.SyncStatus.LastRunAt || settings.SyncStatus.Running) && (
+                        <Alert
+                          type={settings.SyncStatus.LastError ? 'error' : 'info'}
+                          showIcon
+                          title={
+                            <Space wrap>
+                              <span>最近同步状态</span>
+                              <Tag color={settings.SyncStatus.Running ? 'processing' : 'default'}>
+                                {settings.SyncStatus.Running
+                                  ? '同步中'
+                                  : settings.SyncStatus.Trigger === 'scheduled'
+                                    ? '定时同步'
+                                    : '手动同步'}
+                              </Tag>
+                              {settings.SyncStatus.LastSuccessAt && (
+                                <span>
+                                  上次成功：
+                                  {new Date(settings.SyncStatus.LastSuccessAt).toLocaleString()}
+                                </span>
+                              )}
+                            </Space>
+                          }
+                          description={
+                            settings.SyncStatus.LastError
+                              ? `同步失败：${settings.SyncStatus.LastError}`
+                              : `用户 ${settings.SyncStatus.UsersCount} 人，禁用/锁定 ${settings.SyncStatus.DisabledCount} 人，自动吊销凭证 ${settings.SyncStatus.RevokedDevices} 个。`
+                          }
+                        />
+                      )}
                   </>
                 ),
               },
@@ -257,6 +334,8 @@ export function LDAPSettings({
                 onClick={() =>
                   void action(async () => {
                     await onSync()
+                    const refreshed = (await (await request('directory')).json()) as Settings
+                    setSettings(refreshed)
                     setNotice('目录同步完成')
                   })
                 }

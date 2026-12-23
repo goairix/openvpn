@@ -21,7 +21,7 @@ export function Navigation({ routes, current }: { routes: AdminRoute[]; current:
     if (key !== current.path) void navigate('/admin/' + key)
   }
   const personal = routes
-    .filter((route) => !route.module)
+    .filter((route) => !route.module && !route.superAdminOnly)
     .map((route) => ({
       key: route.path,
       label: route.title,
