@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/goairix/openvpn/internal/admin"
 )
 
 func reconcile(ctx context.Context, reconcileOnce func(context.Context) error) {
@@ -43,7 +46,15 @@ func serveHTTP(ctx context.Context, cfg config, handler http.Handler) error {
 
 	var err error
 	if cfg.cert != "" {
-		err = server.ListenAndServeTLS(cfg.cert, cfg.key)
+		reloader, loadErr := admin.NewCertReloader(cfg.cert, cfg.key)
+		if loadErr != nil {
+			return loadErr
+		}
+		server.TLSConfig = &tls.Config{
+			MinVersion:     tls.VersionTLS12,
+			GetCertificate: reloader.GetCertificate,
+		}
+		err = server.ListenAndServeTLS("", "")
 	} else {
 		err = server.ListenAndServe()
 	}
