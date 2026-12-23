@@ -9,6 +9,7 @@ import { Icon } from '@/components/ui'
 import { useAction } from '@/shared/useAction'
 import { GrantForm } from '@/pages/resources/GrantForm'
 import { GrantsTable } from '@/pages/resources/GrantsTable'
+import { PolicySimulator } from '@/pages/resources/PolicySimulator'
 import { ResourceForm, type ResourceDraft } from '@/pages/resources/ResourceForm'
 
 const formatPortRule = (rule: PortRule) =>
@@ -101,20 +102,22 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     <AdminPage
       page={page}
       actions={
-        <Button
-          type="primary"
-          icon={<Icon name="plus" />}
-          onClick={() => {
-            if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '', Ports: '' })
-            else {
-              clear()
-              setSaved(false)
-              setGrantOpen(true)
-            }
-          }}
-        >
-          {resourcesTab ? '添加资源' : '授予访问'}
-        </Button>
+        tab !== 'simulate' ? (
+          <Button
+            type="primary"
+            icon={<Icon name="plus" />}
+            onClick={() => {
+              if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '', Ports: '' })
+              else {
+                clear()
+                setSaved(false)
+                setGrantOpen(true)
+              }
+            }}
+          >
+            {resourcesTab ? '添加资源' : '授予访问'}
+          </Button>
+        ) : undefined
       }
     >
       {error && <Alert type="error" showIcon title={error} />}
@@ -182,6 +185,11 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                   />
                 </>
               ),
+            },
+            {
+              key: 'simulate',
+              label: '权限模拟',
+              children: <PolicySimulator data={state} />,
             },
           ]}
         />

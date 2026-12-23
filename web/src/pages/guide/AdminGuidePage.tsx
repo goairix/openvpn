@@ -328,9 +328,9 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       <Text code>MAPPING_PORT_RANGE</Text> 需与之对应。
                     </li>
                     <li>
-                      <strong>客户端路由</strong>：个人 WireGuard <Text code>.conf</Text> 的{' '}
-                      <Text code>AllowedIPs</Text> 按已授权资源自动生成，不接管默认路由或
-                      DNS；增删授权资源后个人页会提示用户重新下载配置。
+                      <strong>客户端路由与扫码导入</strong>：个人 WireGuard <Text code>.conf</Text>{' '}
+                      的 <Text code>AllowedIPs</Text> 按已授权资源自动生成，不接管默认路由或
+                      DNS；增删授权资源后个人页会提示用户重新下载配置。手机端可点击「扫码导入」在浏览器本地生成二维码直接扫码接入，关闭弹窗后私钥自动从内存清除。
                     </li>
                   </ul>
                 </div>
@@ -373,6 +373,18 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       权限生效；若后续收窄端口范围（例如全端口改为仅 <Text code>tcp:5432</Text>
                       ，或 <Text code>8000-8080</Text> 改为 <Text code>8000-8010</Text>
                       ），网关策略生效后立即拦截被收回端口的既有流量。
+                    </li>
+                    <li>
+                      <strong>限时授权（Grant TTL）</strong>
+                      ：授予用户、部门或目录组访问权限时可选择预设有效期（2 小时 / 8 小时 / 24 小时
+                      / 7 天）或自定义到期时间（最长 365 天）。到期后后台每 5
+                      秒自动清理并下发网关规则阻断在线流量，同时记录审计日志；在用户详情调整其他直授资源时，原有未到期限时授权的有效期会自动保留。
+                    </li>
+                    <li>
+                      <strong>权限模拟诊断器</strong>
+                      ：在「资源授权 → 权限模拟」输入用户、目标 IPv4 及可选协议/端口，可即时查看
+                      放行/拒绝结论、部门继承链、L4 端口命中、公网直达或地址映射节点路径，以及
+                      WireGuard 导出路由是否覆盖该目标。
                     </li>
                   </ul>
                 </div>
@@ -438,6 +450,10 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       ：建议在部署中提供 <Text code>secrets/encryption-key</Text>（Docker）或{' '}
                       <Text code>-encryption-key-file</Text>（至少 16 字节随机密钥），系统自动使用
                       AES-256-GCM 加密数据库中的 LDAP 绑定密码。
+                    </li>
+                    <li>
+                      <strong>本地账号自助改密与首次强制改密</strong>
+                      ：创建本地账号或重置密码时可勾选「下次登录强制要求修改密码」，该账号登录后仅允许先完成密码修改。本地账号平时也可在个人门户或「我的连接」自主修改密码，改密后当前浏览器自动轮换会话保持在线，其他设备上的旧会话立即失效。
                     </li>
                     <li>
                       <strong>Session 持久化</strong>

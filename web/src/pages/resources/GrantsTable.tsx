@@ -1,8 +1,25 @@
-import { Button, Popconfirm, Tag } from 'antd'
+import { Button, Popconfirm, Space, Tag, Typography } from 'antd'
 import type { AdminState, Grant } from '@/api/types'
 import { GridTable } from '@/components/GridTable'
 import { matchesSearch } from '@/components/SearchField'
 import { subjectLabels, subjectOptions } from '@/pages/resources/resourceOptions'
+
+function formatExpiry(expiresAt?: string) {
+  if (!expiresAt) return <Tag>永久</Tag>
+  const target = new Date(expiresAt)
+  const diffMs = target.getTime() - Date.now()
+  if (diffMs <= 0) return <Tag color="red">已到期（待清理）</Tag>
+  const hours = Math.ceil(diffMs / 3600000)
+  const expiringSoon = diffMs < 24 * 3600 * 1000
+  return (
+    <Space size={4} wrap>
+      <Tag color={expiringSoon ? 'orange' : 'blue'}>
+        {hours < 24 ? `剩余约 ${hours} 小时` : `剩余约 ${Math.ceil(hours / 24)} 天`}
+      </Tag>
+      <Typography.Text type="secondary">{target.toLocaleString()}</Typography.Text>
+    </Space>
+  )
+}
 
 export function GrantsTable({
   data,
@@ -28,6 +45,7 @@ export function GrantsTable({
           <Tag>{subjectLabels[grant.Kind]}</Tag>,
           subject,
           resource,
+          formatExpiry(grant.ExpiresAt),
           <Popconfirm title="撤销此授权？" onConfirm={() => revoke(grant)}>
             <Button type="link" danger disabled={busy}>
               撤销访问
@@ -37,5 +55,5 @@ export function GrantsTable({
       },
     ]
   })
-  return <GridTable headings={['授权类型', '授权对象', '资源名称', '操作']} rows={rows} />
+  return <GridTable headings={['授权类型', '授权对象', '资源名称', '有效期', '操作']} rows={rows} />
 }
