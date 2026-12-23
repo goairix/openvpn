@@ -118,6 +118,26 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 		case "account.password.change":
 			entry.Operation = "修改个人密码"
 			entry.Target = userName(event.Actor)
+		case "mfa.enable", "mfa.disable", "mfa.recovery.rotate", "mfa.recovery.used":
+			entry.Operation = map[string]string{
+				"mfa.enable":          "启用两步验证（2FA）",
+				"mfa.disable":         "关闭两步验证（2FA）",
+				"mfa.recovery.rotate": "重新生成 2FA 恢复码",
+				"mfa.recovery.used":   "使用 2FA 恢复码登录",
+			}[code]
+			entry.Target = userName(event.Actor)
+		case "mfa.reset":
+			entry.Operation = "重置用户两步验证（2FA）"
+			entry.Target = userName(id)
+		case "security.policy":
+			entry.Operation = "更新全局安全策略"
+			entry.Target = "安全策略"
+		case "oidc.configure":
+			entry.Operation = "更新 OIDC 单点登录配置"
+			entry.Target = "OIDC 登录"
+		case "oidc.login":
+			entry.Operation = "OIDC 单点登录"
+			entry.Target = userName(event.Actor)
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {

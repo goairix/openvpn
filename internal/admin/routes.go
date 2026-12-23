@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/application"
+	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/directory"
 	"github.com/goairix/openvpn/internal/domain"
@@ -77,6 +78,8 @@ type Options struct {
 	SecureCookie     bool
 	TrustedProxies   []netip.Prefix
 	SessionStore     domain.SessionStore
+	MFAStore         domain.MFAStore
+	OIDCClient       *auth.OIDCClient
 	SecretBox        *secretbox.Box
 }
 
@@ -95,24 +98,44 @@ type app struct {
 	mutation     sync.Mutex
 	sessions     map[string]session
 	sessionStore domain.SessionStore
+	mfaStore     domain.MFAStore
+	oidcClient   *auth.OIDCClient
 	last         publish.Result
 	limiter      *loginLimiter
 }
 
 // New constructs the protected API and static asset handler.
 func New(options Options) *app {
+	oidcClient := options.OIDCClient
+	if oidcClient == nil {
+		oidcClient = auth.NewOIDCClient(auth.NetGuardOptions{AllowPrivate: true})
+	}
 	a := &app{
 		options:      options,
 		mux:          http.NewServeMux(),
 		sessions:     make(map[string]session),
 		sessionStore: resolveSessionStore(options),
+		mfaStore:     resolveMFAStore(options),
+		oidcClient:   oidcClient,
 		limiter:      newLoginLimiter(),
 	}
+	a.mux.HandleFunc("GET /api/auth/providers", a.authProviders)
+	a.mux.HandleFunc("GET /api/auth/oidc/start", a.oidcStart)
+	a.mux.HandleFunc("GET /api/auth/oidc/callback", a.oidcCallback)
 	a.mux.HandleFunc("POST /api/session", a.login)
+	a.mux.HandleFunc("POST /api/session/totp", a.verifyTOTP)
 	a.route("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		_, value := a.session(r)
 		user := principal(r)
-		write(w, 200, map[string]any{"CSRF": value.csrf, "User": user, "MustChangePassword": user.MustChangePassword})
+		state, _ := a.options.DB.State(r.Context())
+		mfaEnabled := a.isMFAEnabled(r.Context(), user.ID)
+		write(w, 200, map[string]any{
+			"CSRF":               value.csrf,
+			"User":               user,
+			"MustChangePassword": user.MustChangePassword,
+			"MFAEnabled":         mfaEnabled,
+			"MFASetupRequired":   user.Admin && state.SecurityPolicy.RequireAdminMFA && !mfaEnabled,
+		})
 	})
 	a.route("DELETE /api/session", func(w http.ResponseWriter, r *http.Request) {
 		token, _ := a.session(r)
@@ -130,7 +153,18 @@ func New(options Options) *app {
 	a.route("DELETE /api/me/wireguard/profile", a.revokeWireGuard)
 	a.route("GET /api/me", a.myVPN)
 	a.route("PUT /api/me/password", a.changeOwnPassword)
+	a.route("GET /api/me/mfa", a.readMyMFA)
+	a.route("POST /api/me/mfa/setup", a.setupMyMFA)
+	a.route("POST /api/me/mfa/confirm", a.confirmMyMFA)
+	a.route("POST /api/me/mfa/disable", a.disableMyMFA)
+	a.route("POST /api/me/mfa/recovery-codes", a.rotateMyRecoveryCodes)
 	a.route("POST /api/me/profile", a.downloadProfile)
+	a.route("GET /api/auth/oidc", a.readOIDC)
+	a.route("PUT /api/auth/oidc", a.saveOIDC)
+	a.route("POST /api/auth/oidc/test", a.testOIDC)
+	a.route("GET /api/security/policy", a.readSecurityPolicy)
+	a.route("PUT /api/security/policy", a.saveSecurityPolicy)
+	a.route("DELETE /api/users/{id}/mfa", a.resetUserMFA)
 	a.route("GET /api/directory", a.readLDAP)
 	a.route("PUT /api/directory", a.saveLDAP)
 	a.route("POST /api/directory/test", a.testLDAP)
@@ -213,6 +247,10 @@ func (a *app) route(pattern string, handler http.HandlerFunc) {
 			failCode(w, http.StatusForbidden, "PASSWORD_CHANGE_REQUIRED", errors.New("请先修改初始密码"))
 			return
 		}
+		if a.mfaSetupRequired(r.Context(), state, user) && !mfaSetupExempt(pattern) {
+			failCode(w, http.StatusForbidden, "MFA_SETUP_REQUIRED", errors.New("管理员必须先完成 2FA 绑定"))
+			return
+		}
 		if !permitted(user, pattern) {
 			fail(w, 403, domain.ErrForbidden)
 			return
@@ -288,31 +326,17 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user = state.Users[index]
-	token, err := identifier()
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	csrf, err := identifier()
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
 	realm := requestRealm(r)
-	issuedAt := time.Now()
-	if err := a.saveSession(r.Context(), token, session{
-		realm:        realm,
-		userID:       user.ID,
-		passwordHash: state.PasswordHashes[user.ID],
-		csrf:         csrf,
-		expires:      issuedAt.Add(8 * time.Hour),
-	}, issuedAt); err != nil {
-		fail(w, 500, err)
+	if a.isMFAEnabled(r.Context(), user.ID) {
+		if err := a.issueMFAChallenge(r.Context(), w, r, realm, user.ID); err != nil {
+			fail(w, 500, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		write(w, 200, map[string]any{"MFARequired": true})
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: realm.cookieName(), Value: token, Path: "/", MaxAge: 28800, HttpOnly: true, Secure: a.options.SecureCookie, SameSite: http.SameSiteStrictMode})
-	w.Header().Set("Cache-Control", "no-store")
-	write(w, 200, map[string]any{"CSRF": csrf, "User": user, "MustChangePassword": user.MustChangePassword})
+	a.issueSessionResponse(w, r, realm, state, user, false)
 }
 
 func (a *app) assets(w http.ResponseWriter, r *http.Request) {
@@ -768,6 +792,7 @@ func LoadPassword(path string) (string, error) {
 // Reconcile restores pending policy and completes interrupted certificate revocations.
 func (a *app) Reconcile(ctx context.Context) error {
 	a.purgeExpiredSessions(ctx)
+	a.purgeExpiredMFAChallenges(ctx)
 	a.mutation.Lock()
 	defer a.mutation.Unlock()
 	state, err := a.options.DB.State(ctx)

@@ -15,7 +15,9 @@ func permitted(user domain.User, pattern string) bool {
 	switch pattern {
 	case "GET /api/state":
 		return user.Admin
-	case "PUT /api/users/{id}/modules":
+	case "PUT /api/users/{id}/modules", "DELETE /api/users/{id}/mfa",
+		"GET /api/auth/oidc", "PUT /api/auth/oidc", "POST /api/auth/oidc/test",
+		"GET /api/security/policy", "PUT /api/security/policy":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}", "POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile":
 		return user.Can(domain.ModuleSites)

@@ -70,6 +70,7 @@ func (a *app) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.deleteUserSessions(r.Context(), id)
+	a.deleteUserMFA(r.Context(), id)
 	// The disabled state is durable. Reconcile retries revocations even after request cancellation.
 	if !a.apply(w, r) {
 		return
