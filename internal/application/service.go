@@ -63,6 +63,37 @@ func (s *Service) AuditRecent(ctx context.Context, limit int) ([]domain.Event, e
 	}
 	return events[len(events)-limit:], nil
 }
+func (s *Service) AuditQuery(ctx context.Context, filter domain.AuditFilter) ([]domain.Event, int, error) {
+	if querier, ok := s.repo.(interface {
+		AuditQuery(context.Context, domain.AuditFilter) ([]domain.Event, int, error)
+	}); ok {
+		return querier.AuditQuery(ctx, filter)
+	}
+	events, err := s.repo.Audit(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]domain.Event, 0, len(events))
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
+		if filter.Actor != "" && ev.Actor != filter.Actor {
+			continue
+		}
+		if filter.ActionPrefix != "" && !strings.HasPrefix(strings.ToLower(ev.Action), strings.ToLower(filter.ActionPrefix)) {
+			continue
+		}
+		out = append(out, ev)
+	}
+	total := len(out)
+	if filter.Offset >= total {
+		return []domain.Event{}, total, nil
+	}
+	out = out[max(filter.Offset, 0):]
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[:filter.Limit]
+	}
+	return out, total, nil
+}
 func (s *Service) PrunePolicies(ctx context.Context, keepRecent int, keepVersion uint64) (int64, error) {
 	if pruner, ok := s.repo.(interface {
 		PrunePolicies(context.Context, int, uint64) (int64, error)

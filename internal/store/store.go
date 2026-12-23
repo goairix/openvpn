@@ -20,6 +20,14 @@ import (
 //go:embed migrations/001_initial.sql
 var initialSchema string
 
+//go:embed migrations/002_audit_and_mfa.sql
+var auditAndMFASchema string
+
+var sqliteMigrations = []string{
+	initialSchema,
+	auditAndMFASchema,
+}
+
 // Store owns the SQL connection pool and transaction dialect.
 type Store struct {
 	db       *sql.DB
@@ -41,11 +49,18 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, initialSchema); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("initialize database: %w", err)
+	for _, migration := range sqliteMigrations {
+		if _, err := db.ExecContext(ctx, migration); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("initialize database: %w", err)
+		}
 	}
-	return &Store{db: db}, nil
+	s := &Store{db: db}
+	if err := s.normalizeAuditTimestamps(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("normalize audit timestamps: %w", err)
+	}
+	return s, nil
 }
 
 // DesiredPolicyVersion reads the latest desired policy version from a SQLite
@@ -163,7 +178,7 @@ func (s *Store) Commit(ctx context.Context, actor, action string, change func(*d
 	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO desired_policies VALUES (?, ?)"), version, body); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), time.Now().UTC().Format(time.RFC3339Nano), actor, action); err != nil {
+	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(time.Now().UTC()), actor, action); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -184,6 +199,48 @@ func (s *Store) Policy(ctx context.Context, version uint64) (domain.Snapshot, er
 
 // Record appends an audit event for a read-side operation such as profile delivery.
 func (s *Store) Record(ctx context.Context, actor, action string) error {
-	_, err := s.db.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), time.Now().UTC().Format(time.RFC3339Nano), actor, action)
+	_, err := s.db.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(time.Now().UTC()), actor, action)
 	return err
+}
+
+type sqlExecQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// normalizeAuditTimestamps upgrades legacy variable-width RFC3339Nano timestamps to fixed-width UTC
+// so lexicographical SQL range queries never misorder exact-second rows ('Z' > '.').
+func (s *Store) normalizeAuditTimestamps(ctx context.Context, exec sqlExecQuerier) error {
+	rows, err := exec.QueryContext(ctx, s.bind("SELECT id, created_at FROM audit WHERE LENGTH(created_at) != ?"), len(sessionTimeLayout))
+	if err != nil {
+		return err
+	}
+	type fix struct {
+		id  int64
+		raw string
+	}
+	var pending []fix
+	for rows.Next() {
+		var item fix
+		if err := rows.Scan(&item.id, &item.raw); err != nil {
+			rows.Close()
+			return err
+		}
+		pending = append(pending, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range pending {
+		parsed, err := parseSessionTime(item.raw)
+		if err != nil {
+			continue
+		}
+		if _, err := exec.ExecContext(ctx, s.bind("UPDATE audit SET created_at = ? WHERE id = ?"), formatSessionTime(parsed), item.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

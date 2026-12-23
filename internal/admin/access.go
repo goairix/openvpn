@@ -33,7 +33,7 @@ func permitted(user domain.User, pattern string) bool {
 		return user.Can(domain.ModuleResources)
 	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":
 		return user.Can(domain.ModuleDirectory)
-	case "GET /api/audit":
+	case "GET /api/audit", "GET /api/audit/export":
 		return user.Can(domain.ModuleAudit)
 	case "POST /api/config/preview", "PUT /api/config":
 		return user.Can(domain.ModuleVPN)

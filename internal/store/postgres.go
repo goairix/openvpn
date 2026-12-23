@@ -14,6 +14,14 @@ import (
 //go:embed migrations/postgres/001_initial.sql
 var postgresSchema string
 
+//go:embed migrations/postgres/002_audit_and_mfa.sql
+var postgresAuditAndMFASchema string
+
+var postgresMigrations = []string{
+	postgresSchema,
+	postgresAuditAndMFASchema,
+}
+
 // OpenPostgres initializes the PostgreSQL repository in the configured database.
 func OpenPostgres(ctx context.Context, dsn string) (*Store, error) {
 	if strings.TrimSpace(dsn) == "" {
@@ -65,13 +73,19 @@ func initPostgres(ctx context.Context, db *sql.DB) error {
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(616171024)"); err != nil {
 		return err
 	}
-	for _, statement := range strings.Split(postgresSchema, ";") {
-		if strings.TrimSpace(statement) == "" {
-			continue
+	for _, migration := range postgresMigrations {
+		for _, statement := range strings.Split(migration, ";") {
+			if strings.TrimSpace(statement) == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("initialize PostgreSQL repository: %w", err)
+			}
 		}
-		if _, err := tx.ExecContext(ctx, statement); err != nil {
-			return fmt.Errorf("initialize PostgreSQL repository: %w", err)
-		}
+	}
+	pgStore := &Store{db: db, postgres: true}
+	if err := pgStore.normalizeAuditTimestamps(ctx, tx); err != nil {
+		return fmt.Errorf("normalize PostgreSQL audit timestamps: %w", err)
 	}
 	return tx.Commit()
 }

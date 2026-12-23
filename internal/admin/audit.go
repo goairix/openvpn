@@ -2,12 +2,15 @@ package admin
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 )
@@ -244,6 +247,112 @@ func auditEntries(events []domain.Event, state domain.State) []auditEntry {
 	return result
 }
 
+const maxAuditExportRows = 50000
+
+func parseAuditRequestFilter(r *http.Request) (domain.AuditFilter, string, error) {
+	q := r.URL.Query()
+	filter := domain.AuditFilter{
+		Actor:        strings.TrimSpace(q.Get("actor")),
+		ActionPrefix: strings.TrimSpace(q.Get("action")),
+	}
+	if raw := strings.TrimSpace(q.Get("from")); raw != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return domain.AuditFilter{}, "", errors.New("起始时间格式无效，请使用 RFC3339 格式")
+		}
+		filter.From = parsed.UTC()
+	}
+	if raw := strings.TrimSpace(q.Get("to")); raw != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return domain.AuditFilter{}, "", errors.New("结束时间格式无效，请使用 RFC3339 格式")
+		}
+		filter.To = parsed.UTC()
+	}
+	if !filter.From.IsZero() && !filter.To.IsZero() && filter.From.After(filter.To) {
+		return domain.AuditFilter{}, "", errors.New("起始时间不能晚于结束时间")
+	}
+	return filter, strings.ToLower(strings.TrimSpace(q.Get("q"))), nil
+}
+
+func filterAuditEntriesByQuery(entries []auditEntry, query string) []auditEntry {
+	if query == "" {
+		return entries
+	}
+	filtered := make([]auditEntry, 0, len(entries))
+	for _, entry := range entries {
+		if strings.Contains(strings.ToLower(entry.ActorName), query) ||
+			strings.Contains(strings.ToLower(entry.Operation), query) ||
+			strings.Contains(strings.ToLower(entry.Target), query) ||
+			strings.Contains(strings.ToLower(entry.Detail), query) ||
+			strings.Contains(strings.ToLower(entry.Actor), query) ||
+			strings.Contains(strings.ToLower(entry.Action), query) {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
+}
+
+func (a *app) queryAuditEntries(ctx context.Context, state domain.State, filter domain.AuditFilter, query string, page, pageSize int, exportLimit int) ([]auditEntry, int, error) {
+	querier, hasSQL := a.options.DB.(interface {
+		AuditQuery(context.Context, domain.AuditFilter) ([]domain.Event, int, error)
+	})
+	if query == "" && hasSQL {
+		sqlFilter := filter
+		if exportLimit > 0 {
+			sqlFilter.Limit = exportLimit
+			sqlFilter.Offset = 0
+		} else {
+			sqlFilter.Limit = pageSize
+			sqlFilter.Offset = (page - 1) * pageSize
+		}
+		descEvents, total, err := querier.AuditQuery(ctx, sqlFilter)
+		if err != nil {
+			return nil, 0, err
+		}
+		slices.Reverse(descEvents)
+		items := auditEntries(descEvents, state)
+		slices.Reverse(items)
+		return items, total, nil
+	}
+
+	var events []domain.Event
+	var err error
+	if hasSQL {
+		sqlFilter := filter
+		sqlFilter.Limit = 0
+		sqlFilter.Offset = 0
+		descEvents, _, qErr := querier.AuditQuery(ctx, sqlFilter)
+		if qErr != nil {
+			return nil, 0, qErr
+		}
+		slices.Reverse(descEvents)
+		events = descEvents
+	} else {
+		events, err = a.options.DB.Audit(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+
+	entries := auditEntries(events, state)
+	slices.Reverse(entries)
+	filtered := filterAuditEntriesByQuery(entries, query)
+	total := len(filtered)
+	if exportLimit > 0 {
+		if len(filtered) > exportLimit {
+			filtered = filtered[:exportLimit]
+		}
+		return filtered, total, nil
+	}
+	if total == 0 || page-1 > (total-1)/pageSize {
+		return []auditEntry{}, total, nil
+	}
+	start := (page - 1) * pageSize
+	end := min(start+pageSize, total)
+	return filtered[start:end], total, nil
+}
+
 func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
 	page := 1
 	if raw := strings.TrimSpace(r.URL.Query().Get("page")); raw != "" {
@@ -257,7 +366,11 @@ func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
 			pageSize = min(parsed, 100)
 		}
 	}
-	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	filter, query, err := parseAuditRequestFilter(r)
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
 
 	state, err := a.options.DB.State(r.Context())
 	if err != nil {
@@ -265,59 +378,10 @@ func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if query == "" {
-		if pager, ok := a.options.DB.(interface {
-			AuditPage(context.Context, int, int) ([]domain.Event, int, error)
-		}); ok {
-			descEvents, total, pageErr := pager.AuditPage(r.Context(), page, pageSize)
-			if pageErr != nil {
-				fail(w, 500, pageErr)
-				return
-			}
-			// Render in chronological order so resource.save names resolve consistently, then return newest-first.
-			slices.Reverse(descEvents)
-			items := auditEntries(descEvents, state)
-			slices.Reverse(items)
-			write(w, 200, map[string]any{
-				"Items":    items,
-				"Total":    total,
-				"Page":     page,
-				"PageSize": pageSize,
-			})
-			return
-		}
-	}
-
-	events, err := a.options.DB.Audit(r.Context())
+	items, total, err := a.queryAuditEntries(r.Context(), state, filter, query, page, pageSize, 0)
 	if err != nil {
 		fail(w, 500, err)
 		return
-	}
-	entries := auditEntries(events, state)
-	slices.Reverse(entries)
-
-	filtered := entries
-	if query != "" {
-		filtered = make([]auditEntry, 0, len(entries))
-		for _, entry := range entries {
-			if strings.Contains(strings.ToLower(entry.ActorName), query) ||
-				strings.Contains(strings.ToLower(entry.Operation), query) ||
-				strings.Contains(strings.ToLower(entry.Target), query) ||
-				strings.Contains(strings.ToLower(entry.Detail), query) ||
-				strings.Contains(strings.ToLower(entry.Actor), query) ||
-				strings.Contains(strings.ToLower(entry.Action), query) {
-				filtered = append(filtered, entry)
-			}
-		}
-	}
-	total := len(filtered)
-	var items []auditEntry
-	if total == 0 || page-1 > (total-1)/pageSize {
-		items = []auditEntry{}
-	} else {
-		start := (page - 1) * pageSize
-		end := min(start+pageSize, total)
-		items = filtered[start:end]
 	}
 	write(w, 200, map[string]any{
 		"Items":    items,
@@ -325,4 +389,73 @@ func (a *app) readAudit(w http.ResponseWriter, r *http.Request) {
 		"Page":     page,
 		"PageSize": pageSize,
 	})
+}
+
+func sanitizeCSVCell(value string) string {
+	trimmed := strings.TrimLeft(value, " \t\r\n")
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + value
+		}
+	}
+	if value != "" {
+		switch value[0] {
+		case '=', '+', '-', '@', '\t', '\r', '\n':
+			return "'" + value
+		}
+	}
+	return value
+}
+
+func (a *app) exportAudit(w http.ResponseWriter, r *http.Request) {
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "csv"
+	}
+	if format != "csv" && format != "json" {
+		fail(w, 400, errors.New("仅支持导出 csv 或 json 格式"))
+		return
+	}
+	filter, query, err := parseAuditRequestFilter(r)
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	state, err := a.options.DB.State(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	items, _, err := a.queryAuditEntries(r.Context(), state, filter, query, 1, maxAuditExportRows, maxAuditExportRows)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	timestamp := time.Now().UTC().Format("20060102-150405")
+	if format == "json" {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="audit-`+timestamp+`.json"`)
+		_ = json.NewEncoder(w).Encode(items)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="audit-`+timestamp+`.csv"`)
+	// UTF-8 BOM ensures Excel opens Chinese headers without garbled text.
+	_, _ = w.Write([]byte("\xef\xbb\xbf"))
+	writer := csv.NewWriter(w)
+	_ = writer.Write([]string{"时间(UTC)", "操作人", "操作人ID", "操作类型", "目标对象", "详情", "结果", "原始动作"})
+	for _, item := range items {
+		_ = writer.Write([]string{
+			sanitizeCSVCell(item.At),
+			sanitizeCSVCell(item.ActorName),
+			sanitizeCSVCell(item.Actor),
+			sanitizeCSVCell(item.Operation),
+			sanitizeCSVCell(item.Target),
+			sanitizeCSVCell(item.Detail),
+			sanitizeCSVCell(item.Result),
+			sanitizeCSVCell(item.Action),
+		})
+	}
+	writer.Flush()
 }

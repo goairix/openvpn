@@ -137,6 +137,7 @@ func New(options Options) *app {
 	a.route("PUT /api/users/{id}/password", a.resetPassword)
 	a.route("GET /api/state", a.state)
 	a.route("GET /api/audit", a.readAudit)
+	a.route("GET /api/audit/export", a.exportAudit)
 	a.route("GET /api/sites", a.sitesStatus)
 	a.route("POST /api/sites", a.saveSite)
 	a.route("PUT /api/sites/{id}", a.saveSite)

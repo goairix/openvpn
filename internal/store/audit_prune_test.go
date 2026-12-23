@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
 )
@@ -51,5 +53,68 @@ func TestPrunePoliciesRetainsWindowAndActiveVersion(t *testing.T) {
 	}
 	if len(recent) != 3 || recent[0].Action != "step.8" || recent[2].Action != "step.10" {
 		t.Fatalf("unexpected AuditRecent order/content: %+v", recent)
+	}
+}
+
+func TestAuditQueryAndTimestampNormalization(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "audit.db")
+			open := func() (*Store, error) {
+				if backend == "postgres" {
+					dsn := os.Getenv("OPENVPN_TEST_POSTGRES_DSN")
+					if dsn == "" {
+						t.Skip("dedicated PostgreSQL required")
+					}
+					return OpenPostgres(ctx, dsn)
+				}
+				return Open(ctx, path)
+			}
+
+			db, err := open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_, _ = db.db.ExecContext(ctx, "DELETE FROM audit WHERE actor LIKE 'test-audit-%'")
+				_ = db.Close()
+			}()
+
+			// Insert legacy variable-width RFC3339Nano exact-second row and fractional row.
+			if _, err := db.db.ExecContext(ctx, db.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"),
+				"2026-12-23T10:00:00Z", "test-audit-alice", "grant.add r1"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.db.ExecContext(ctx, db.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"),
+				"2026-12-23T10:00:00.500Z", "test-audit-bob", "grant.remove r1"); err != nil {
+				t.Fatal(err)
+			}
+
+			// Re-open triggers timestamp normalization so exact-second 'Z' no longer sorts after '.500'.
+			reopened, err := open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+
+			from := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+			to := time.Date(2026, 12, 23, 10, 0, 0, 250000000, time.UTC)
+			events, total, err := reopened.AuditQuery(ctx, AuditFilter{
+				ActionPrefix: "grant.",
+				From:         from,
+				To:           to,
+				Limit:        10,
+			})
+			if err != nil {
+				t.Fatalf("AuditQuery: %v", err)
+			}
+			if total != 1 || len(events) != 1 || events[0].Actor != "test-audit-alice" {
+				t.Fatalf("expected only exact-second normalized row, got total=%d events=%+v", total, events)
+			}
+			if len(events[0].At) != len(sessionTimeLayout) {
+				t.Fatalf("expected fixed-width timestamp, got %q", events[0].At)
+			}
+		})
 	}
 }

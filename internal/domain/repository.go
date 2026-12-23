@@ -28,6 +28,16 @@ type SessionStore interface {
 	PurgeExpiredSessions(ctx context.Context, now time.Time) error
 }
 
+// AuditFilter selects audit events by actor, action prefix, UTC time range, and pagination window.
+type AuditFilter struct {
+	Actor        string
+	ActionPrefix string
+	From         time.Time
+	To           time.Time
+	Limit        int
+	Offset       int
+}
+
 // Repository persists a state change, its policy snapshot and audit event atomically.
 type Repository interface {
 	State(context.Context) (State, error)

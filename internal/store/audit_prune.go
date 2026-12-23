@@ -2,9 +2,74 @@ package store
 
 import (
 	"context"
+	"strings"
 
 	"github.com/goairix/openvpn/internal/domain"
 )
+
+// AuditFilter aliases domain.AuditFilter.
+type AuditFilter = domain.AuditFilter
+
+func escapeLike(raw string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(raw)
+}
+
+// AuditQuery returns newest-first matching audit events along with the total matching count.
+func (s *Store) AuditQuery(ctx context.Context, filter AuditFilter) ([]domain.Event, int, error) {
+	clauses := make([]string, 0, 4)
+	args := make([]any, 0, 6)
+	if actor := strings.TrimSpace(filter.Actor); actor != "" {
+		clauses = append(clauses, "actor = ?")
+		args = append(args, actor)
+	}
+	if prefix := strings.TrimSpace(filter.ActionPrefix); prefix != "" {
+		clauses = append(clauses, `LOWER(action) LIKE ? ESCAPE '\'`)
+		args = append(args, strings.ToLower(escapeLike(prefix))+"%")
+	}
+	if !filter.From.IsZero() {
+		clauses = append(clauses, "created_at >= ?")
+		args = append(args, formatSessionTime(filter.From))
+	}
+	if !filter.To.IsZero() {
+		clauses = append(clauses, "created_at <= ?")
+		args = append(args, formatSessionTime(filter.To))
+	}
+	where := ""
+	if len(clauses) > 0 {
+		where = " WHERE " + strings.Join(clauses, " AND ")
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, s.bind("SELECT COUNT(*) FROM audit"+where), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 || (filter.Offset > 0 && filter.Offset >= total) {
+		return []domain.Event{}, total, nil
+	}
+	query := "SELECT created_at, actor, action FROM audit" + where + " ORDER BY id DESC"
+	queryArgs := append([]any(nil), args...)
+	if filter.Limit > 0 {
+		query += " LIMIT ? OFFSET ?"
+		queryArgs = append(queryArgs, filter.Limit, max(filter.Offset, 0))
+	}
+	rows, err := s.db.QueryContext(ctx, s.bind(query), queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	events := make([]domain.Event, 0)
+	for rows.Next() {
+		var event domain.Event
+		if err := rows.Scan(&event.At, &event.Actor, &event.Action); err != nil {
+			return nil, 0, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return events, total, nil
+}
 
 // AuditPage returns one newest-first page of audit events and the total event count using SQL LIMIT/OFFSET.
 func (s *Store) AuditPage(ctx context.Context, page, pageSize int) ([]domain.Event, int, error) {
