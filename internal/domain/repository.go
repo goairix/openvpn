@@ -28,6 +28,46 @@ type SessionStore interface {
 	PurgeExpiredSessions(ctx context.Context, now time.Time) error
 }
 
+// MFARecord stores one user's TOTP enrollment and replay state outside domain.State
+// so 2FA logins never bump desired_policies.version.
+type MFARecord struct {
+	UserID           string
+	Enabled          bool
+	EncryptedSecret  string
+	PendingSecret    string
+	PendingExpiresAt time.Time
+	RecoveryHashes   []string
+	LastUsedStep     int64
+	UpdatedAt        time.Time
+}
+
+// MFAChallenge is a short-lived single-use login challenge awaiting TOTP or recovery verification.
+type MFAChallenge struct {
+	TokenHash string
+	UserID    string
+	Realm     string
+	ClientIP  string
+	Attempts  int
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+// MFAStore persists user 2FA enrollment, atomic step replay guards, and login challenges.
+type MFAStore interface {
+	GetUserMFA(ctx context.Context, userID string) (MFARecord, bool, error)
+	SetPendingMFA(ctx context.Context, userID, encryptedPendingSecret string, expiresAt, now time.Time) error
+	ActivateMFA(ctx context.Context, userID, encryptedSecret string, recoveryHashes []string, initialStep int64, now time.Time) error
+	VerifyAndConsumeTOTP(ctx context.Context, userID string, matchedStep int64, now time.Time) (bool, error)
+	ConsumeRecoveryCode(ctx context.Context, userID, codeHash string, now time.Time) (bool, error)
+	UpdateRecoveryHashes(ctx context.Context, userID string, recoveryHashes []string, now time.Time) error
+	DeleteUserMFA(ctx context.Context, userID string) error
+	SaveMFAChallenge(ctx context.Context, challenge MFAChallenge) error
+	GetMFAChallenge(ctx context.Context, tokenHash string) (MFAChallenge, bool, error)
+	IncrementMFAChallengeAttempts(ctx context.Context, tokenHash string, maxAttempts int) (exceeded bool, err error)
+	ConsumeMFAChallenge(ctx context.Context, tokenHash string) (MFAChallenge, bool, error)
+	PurgeExpiredMFAChallenges(ctx context.Context, now time.Time) error
+}
+
 // AuditFilter selects audit events by actor, action prefix, UTC time range, and pagination window.
 type AuditFilter struct {
 	Actor        string

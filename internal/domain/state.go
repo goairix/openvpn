@@ -56,6 +56,54 @@ type State struct {
 	PasswordHashes map[string]string `json:",omitempty"`
 	// LDAPConfiguration is the stored LDAP settings, including the service bind credential.
 	LDAPConfiguration []byte `json:",omitempty"`
+	// SecurityPolicy holds platform-wide authentication requirements.
+	SecurityPolicy SecurityPolicy `json:",omitempty"`
+	// OIDC holds optional OpenID Connect single sign-on provider settings.
+	OIDC *OIDCConfig `json:",omitempty"`
+	// Alerts holds configured outbound webhook alert destinations.
+	Alerts []AlertWebhook `json:",omitempty"`
+}
+
+// SecurityPolicy governs global authentication hardening rules.
+type SecurityPolicy struct {
+	// RequireAdminMFA enforces TOTP 2FA enrollment for all administrator accounts.
+	RequireAdminMFA bool `json:",omitempty"`
+}
+
+// OIDCConfig stores OpenID Connect provider settings. EncryptedClientSecret is AES-256-GCM sealed.
+type OIDCConfig struct {
+	Enabled               bool     `json:",omitempty"`
+	DisplayName           string   `json:",omitempty"`
+	IssuerURL             string   `json:",omitempty"`
+	ClientID              string   `json:",omitempty"`
+	EncryptedClientSecret string   `json:",omitempty"`
+	RedirectURL           string   `json:",omitempty"`
+	Scopes                []string `json:",omitempty"`
+	UsernameClaim         string   `json:",omitempty"` // "preferred_username", "email", "sub", or custom claim
+	AllowedSources        []string `json:",omitempty"` // empty = all sources; "local" = local only; or directory source IDs
+}
+
+// AlertEvent identifies one subscribable platform alert category.
+type AlertEvent string
+
+const (
+	AlertPolicyPublishFailed AlertEvent = "policy.publish_failed"
+	AlertDeviceIsolated      AlertEvent = "device.isolated"
+	AlertGatewayUnhealthy    AlertEvent = "gateway.unhealthy"
+	AlertCertExpiring        AlertEvent = "cert.expiring"
+	AlertLDAPSyncFailed      AlertEvent = "ldap.sync_failed"
+	AlertAdminRoleChanged    AlertEvent = "admin.role_changed"
+)
+
+// AlertWebhook configures one outbound webhook notification target.
+type AlertWebhook struct {
+	ID              string       `json:",omitempty"`
+	Name            string       `json:",omitempty"`
+	URL             string       `json:",omitempty"`
+	Format          string       `json:",omitempty"` // generic, feishu, dingtalk, wecom, slack
+	EncryptedSecret string       `json:",omitempty"`
+	Events          []AlertEvent `json:",omitempty"`
+	Enabled         bool         `json:",omitempty"`
 }
 
 // Membership holds internal IDs for one user's directory memberships.

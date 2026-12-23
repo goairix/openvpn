@@ -23,6 +23,12 @@ func (s *Service) SessionStore() domain.SessionStore {
 	return ss
 }
 
+// MFAStore exposes the repository's durable MFA backend when supported.
+func (s *Service) MFAStore() domain.MFAStore {
+	ms, _ := s.repo.(domain.MFAStore)
+	return ms
+}
+
 func (s *Service) State(ctx context.Context) (domain.State, error)     { return s.repo.State(ctx) }
 func (s *Service) Latest(ctx context.Context) (domain.Snapshot, error) { return s.repo.Latest(ctx) }
 func (s *Service) Policy(ctx context.Context, version uint64) (domain.Snapshot, error) {
