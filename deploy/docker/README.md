@@ -58,6 +58,12 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 
 密码与私钥不放入 `.env` 或镜像。`secrets/` 已忽略，构建上下文采用允许列表，不包含该目录。管理容器启动时将输入文件复制到内存目录并限制为 UID 10001、0600；原文件仍须妥善保管。初始密码只用于首次创建 `admin`，之后改密码使用管理页面，修改该文件不会重置已有账号密码。
 
+可选安全与反向代理配置：
+
+- **LDAP 绑定密码静态加密**：在 `secrets/encryption-key` 写入至少 16 字节随机主密钥（权限 `0600`，例如 `openssl rand -base64 32 > secrets/encryption-key`），容器启动时自动启用 AES-256-GCM 静态加密，兼容既有明文并会在下次保存时升级为密文。
+- **前置 Nginx / 反向代理**：在 `.env` 设置 `TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12`，使登录限流正确识别 `X-Forwarded-For` 中的真实客户端 IP。
+- **持久化会话**：登录会话以 SHA-256 哈希持久化在 SQLite 或 PostgreSQL `sessions` 表中，重启 `admin` 容器不会丢失在线会话。
+
 ### 数据库后端选择（SQLite / 内置 PostgreSQL / 外部 PostgreSQL）
 
 默认使用 SQLite（`DB_DRIVER=sqlite`），无需额外配置。若需使用 PostgreSQL，请按实际拓扑二选一：
@@ -220,7 +226,7 @@ docker compose up -d --wait --wait-timeout 180
 
 更新会短暂中断连接。不使用 `down -v`，不重新初始化数据。数据库迁移后不要只切回旧镜像；需要回退时还原更新前的配套数据备份。
 
-证书续期：替换 `secrets/tls.crt` 和 `secrets/tls.key`，执行 `docker compose restart admin`，再核验证书有效期；无需重启网关或重建 VPN 凭证。
+证书续期：替换 `secrets/tls.crt` 和 `secrets/tls.key` 后执行 `docker compose restart admin`（`openvpn-admin` 原生部署也支持证书文件热加载，无需重启；Docker 部署因 `admin` 重启保留数据库持久化会话，重启同样不会导致在线用户掉线），再核验证书有效期；无需重启网关或重建 VPN 凭证。
 
 ## 权限与实现边界
 

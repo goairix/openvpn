@@ -1,16 +1,37 @@
-import type { ComponentType } from 'react'
+import { lazy, type ComponentType } from 'react'
 import { can, type ManagementUser, type Module } from '@/auth/access'
-import { AccountsPage } from '@/pages/accounts/AccountsPage'
-import { AdminConnectionPage } from '@/pages/connection/AdminConnectionPage'
-import { ResourcesPage } from '@/pages/resources/ResourcesPage'
-import { SessionsPage } from '@/pages/sessions/SessionsPage'
 import type { Icon } from '@/components/ui'
 import type { PageInfo } from '@/layout/AdminPage'
-import { AuditPage } from '@/pages/audit/AuditPage'
-import { DirectoryPage } from '@/pages/ldap/DirectoryPage'
-import { OpenVPNPage } from '@/pages/openvpn/OpenVPNPage'
-import { WireGuardPage } from '@/pages/wireguard/WireGuardPage'
-import { AccessNodesPage } from '@/pages/accessNodes/AccessNodesPage'
+
+const AccountsPage = lazy(() =>
+  import('@/pages/accounts/AccountsPage').then((m) => ({ default: m.AccountsPage })),
+)
+const AdminConnectionPage = lazy(() =>
+  import('@/pages/connection/AdminConnectionPage').then((m) => ({
+    default: m.AdminConnectionPage,
+  })),
+)
+const ResourcesPage = lazy(() =>
+  import('@/pages/resources/ResourcesPage').then((m) => ({ default: m.ResourcesPage })),
+)
+const SessionsPage = lazy(() =>
+  import('@/pages/sessions/SessionsPage').then((m) => ({ default: m.SessionsPage })),
+)
+const AuditPage = lazy(() =>
+  import('@/pages/audit/AuditPage').then((m) => ({ default: m.AuditPage })),
+)
+const DirectoryPage = lazy(() =>
+  import('@/pages/ldap/DirectoryPage').then((m) => ({ default: m.DirectoryPage })),
+)
+const OpenVPNPage = lazy(() =>
+  import('@/pages/openvpn/OpenVPNPage').then((m) => ({ default: m.OpenVPNPage })),
+)
+const WireGuardPage = lazy(() =>
+  import('@/pages/wireguard/WireGuardPage').then((m) => ({ default: m.WireGuardPage })),
+)
+const AccessNodesPage = lazy(() =>
+  import('@/pages/accessNodes/AccessNodesPage').then((m) => ({ default: m.AccessNodesPage })),
+)
 
 export type AdminRoute = PageInfo & {
   path: string
