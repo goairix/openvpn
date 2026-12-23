@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -159,7 +160,7 @@ func TestWireGuardRepository(t *testing.T) {
 			}
 			defer db.Close()
 			s, err := db.State(ctx)
-			if err != nil || s.WireGuard == nil || *s.WireGuard != expected {
+			if err != nil || s.WireGuard == nil || !reflect.DeepEqual(*s.WireGuard, expected) {
 				t.Fatalf("configuration roundtrip: %+v %v", s.WireGuard, err)
 			}
 			d := s.Devices[len(s.Devices)-1]

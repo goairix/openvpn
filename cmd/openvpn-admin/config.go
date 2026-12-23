@@ -10,18 +10,21 @@ import (
 )
 
 type config struct {
-	listen              string
-	database            string
-	driver              string
-	dsnFile             string
-	socket              string
-	static              string
-	passwordFile        string
-	cert                string
-	key                 string
-	trustedProxies      string
-	encryptionKeyFile   string
-	printDesiredVersion bool
+	listen               string
+	database             string
+	driver               string
+	dsnFile              string
+	socket               string
+	static               string
+	passwordFile         string
+	cert                 string
+	key                  string
+	trustedProxies       string
+	encryptionKeyFile    string
+	metricsAddr          string
+	metricsTokenFile     string
+	historyRetentionDays int
+	printDesiredVersion  bool
 }
 
 func parseFlags() config {
@@ -36,7 +39,10 @@ func parseFlags() config {
 	flag.StringVar(&cfg.cert, "tls-cert", "", "HTTPS certificate file")
 	flag.StringVar(&cfg.key, "tls-key", "", "HTTPS private key file")
 	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "", "comma-separated trusted reverse proxy IPs or CIDRs for X-Forwarded-For")
-	flag.StringVar(&cfg.encryptionKeyFile, "encryption-key-file", "", "optional master key file for encrypting stored LDAP credentials at rest")
+	flag.StringVar(&cfg.encryptionKeyFile, "encryption-key-file", "", "optional master key file for encrypting stored credentials at rest")
+	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "", "optional Prometheus /metrics HTTP listen address (e.g. 127.0.0.1:9090); disabled when empty")
+	flag.StringVar(&cfg.metricsTokenFile, "metrics-token-file", "", "optional Bearer token file (>=16 bytes) protecting /metrics")
+	flag.IntVar(&cfg.historyRetentionDays, "history-retention-days", 90, "days to retain VPN session history records")
 	flag.BoolVar(&cfg.printDesiredVersion, "print-desired-version", false, "print the latest desired policy version from the configured database and exit")
 	flag.Parse()
 	return cfg

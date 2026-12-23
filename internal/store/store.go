@@ -23,9 +23,13 @@ var initialSchema string
 //go:embed migrations/002_audit_and_mfa.sql
 var auditAndMFASchema string
 
+//go:embed migrations/003_session_history.sql
+var sessionHistorySchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
+	sessionHistorySchema,
 }
 
 // Store owns the SQL connection pool and transaction dialect.

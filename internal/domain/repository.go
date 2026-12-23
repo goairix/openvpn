@@ -68,6 +68,44 @@ type MFAStore interface {
 	PurgeExpiredMFAChallenges(ctx context.Context, now time.Time) error
 }
 
+// SessionHistoryRecord records one observed user VPN session lifecycle and traffic summary.
+type SessionHistoryRecord struct {
+	ID              int64
+	SessionKey      string
+	Protocol        VPNProtocol
+	DeviceID        string
+	UserID          string
+	Username        string
+	DeviceName      string
+	TunnelIP        string
+	RemoteAddr      string
+	ConnectedAt     time.Time
+	LastSeenAt      time.Time
+	DisconnectedAt  *time.Time `json:",omitempty"`
+	DurationSeconds int64
+	BytesRx         uint64
+	BytesTx         uint64
+}
+
+// SessionHistoryFilter selects historical VPN sessions by protocol, user, time range, and page window.
+type SessionHistoryFilter struct {
+	Protocol string
+	UserID   string
+	From     time.Time
+	To       time.Time
+	Limit    int
+	Offset   int
+}
+
+// SessionHistoryStore persists and queries user VPN session history.
+type SessionHistoryStore interface {
+	UpsertSessionHistory(ctx context.Context, record SessionHistoryRecord) error
+	CloseSessionHistory(ctx context.Context, sessionKey string, disconnectedAt time.Time, durationSeconds int64, bytesRx, bytesTx uint64) error
+	CloseStaleOpenSessions(ctx context.Context, protocol VPNProtocol, activeKeys []string) error
+	QuerySessionHistory(ctx context.Context, filter SessionHistoryFilter) ([]SessionHistoryRecord, int, error)
+	PurgeOldSessionHistory(ctx context.Context, cutoff time.Time) (int64, error)
+}
+
 // AuditFilter selects audit events by actor, action prefix, UTC time range, and pagination window.
 type AuditFilter struct {
 	Actor        string

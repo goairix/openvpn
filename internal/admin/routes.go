@@ -80,6 +80,7 @@ type Options struct {
 	TrustedProxies   []netip.Prefix
 	SessionStore     domain.SessionStore
 	MFAStore         domain.MFAStore
+	HistoryStore     domain.SessionHistoryStore
 	OIDCClient       *auth.OIDCClient
 	Notifier         *notify.Dispatcher
 	SecretBox        *secretbox.Box
@@ -101,6 +102,8 @@ type app struct {
 	sessions         map[string]session
 	sessionStore     domain.SessionStore
 	mfaStore         domain.MFAStore
+	historyStore     domain.SessionHistoryStore
+	obs              *observabilityTracker
 	oidcClient       *auth.OIDCClient
 	notifier         *notify.Dispatcher
 	last             publish.Result
@@ -126,6 +129,8 @@ func New(options Options) *app {
 		sessions:     make(map[string]session),
 		sessionStore: resolveSessionStore(options),
 		mfaStore:     resolveMFAStore(options),
+		historyStore: resolveHistoryStore(options),
+		obs:          newObservabilityTracker(),
 		oidcClient:   oidcClient,
 		notifier:     notifier,
 		limiter:      newLoginLimiter(),
@@ -204,6 +209,7 @@ func New(options Options) *app {
 	a.route("POST /api/sites/{id}/profile", a.siteProfile)
 	a.route("DELETE /api/sites/{id}/profile", a.revokeSiteProfile)
 	a.route("GET /api/sessions", a.sessionsStatus)
+	a.route("GET /api/sessions/history", a.sessionHistory)
 	a.route("POST /api/sessions/disconnect", a.disconnectSession)
 	a.route("GET /api/diagnostics", a.gatewayDiagnostics)
 	a.route("POST /api/users", a.createUser)
@@ -734,7 +740,9 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) apply(w http.ResponseWriter, r *http.Request) bool {
+	start := time.Now()
 	result := a.options.Publisher.PublishLatest(r.Context())
+	a.recordPublishMetric(result.State == "applied", time.Since(start))
 	a.mu.Lock()
 	a.last = result
 	a.mu.Unlock()
@@ -869,7 +877,9 @@ func (a *app) Reconcile(ctx context.Context) error {
 	if _, err := a.options.DB.ExpireGrants(ctx, time.Now().UTC()); err != nil {
 		failures = append(failures, fmt.Errorf("expire grants: %w", err))
 	}
+	publishStart := time.Now()
 	result := a.options.Publisher.PublishLatest(ctx)
+	a.recordPublishMetric(result.State == "applied", time.Since(publishStart))
 	a.mu.Lock()
 	a.last = result
 	a.mu.Unlock()

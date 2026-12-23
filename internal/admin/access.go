@@ -25,7 +25,7 @@ func permitted(user domain.User, pattern string) bool {
 		return user.Can(domain.ModuleSites)
 	case "GET /api/wireguard", "PUT /api/wireguard":
 		return user.Can(domain.ModuleWireGuard)
-	case "GET /api/wireguard/peers", "GET /api/sessions", "POST /api/sessions/disconnect":
+	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
 		return user.Can(domain.ModuleSessions)
 	case "GET /api/diagnostics":
 		return user.Can(domain.ModuleSessions) || user.Can(domain.ModuleVPN)

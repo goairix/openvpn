@@ -29,6 +29,12 @@ func (s *Service) MFAStore() domain.MFAStore {
 	return ms
 }
 
+// SessionHistoryStore exposes the repository's durable session history backend when supported.
+func (s *Service) SessionHistoryStore() domain.SessionHistoryStore {
+	hs, _ := s.repo.(domain.SessionHistoryStore)
+	return hs
+}
+
 func (s *Service) State(ctx context.Context) (domain.State, error)     { return s.repo.State(ctx) }
 func (s *Service) Latest(ctx context.Context) (domain.Snapshot, error) { return s.repo.Latest(ctx) }
 func (s *Service) Policy(ctx context.Context, version uint64) (domain.Snapshot, error) {

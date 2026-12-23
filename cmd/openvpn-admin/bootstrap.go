@@ -41,6 +41,10 @@ func run(cfg config) error {
 			return err
 		}
 	}
+	metricsToken, err := admin.LoadMetricsToken(cfg.metricsTokenFile)
+	if err != nil {
+		return err
+	}
 	password, err := admin.LoadPassword(cfg.passwordFile)
 	if err != nil {
 		return err
@@ -119,8 +123,24 @@ func run(cfg config) error {
 		defer close(syncDone)
 		handler.RunScheduledDirectorySync(ctx)
 	}()
-	// Wait for background loops before closing the database.
-	defer func() { stop(); <-reconcileDone; <-syncDone }()
+	obsDone := make(chan struct{})
+	go func() {
+		defer close(obsDone)
+		handler.RunObservabilityLoop(ctx, cfg.historyRetentionDays)
+	}()
+	metricsDone := make(chan struct{})
+	if cfg.metricsAddr != "" {
+		go func() {
+			defer close(metricsDone)
+			if err := serveMetrics(ctx, cfg.metricsAddr, handler.MetricsHandler(metricsToken)); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "metrics server: %v\n", err)
+			}
+		}()
+	} else {
+		close(metricsDone)
+	}
+	// Wait for background loops and optional metrics server before closing the database.
+	defer func() { stop(); <-reconcileDone; <-syncDone; <-obsDone; <-metricsDone }()
 	return serveHTTP(ctx, cfg, handler)
 }
 
