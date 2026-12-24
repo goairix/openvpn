@@ -88,7 +88,9 @@ func (s *OpenVPNConfigService) Preview(ctx context.Context, candidate netmodel.O
 	redownload := current != nil && (current.PublicHost != next.PublicHost ||
 		current.Port != next.Port ||
 		current.EffectiveProtocol() != next.Protocol ||
-		current.MTU != next.MTU)
+		current.MTU != next.MTU ||
+		current.TLSCryptV2 != next.TLSCryptV2 ||
+		!reflect.DeepEqual(current.ExtraRemotes, next.ExtraRemotes))
 	return OpenVPNPreviewResponse{
 		Current:    current,
 		Candidate:  next,

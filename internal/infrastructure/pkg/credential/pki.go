@@ -44,13 +44,16 @@ type material struct {
 	DeliverUntil time.Time
 	// AccountProfile marks material retained for authenticated account downloads.
 	AccountProfile bool
+	// TLSCryptV2ClientPEM caches the per-device wrapped OpenVPN tls-crypt-v2 client key PEM.
+	TLSCryptV2ClientPEM []byte `json:",omitempty"`
 }
 
 type records struct {
-	CA      material
-	Server  material
-	Devices map[string]material
-	Revoked map[string]time.Time
+	CA            material
+	Server        material
+	TLSCryptV2Key []byte `json:",omitempty"`
+	Devices       map[string]material
+	Revoked       map[string]time.Time
 }
 
 // PKI serializes mutations to the on-disk CA and device records.
@@ -100,6 +103,23 @@ func Open(dir string) (*PKI, error) {
 		}
 	}
 	if err := p.writeCRL(state); err != nil {
+		return nil, err
+	}
+	if len(state.TLSCryptV2Key) != TLSCryptV2ServerKeySize {
+		key, err := GenerateTLSCryptV2ServerKey()
+		if err != nil {
+			return nil, err
+		}
+		state.TLSCryptV2Key = key
+		if err := p.save(state); err != nil {
+			return nil, err
+		}
+	}
+	srvPEM, err := EncodeTLSCryptV2ServerKeyPEM(state.TLSCryptV2Key)
+	if err != nil {
+		return nil, err
+	}
+	if err := instance.WriteFile(filepath.Join(dir, "tls-crypt-v2.key"), srvPEM, 0600); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -171,8 +191,26 @@ func (p *PKI) IssueAccount(name, host string, port uint16) (string, error) {
 	return p.IssueProfile(name, host, port, true, "udp", 0)
 }
 
+// ProfileOptions configures optional OpenVPN profile directives during export.
+type ProfileOptions struct {
+	Account      bool
+	Protocol     string
+	MTU          int
+	TLSCryptV2   bool
+	ExtraRemotes []instance.RemoteEndpoint
+}
+
 // IssueProfile exports the stored identity using the current transport and tunnel MTU.
 func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protocol string, mtu int) (string, error) {
+	return p.IssueProfileWithOptions(name, host, port, ProfileOptions{
+		Account:  account,
+		Protocol: protocol,
+		MTU:      mtu,
+	})
+}
+
+// IssueProfileWithOptions exports the stored identity with optional tls-crypt-v2 and multi-remote <connection> blocks.
+func (p *PKI) IssueProfileWithOptions(name, host string, port uint16, opts ProfileOptions) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !deviceName.MatchString(name) || name == "DEFAULT" || !remoteHost.MatchString(host) || port == 0 {
@@ -186,13 +224,13 @@ func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protoco
 		return "", fmt.Errorf("device is revoked")
 	}
 	device, exists := state.Devices[name]
-	if exists && device.AccountProfile != account {
+	if exists && device.AccountProfile != opts.Account {
 		return "", fmt.Errorf("VPN credential type conflicts with existing record")
 	}
 	var priorCerts [][]byte
 	if exists && len(device.Cert) > 0 {
 		priorCerts = append(priorCerts, device.PriorCerts...)
-		if account {
+		if opts.Account {
 			cert, err := x509.ParseCertificate(device.Cert)
 			if err != nil {
 				return "", err
@@ -205,9 +243,10 @@ func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protoco
 			}
 		}
 	}
-	if exists && (len(device.Key) == 0 || (!account && !time.Now().Before(device.DeliverUntil))) {
+	if exists && (len(device.Key) == 0 || (!opts.Account && !time.Now().Before(device.DeliverUntil))) {
 		return "", fmt.Errorf("device profile delivery has expired")
 	}
+	dirty := false
 	if !exists {
 		device, err = generate(name, state.CA, false, 365*24*time.Hour, x509.ExtKeyUsageClientAuth)
 		if err != nil {
@@ -219,28 +258,66 @@ func (p *PKI) IssueProfile(name, host string, port uint16, account bool, protoco
 				device.PriorCerts = append(device.PriorCerts, raw)
 			}
 		}
-		device.AccountProfile = account
-		if !account {
+		device.AccountProfile = opts.Account
+		if !opts.Account {
 			device.DeliverUntil = time.Now().UTC().Add(15 * time.Minute)
 		}
+		dirty = true
+	}
+	if opts.TLSCryptV2 && len(device.TLSCryptV2ClientPEM) == 0 {
+		if len(state.TLSCryptV2Key) != TLSCryptV2ServerKeySize {
+			key, genErr := GenerateTLSCryptV2ServerKey()
+			if genErr != nil {
+				return "", genErr
+			}
+			state.TLSCryptV2Key = key
+		}
+		clientPEM, wrapErr := WrapTLSCryptV2ClientKey(state.TLSCryptV2Key, []byte(name))
+		if wrapErr != nil {
+			return "", wrapErr
+		}
+		device.TLSCryptV2ClientPEM = clientPEM
+		dirty = true
+	}
+	if dirty {
 		state.Devices[name] = device
 		if err := p.save(state); err != nil {
 			return "", err
 		}
 	}
-	proto := "udp4"
-	if protocol == "tcp" {
-		proto = "tcp4-client"
+
+	protoLine := func(p string) string {
+		if p == "tcp" {
+			return "tcp4-client"
+		}
+		return "udp4"
+	}
+	remoteSection := ""
+	if len(opts.ExtraRemotes) == 0 {
+		remoteSection = fmt.Sprintf("proto %s\nremote %s %d\n", protoLine(opts.Protocol), host, port)
+	} else {
+		remoteSection = fmt.Sprintf("<connection>\nproto %s\nremote %s %d\n</connection>\n", protoLine(opts.Protocol), host, port)
+		for _, r := range opts.ExtraRemotes {
+			if !remoteHost.MatchString(r.Host) || r.Port == 0 {
+				return "", fmt.Errorf("invalid extra remote endpoint %q:%d", r.Host, r.Port)
+			}
+			remoteSection += fmt.Sprintf("<connection>\nproto %s\nremote %s %d\n</connection>\n", protoLine(r.Protocol), r.Host, r.Port)
+		}
 	}
 	tunnelOption := ""
-	if mtu > 0 {
-		tunnelOption = fmt.Sprintf("tun-mtu %d\n", mtu)
+	if opts.MTU > 0 {
+		tunnelOption = fmt.Sprintf("tun-mtu %d\n", opts.MTU)
 	}
-	return fmt.Sprintf("client\ndev tun\nproto %s\nremote %s %d\n%sremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n",
-		proto, host, port, tunnelOption,
+	tlsCryptSection := ""
+	if opts.TLSCryptV2 && len(device.TLSCryptV2ClientPEM) > 0 {
+		tlsCryptSection = fmt.Sprintf("<tls-crypt-v2>\n%s</tls-crypt-v2>\n", device.TLSCryptV2ClientPEM)
+	}
+	return fmt.Sprintf("client\ndev tun\n%s%sremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n%s",
+		remoteSection, tunnelOption,
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.CA.Cert}),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: device.Cert}),
-		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: device.Key})), nil
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: device.Key}),
+		tlsCryptSection), nil
 }
 
 // Revoke saves the permanent revocation before regenerating the CRL.
@@ -258,6 +335,7 @@ func (p *PKI) Revoke(name string) error {
 		state.Revoked[name] = time.Now().UTC()
 		device := state.Devices[name]
 		device.Key = nil
+		device.TLSCryptV2ClientPEM = nil
 		state.Devices[name] = device
 		if err := p.save(state); err != nil {
 			return err

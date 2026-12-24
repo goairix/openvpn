@@ -135,3 +135,35 @@ func TestSiteRoutesSurviveVPNConfigPublish(t *testing.T) {
 		t.Fatal(string(body), err)
 	}
 }
+
+func TestTLSCryptV2AndExtraRemotesRender(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{
+		ListenIP:      netip.IPv4Unspecified(),
+		Port:          1194,
+		TunnelNetwork: netip.MustParsePrefix("10.8.0.0/24"),
+		TLSCryptV2:    true,
+		ExtraRemotes: []RemoteEndpoint{
+			{Host: "backup.vpn.example", Port: 443, Protocol: "tcp"},
+		},
+	}
+	got, err := Render(dir, cfg)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	wantDirective := `tls-crypt-v2 "` + filepath.Join(dir, "tls-crypt-v2.key") + `"`
+	if !strings.Contains(got, wantDirective) {
+		t.Fatalf("expected %q in rendered server.conf:\n%s", wantDirective, got)
+	}
+	if err := WriteFile(filepath.Join(dir, "server.conf"), []byte(got), 0600); err != nil {
+		t.Fatal(err)
+	}
+	readBack, err := ReadConfig(dir)
+	if err != nil || !readBack.TLSCryptV2 || len(readBack.ExtraRemotes) != 1 || readBack.ExtraRemotes[0].Port != 443 {
+		t.Fatalf("unexpected ReadConfig roundtrip: %+v, %v", readBack, err)
+	}
+	cfg.ExtraRemotes = append(cfg.ExtraRemotes, RemoteEndpoint{Host: "bad host!", Port: 443, Protocol: "tcp"})
+	if _, err := Normalize(cfg); err == nil {
+		t.Fatalf("expected invalid extra remote host to be rejected")
+	}
+}

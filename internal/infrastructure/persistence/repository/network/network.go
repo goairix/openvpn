@@ -312,6 +312,13 @@ func BuildTopologySnapshot(state domain.State) netmodel.TopologySnapshot {
 }
 
 func fromDomainOpenVPN(c domain.Config) netmodel.OpenVPNConfig {
+	var extras []netmodel.RemoteEndpoint
+	if len(c.ExtraRemotes) > 0 {
+		extras = make([]netmodel.RemoteEndpoint, len(c.ExtraRemotes))
+		for i, r := range c.ExtraRemotes {
+			extras[i] = netmodel.RemoteEndpoint{Host: r.Host, Port: r.Port, Protocol: r.Protocol}
+		}
+	}
 	return netmodel.OpenVPNConfig{
 		ListenIP:          c.ListenIP,
 		Port:              c.Port,
@@ -329,10 +336,19 @@ func fromDomainOpenVPN(c domain.Config) netmodel.OpenVPNConfig {
 		SessionTimeout:    c.SessionTimeout,
 		MaxClients:        c.MaxClients,
 		MTU:               c.MTU,
+		TLSCryptV2:        c.TLSCryptV2,
+		ExtraRemotes:      extras,
 	}
 }
 
 func toDomainOpenVPN(c netmodel.OpenVPNConfig) domain.Config {
+	var extras []domain.RemoteEndpoint
+	if len(c.ExtraRemotes) > 0 {
+		extras = make([]domain.RemoteEndpoint, len(c.ExtraRemotes))
+		for i, r := range c.ExtraRemotes {
+			extras[i] = domain.RemoteEndpoint{Host: r.Host, Port: r.Port, Protocol: r.Protocol}
+		}
+	}
 	return domain.Config{
 		ListenIP:          c.ListenIP,
 		Port:              c.Port,
@@ -350,6 +366,8 @@ func toDomainOpenVPN(c netmodel.OpenVPNConfig) domain.Config {
 		SessionTimeout:    c.SessionTimeout,
 		MaxClients:        c.MaxClients,
 		MTU:               c.MTU,
+		TLSCryptV2:        c.TLSCryptV2,
+		ExtraRemotes:      extras,
 	}
 }
 

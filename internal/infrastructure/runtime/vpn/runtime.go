@@ -260,7 +260,13 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			if host == "" {
 				host = r.host
 			}
-			profile, err := r.pki.IssueProfile(device.ID, host, config.Port, device.AccountProfile || len(device.SitePrefixes) > 0, config.Protocol, config.MTU)
+			profile, err := r.pki.IssueProfileWithOptions(device.ID, host, config.Port, credential.ProfileOptions{
+				Account:      device.AccountProfile || len(device.SitePrefixes) > 0,
+				Protocol:     config.Protocol,
+				MTU:          config.MTU,
+				TLSCryptV2:   config.TLSCryptV2,
+				ExtraRemotes: config.ExtraRemotes,
+			})
 			if err != nil {
 				return response{}, err
 			}

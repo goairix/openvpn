@@ -18,6 +18,9 @@ import (
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
+// RemoteEndpoint aliases the managed OpenVPN fallback remote endpoint.
+type RemoteEndpoint = domain.RemoteEndpoint
+
 // Config aliases the managed instance settings.
 type Config = domain.Config
 
@@ -107,6 +110,32 @@ func Normalize(config Config) (Config, error) {
 			return Config{}, fmt.Errorf("DNSSearch: 无效的 DNS 搜索域 %q", suffix)
 		}
 	}
+	if len(config.ExtraRemotes) > 5 {
+		return Config{}, fmt.Errorf("ExtraRemotes: 备用接入点最多配置 5 个")
+	}
+	if len(config.ExtraRemotes) > 0 {
+		extras := make([]domain.RemoteEndpoint, len(config.ExtraRemotes))
+		for i, r := range config.ExtraRemotes {
+			host := strings.TrimSpace(r.Host)
+			proto := strings.ToLower(strings.TrimSpace(r.Protocol))
+			if proto == "" {
+				proto = "udp"
+			}
+			if host == "" || !validHost(host) {
+				return Config{}, fmt.Errorf("ExtraRemotes: 备用接入点域名或 IP 无效 %q", r.Host)
+			}
+			if r.Port == 0 {
+				return Config{}, fmt.Errorf("ExtraRemotes: 备用接入点端口须为 1–65535")
+			}
+			if proto != "udp" && proto != "tcp" {
+				return Config{}, fmt.Errorf("ExtraRemotes: 备用接入点协议须为 udp 或 tcp")
+			}
+			extras[i] = domain.RemoteEndpoint{Host: host, Port: r.Port, Protocol: proto}
+		}
+		config.ExtraRemotes = extras
+	} else {
+		config.ExtraRemotes = nil
+	}
 	return config, nil
 }
 
@@ -174,6 +203,9 @@ func Render(dir string, config Config) (string, error) {
 			text.WriteString(" unix")
 		}
 		text.WriteByte('\n')
+	}
+	if config.TLSCryptV2 {
+		fmt.Fprintf(&text, "tls-crypt-v2 \"%s\"\n", filepath.Join(dir, "tls-crypt-v2.key"))
 	}
 	text.WriteString("ccd-exclusive\nscript-security 2\n")
 	fmt.Fprintf(&text, "learn-address \"/usr/local/bin/openvpn-gateway learn-address '%s'\"\n", filepath.Join(dir, "ccd"))

@@ -32,6 +32,13 @@ func (openVPNNormalizer) NormalizeAndValidate(cfg netmodel.OpenVPNConfig) (netmo
 
 // ToDomainOpenVPNConfig converts a network domain OpenVPNConfig to legacy domain.Config.
 func ToDomainOpenVPNConfig(c netmodel.OpenVPNConfig) domain.Config {
+	var extras []domain.RemoteEndpoint
+	if len(c.ExtraRemotes) > 0 {
+		extras = make([]domain.RemoteEndpoint, len(c.ExtraRemotes))
+		for i, r := range c.ExtraRemotes {
+			extras[i] = domain.RemoteEndpoint{Host: r.Host, Port: r.Port, Protocol: r.Protocol}
+		}
+	}
 	return domain.Config{
 		ListenIP:          c.ListenIP,
 		Port:              c.Port,
@@ -49,11 +56,20 @@ func ToDomainOpenVPNConfig(c netmodel.OpenVPNConfig) domain.Config {
 		SessionTimeout:    c.SessionTimeout,
 		MaxClients:        c.MaxClients,
 		MTU:               c.MTU,
+		TLSCryptV2:        c.TLSCryptV2,
+		ExtraRemotes:      extras,
 	}
 }
 
 // FromDomainOpenVPNConfig converts legacy domain.Config to network domain OpenVPNConfig.
 func FromDomainOpenVPNConfig(c domain.Config) netmodel.OpenVPNConfig {
+	var extras []netmodel.RemoteEndpoint
+	if len(c.ExtraRemotes) > 0 {
+		extras = make([]netmodel.RemoteEndpoint, len(c.ExtraRemotes))
+		for i, r := range c.ExtraRemotes {
+			extras[i] = netmodel.RemoteEndpoint{Host: r.Host, Port: r.Port, Protocol: r.Protocol}
+		}
+	}
 	return netmodel.OpenVPNConfig{
 		ListenIP:          c.ListenIP,
 		Port:              c.Port,
@@ -71,5 +87,7 @@ func FromDomainOpenVPNConfig(c domain.Config) netmodel.OpenVPNConfig {
 		SessionTimeout:    c.SessionTimeout,
 		MaxClients:        c.MaxClients,
 		MTU:               c.MTU,
+		TLSCryptV2:        c.TLSCryptV2,
+		ExtraRemotes:      extras,
 	}
 }

@@ -159,6 +159,13 @@ type Event struct {
 	Action string
 }
 
+// RemoteEndpoint defines an additional OpenVPN client fallback endpoint rendered as a <connection> block.
+type RemoteEndpoint struct {
+	Host     string
+	Port     uint16
+	Protocol string
+}
+
 // Config holds the administrator-editable OpenVPN settings.
 type Config struct {
 	ListenIP      netip.Addr
@@ -181,6 +188,10 @@ type Config struct {
 	MaxClients        int
 	// MTU is the tunnel interface size in bytes.
 	MTU int
+	// TLSCryptV2 enables OpenVPN 2.6 tls-crypt-v2 control channel encryption with per-device keys.
+	TLSCryptV2 bool `json:",omitempty"`
+	// ExtraRemotes appends fallback <connection> entries to exported client .ovpn profiles.
+	ExtraRemotes []RemoteEndpoint `json:",omitempty"`
 }
 
 // SubjectKind identifies the type of principal receiving a resource grant.

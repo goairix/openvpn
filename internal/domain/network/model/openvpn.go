@@ -3,6 +3,13 @@ package model
 
 import "net/netip"
 
+// RemoteEndpoint defines an additional OpenVPN client fallback endpoint.
+type RemoteEndpoint struct {
+	Host     string
+	Port     uint16
+	Protocol string
+}
+
 // OpenVPNConfig holds the administrator-editable OpenVPN instance settings.
 type OpenVPNConfig struct {
 	ListenIP          netip.Addr
@@ -21,6 +28,8 @@ type OpenVPNConfig struct {
 	SessionTimeout    int
 	MaxClients        int
 	MTU               int
+	TLSCryptV2        bool             `json:",omitempty"`
+	ExtraRemotes      []RemoteEndpoint `json:",omitempty"`
 }
 
 // EffectiveProtocol returns "udp" when Protocol is unset.
