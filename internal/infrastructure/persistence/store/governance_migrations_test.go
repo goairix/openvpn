@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	gwmodel "github.com/goairix/openvpn/internal/domain/gateway/model"
+	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
@@ -168,5 +170,30 @@ func TestPostgresMigrations004To006Contract(t *testing.T) {
 	}
 	if err := db.DeleteBackupRecord(ctx, bakID); err != nil {
 		t.Fatalf("pg DeleteBackupRecord: %v", err)
+	}
+
+	// M4: api_tokens (007_automation_and_syslog.sql)
+	tokID := "tok-pg-" + now.Format("150405")
+	tokHash := "hash-pg-" + now.Format("150405")
+	if err := db.CreateAPIToken(ctx, authmodel.APIToken{
+		ID: tokID, Kind: authmodel.TokenKindServiceAccount, Name: "pg-ci",
+		TokenPrefix: "gax_sa_pgtest", TokenHash: tokHash,
+		Modules: []idmodel.Module{idmodel.ModuleResources}, CreatedBy: "admin", CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("pg CreateAPIToken: %v", err)
+	}
+	gotTok, found, err := db.LookupAPITokenByHash(ctx, tokHash)
+	if err != nil || !found || gotTok.ID != tokID || len(gotTok.Modules) != 1 {
+		t.Fatalf("pg LookupAPITokenByHash: got=%+v found=%v err=%v", gotTok, found, err)
+	}
+	newHash := tokHash + "-rot"
+	if err := db.RotateAPITokenHash(ctx, tokID, "gax_sa_rot", newHash); err != nil {
+		t.Fatalf("pg RotateAPITokenHash: %v", err)
+	}
+	if err := db.TouchAPITokenUsage(ctx, tokID, now, "198.51.100.7"); err != nil {
+		t.Fatalf("pg TouchAPITokenUsage: %v", err)
+	}
+	if err := db.RevokeAPIToken(ctx, tokID, now); err != nil {
+		t.Fatalf("pg RevokeAPIToken: %v", err)
 	}
 }
