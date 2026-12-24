@@ -471,6 +471,9 @@ func fromDomainWireGuard(c domain.WireGuardConfig) netmodel.WireGuardConfig {
 		SplitDNSDomains: slices.Clone(c.SplitDNSDomains),
 		EnablePSK:       c.EnablePSK,
 		PSKGeneration:   c.PSKGeneration,
+		WSTunnelEnabled: c.WSTunnelEnabled,
+		WSTunnelPort:    c.WSTunnelPort,
+		WSTunnelPath:    c.WSTunnelPath,
 	}
 }
 
@@ -492,6 +495,9 @@ func toDomainWireGuard(c netmodel.WireGuardConfig) domain.WireGuardConfig {
 		SplitDNSDomains: slices.Clone(c.SplitDNSDomains),
 		EnablePSK:       c.EnablePSK,
 		PSKGeneration:   c.PSKGeneration,
+		WSTunnelEnabled: c.WSTunnelEnabled,
+		WSTunnelPort:    c.WSTunnelPort,
+		WSTunnelPath:    c.WSTunnelPath,
 	}
 }
 

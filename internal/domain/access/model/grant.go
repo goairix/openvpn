@@ -82,6 +82,9 @@ type WireGuardSettings struct {
 	SplitDNSDomains []string     `json:",omitempty"`
 	EnablePSK       bool         `json:",omitempty"`
 	PSKGeneration   uint64       `json:",omitempty"`
+	WSTunnelEnabled bool         `json:",omitempty"`
+	WSTunnelPort    uint16       `json:",omitempty"`
+	WSTunnelPath    string       `json:",omitempty"`
 }
 
 // BandwidthLimit caps per-device downlink and uplink rates in kbps (0 = unlimited).

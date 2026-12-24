@@ -40,6 +40,9 @@ type WireGuardConfig struct {
 	SplitDNSDomains []string     `json:",omitempty"` // Optional private domain suffixes (1–16) paired with SplitDNS.
 	EnablePSK       bool         `json:",omitempty"` // Enable gateway-local per-peer post-quantum PresharedKey.
 	PSKGeneration   uint64       `json:",omitempty"` // Monotonic generation incremented on PSK rotation.
+	WSTunnelEnabled bool         `json:",omitempty"` // Enable WireGuard-over-TLS WebSocket encapsulation listener.
+	WSTunnelPort    uint16       `json:",omitempty"` // TLS listen port for WSTunnel (default 443).
+	WSTunnelPath    string       `json:",omitempty"` // HTTP upgrade path for WSTunnel (default "/wg-tunnel").
 }
 
 // NormalizeSplitDNS deduplicates, lowercases, and normalizes empty Split DNS slices to nil

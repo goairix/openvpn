@@ -25,6 +25,12 @@ type WireGuardConfig struct {
 	EnablePSK bool `json:",omitempty"`
 	// PSKGeneration monotonically increments on each admin-triggered PSK rotation to force gateway sync & client re-download.
 	PSKGeneration uint64 `json:",omitempty"`
+	// WSTunnelEnabled enables the gateway's WireGuard-over-TLS WebSocket encapsulation listener for UDP-blocked networks.
+	WSTunnelEnabled bool `json:",omitempty"`
+	// WSTunnelPort sets the TLS listen port for WSTunnel (default 443 when enabled).
+	WSTunnelPort uint16 `json:",omitempty"`
+	// WSTunnelPath sets the HTTP upgrade path for WSTunnel (default "/wg-tunnel").
+	WSTunnelPath string `json:",omitempty"`
 }
 
 // EffectiveMappingPorts returns the configured mapping UDP port pool or default 52000–52199.
@@ -122,6 +128,14 @@ func (c WireGuardConfig) Validate() error {
 		}
 		if _, err := netip.ParseAddr(suffix); err == nil {
 			return neterr.ErrInvalidWireGuardConfig.WithMessage(fmt.Sprintf("WireGuard Split DNS 域名后缀不能为 IP 地址 %q", suffix))
+		}
+	}
+	if c.WSTunnelEnabled {
+		if c.WSTunnelPort == 0 {
+			return neterr.ErrInvalidWireGuardConfig.WithMessage("启用 WG-over-TLS 时监听端口不得为零")
+		}
+		if c.WSTunnelPath != "" && (!strings.HasPrefix(c.WSTunnelPath, "/") || strings.ContainsAny(c.WSTunnelPath, " \t\r\n?#")) {
+			return neterr.ErrInvalidWireGuardConfig.WithMessage("WG-over-TLS 路径必须以 / 开头且不含空白或查询符")
 		}
 	}
 	return nil

@@ -47,6 +47,8 @@ type Firewall struct {
 	ApplyQoS func(context.Context, Snapshot) error
 	// ApplyDNSProxy updates the gateway-embedded DNS proxy policy and listeners after nftables rules are confirmed.
 	ApplyDNSProxy func(context.Context, Snapshot) error
+	// ApplyWSTunnel reconciles the gateway WireGuard-over-TLS WebSocket listener after nftables rules are confirmed.
+	ApplyWSTunnel func(context.Context, Snapshot) error
 	mu            sync.Mutex
 	interfaces    Interfaces
 }
@@ -173,6 +175,9 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	}
 	if err == nil && f.ApplyDNSProxy != nil {
 		err = f.ApplyDNSProxy(ctx, snapshot)
+	}
+	if err == nil && f.ApplyWSTunnel != nil {
+		err = f.ApplyWSTunnel(ctx, snapshot)
 	}
 	return f.withRuntime(ctx, actual), err
 }

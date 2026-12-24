@@ -54,6 +54,15 @@ func (s *WireGuardConfigService) Save(ctx context.Context, actorID string, cfg n
 	if cfg.MTU == 0 {
 		cfg.MTU = 1420
 	}
+	if cfg.WSTunnelEnabled {
+		if cfg.WSTunnelPort == 0 {
+			cfg.WSTunnelPort = 443
+		}
+		cfg.WSTunnelPath = strings.TrimSpace(cfg.WSTunnelPath)
+		if cfg.WSTunnelPath == "" {
+			cfg.WSTunnelPath = "/wg-tunnel"
+		}
+	}
 	cfg.NormalizeSplitDNS()
 	err := s.uow.WithinPolicyTx(ctx, actorID, "wireguard.configure", func(txCtx context.Context) error {
 		allowed, err := s.repo.CanManageModule(txCtx, actorID, "wireguard")

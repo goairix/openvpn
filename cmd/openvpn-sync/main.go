@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const cliVersion = "1.5.0"
+const cliVersion = "1.6.0"
 
 func main() {
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
@@ -37,6 +37,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return runCheckCmd(ctx, args[1:], stdout, stderr)
 	case "probe":
 		return runProbeCmd(ctx, args[1:], stdout, stderr)
+	case "tunnel":
+		return runTunnelCmd(ctx, args[1:], stdout, stderr)
 	case "version", "-v", "--version":
 		fmt.Fprintf(stdout, "openvpn-sync %s\n", cliVersion)
 		return 0
@@ -51,13 +53,14 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: openvpn-sync <sync|status|check|probe|version> [flags]")
+	fmt.Fprintln(w, "Usage: openvpn-sync <sync|status|check|probe|tunnel|version> [flags]")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Commands:")
 	fmt.Fprintln(w, "  sync     Sync OpenVPN (.ovpn) and/or WireGuard (.conf) configs (auto-renewing expiring certs & drifted WG routes)")
 	fmt.Fprintln(w, "  status   Inspect authorized resources, device certificate expiry, WireGuard route status, and Step-Up state")
 	fmt.Fprintln(w, "  check    Verify resource authorization and live TCP/UDP reachability for a target IPv4/IPv6 host")
 	fmt.Fprintln(w, "  probe    Concurrently benchmark registered gateways for latency, reachability, and recommended MTU")
+	fmt.Fprintln(w, "  tunnel   Run a local WireGuard-over-TLS (WSS 443) UDP relay for UDP-blocked networks")
 	fmt.Fprintln(w, "  version  Print CLI version")
 }
 

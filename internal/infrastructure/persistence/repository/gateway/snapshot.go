@@ -117,6 +117,9 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
 				EnablePSK:       snap.WireGuard.Config.EnablePSK,
 				PSKGeneration:   snap.WireGuard.Config.PSKGeneration,
+				WSTunnelEnabled: snap.WireGuard.Config.WSTunnelEnabled,
+				WSTunnelPort:    snap.WireGuard.Config.WSTunnelPort,
+				WSTunnelPath:    snap.WireGuard.Config.WSTunnelPath,
 			},
 			Peers: peers,
 		}
@@ -235,6 +238,9 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
 				EnablePSK:       snap.WireGuard.Config.EnablePSK,
 				PSKGeneration:   snap.WireGuard.Config.PSKGeneration,
+				WSTunnelEnabled: snap.WireGuard.Config.WSTunnelEnabled,
+				WSTunnelPort:    snap.WireGuard.Config.WSTunnelPort,
+				WSTunnelPath:    snap.WireGuard.Config.WSTunnelPath,
 			},
 			Peers: peers,
 		}

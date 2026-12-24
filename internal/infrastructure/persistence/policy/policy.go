@@ -444,6 +444,9 @@ func toWireGuardSettings(c domain.WireGuardConfig) accessmodel.WireGuardSettings
 		SplitDNSDomains: c.SplitDNSDomains,
 		EnablePSK:       c.EnablePSK,
 		PSKGeneration:   c.PSKGeneration,
+		WSTunnelEnabled: c.WSTunnelEnabled,
+		WSTunnelPort:    c.WSTunnelPort,
+		WSTunnelPath:    c.WSTunnelPath,
 	}
 }
 
@@ -465,6 +468,9 @@ func fromWireGuardSettings(c accessmodel.WireGuardSettings) domain.WireGuardConf
 		SplitDNSDomains: c.SplitDNSDomains,
 		EnablePSK:       c.EnablePSK,
 		PSKGeneration:   c.PSKGeneration,
+		WSTunnelEnabled: c.WSTunnelEnabled,
+		WSTunnelPort:    c.WSTunnelPort,
+		WSTunnelPath:    c.WSTunnelPath,
 	}
 }
 

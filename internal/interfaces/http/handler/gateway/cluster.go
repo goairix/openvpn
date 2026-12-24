@@ -37,6 +37,9 @@ type PublicGatewayView struct {
 	WireGuardEnabled bool   `json:"WireGuardEnabled"`
 	WireGuardPort    uint16 `json:"WireGuardPort,omitempty"`
 	WireGuardMTU     int    `json:"WireGuardMTU,omitempty"`
+	WSTunnelEnabled  bool   `json:"WSTunnelEnabled,omitempty"`
+	WSTunnelPort     uint16 `json:"WSTunnelPort,omitempty"`
+	WSTunnelPath     string `json:"WSTunnelPath,omitempty"`
 }
 
 // PublicGateways handles GET /api/me/gateways, returning only enabled gateways' public connection metadata.
@@ -56,6 +59,9 @@ func (h *ClusterHandler) PublicGateways(w http.ResponseWriter, r *http.Request) 
 	var wgPort uint16
 	var wgMTU int
 	var wgEnabled bool
+	var wsEnabled bool
+	var wsPort uint16
+	var wsPath string
 	if h.netRepo != nil {
 		if cfg, err := h.netRepo.ReadOpenVPN(r.Context()); err == nil && cfg != nil {
 			ovpnHost = cfg.PublicHost
@@ -67,6 +73,17 @@ func (h *ClusterHandler) PublicGateways(w http.ResponseWriter, r *http.Request) 
 			wgHost = wg.PublicHost
 			wgPort = wg.Port
 			wgMTU = wg.MTU
+			if wg.WSTunnelEnabled {
+				wsEnabled = true
+				wsPort = wg.WSTunnelPort
+				if wsPort == 0 {
+					wsPort = 443
+				}
+				wsPath = wg.WSTunnelPath
+				if wsPath == "" {
+					wsPath = "/wg-tunnel"
+				}
+			}
 		}
 	}
 	out := make([]PublicGatewayView, 0, len(ov.Gateways))
@@ -97,6 +114,9 @@ func (h *ClusterHandler) PublicGateways(w http.ResponseWriter, r *http.Request) 
 			WireGuardEnabled: wgEnabled,
 			WireGuardPort:    wgPort,
 			WireGuardMTU:     wgMTU,
+			WSTunnelEnabled:  wsEnabled,
+			WSTunnelPort:     wsPort,
+			WSTunnelPath:     wsPath,
 		})
 	}
 	api.WriteJSON(w, http.StatusOK, map[string]any{"Gateways": out})

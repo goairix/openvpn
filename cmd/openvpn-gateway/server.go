@@ -17,6 +17,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/qos"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wstunnel"
 )
 
 func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig) error {
@@ -57,6 +58,9 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	dnsSrv := dnsproxy.NewServer(dnsproxy.NewAggregator(dnsproxy.DefaultMaxEntries), true)
 	defer dnsSrv.Close()
 	firewall.ApplyDNSProxy = dnsSrv.ApplySnapshot
+	wsSrv := wstunnel.NewServer(instanceDir + "/wireguard")
+	defer wsSrv.Close()
+	firewall.ApplyWSTunnel = wsSrv.ApplySnapshot
 	mux := http.NewServeMux()
 	firewall.Register(mux)
 	runtime.Register(mux)
