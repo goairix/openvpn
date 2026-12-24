@@ -13,6 +13,9 @@ type WireGuardAPIConfig = {
   MTU: number
   EnablePSK?: boolean
   PSKGeneration?: number
+  WSTunnelEnabled?: boolean
+  WSTunnelPort?: number
+  WSTunnelPath?: string
   SplitDNS?: string[] | null
   SplitDNSDomains?: string[] | null
 }
@@ -26,6 +29,9 @@ type FormValues = {
   TunnelNetworkV6?: string
   MTU: number
   EnablePSK?: boolean
+  WSTunnelEnabled?: boolean
+  WSTunnelPort?: number
+  WSTunnelPath?: string
   SplitDNSText?: string
   SplitDNSDomainsText?: string
 }
@@ -38,6 +44,9 @@ const defaults: FormValues = {
   TunnelNetworkV6: '',
   MTU: 1420,
   EnablePSK: false,
+  WSTunnelEnabled: false,
+  WSTunnelPort: 443,
+  WSTunnelPath: '/wg-tunnel',
   MappingPorts: { Start: 52000, End: 52199 },
   SplitDNSText: '',
   SplitDNSDomainsText: '',
@@ -81,6 +90,9 @@ export function WireGuardSettings({
               TunnelNetworkV6: c.TunnelNetworkV6 || '',
               MTU: c.MTU,
               EnablePSK: Boolean(c.EnablePSK),
+              WSTunnelEnabled: Boolean(c.WSTunnelEnabled),
+              WSTunnelPort: c.WSTunnelPort || 443,
+              WSTunnelPath: c.WSTunnelPath || '/wg-tunnel',
               MappingPorts: c.MappingPorts || defaults.MappingPorts,
               SplitDNSText: (c.SplitDNS || []).join('\n'),
               SplitDNSDomainsText: (c.SplitDNSDomains || []).join('\n'),
@@ -149,6 +161,13 @@ export function WireGuardSettings({
                   : {}),
                 MTU: values.MTU,
                 EnablePSK: Boolean(values.EnablePSK),
+                WSTunnelEnabled: Boolean(values.WSTunnelEnabled),
+                ...(values.WSTunnelEnabled
+                  ? {
+                      WSTunnelPort: values.WSTunnelPort || 443,
+                      WSTunnelPath: values.WSTunnelPath?.trim() || '/wg-tunnel',
+                    }
+                  : {}),
                 MappingPorts: values.MappingPorts,
                 SplitDNS: splitDNS.length > 0 ? splitDNS : [],
                 SplitDNSDomains: splitDomains.length > 0 ? splitDomains : [],
@@ -278,6 +297,23 @@ export function WireGuardSettings({
               </Popconfirm>
             </Space>
           )}
+
+          <Form.Item
+            name="WSTunnelEnabled"
+            label="抗封锁 WireGuard-over-TLS（WSS 443 封装）"
+            valuePropName="checked"
+            extra="在酒店、机场或封锁 UDP 的企业防火墙环境中，将 WireGuard UDP 封装在 TLS WebSocket 中穿透 443 端口；客户端运行 openvpn-sync tunnel 即可自动发现并建立本地中继。"
+          >
+            <Switch checkedChildren="已启用" unCheckedChildren="关闭" />
+          </Form.Item>
+          <Space wrap style={{ marginBottom: 8 }}>
+            <Form.Item name="WSTunnelPort" label="TLS 监听端口">
+              <InputNumber min={1} max={65535} placeholder="443" />
+            </Form.Item>
+            <Form.Item name="WSTunnelPath" label="WebSocket 升级路径">
+              <Input placeholder="/wg-tunnel" style={{ width: 220 }} />
+            </Form.Item>
+          </Space>
 
           <Alert
             style={{ marginBottom: 16 }}

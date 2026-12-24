@@ -26,6 +26,7 @@ import { ApiTokensTab } from '@/pages/security/ApiTokensTab'
 import { GeoIPTab } from '@/pages/security/GeoIPTab'
 import { FlowAnomalyTab } from '@/pages/security/FlowAnomalyTab'
 import { DNSProxyTab } from '@/pages/security/DNSProxyTab'
+import { ExitNodeTab } from '@/pages/security/ExitNodeTab'
 import { SyslogTab } from '@/pages/security/SyslogTab'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
@@ -702,6 +703,11 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                 key: 'dns-proxy',
                 label: '私有 DNS 代理',
                 children: <DNSProxyTab />,
+              },
+              {
+                key: 'exit-node',
+                label: '出口节点 (Exit Node)',
+                children: <ExitNodeTab />,
               },
               {
                 key: 'api-tokens',

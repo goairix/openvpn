@@ -275,6 +275,25 @@ export type DNSQueryLogPage = {
   PageSize: number
 }
 
+export type ExitNodeConfig = {
+  Enabled: boolean
+  AllowedUsers: string[]
+  AllowedDepartments: string[]
+  AllowedGroups: string[]
+  EnableIPv6: boolean
+}
+
+export type SiteRoute = {
+  ID: string
+  Name: string
+  SourceSiteID: string
+  DestSiteID: string
+  Ports?: PortRule[]
+  Bidirectional: boolean
+  Enabled: boolean
+  Description?: string
+}
+
 export type SimulationRequest = {
   UserID: string
   TargetIP: string
