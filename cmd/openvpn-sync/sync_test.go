@@ -77,12 +77,16 @@ func TestOpenVPNSyncAndStatusAndCheck(t *testing.T) {
 			devID, _ := req["DeviceID"].(string)
 			if proto == "openvpn" {
 				ovpnDownloads.Add(1)
-				_ = json.NewEncoder(w).Encode(profileDelivery{DeviceID: devID, Protocol: "openvpn", Profile: "client\n# renewed\n"})
+				w.Header().Set("X-Device-ID", devID)
+				w.Header().Set("Content-Type", "application/x-openvpn-profile")
+				_, _ = w.Write([]byte("client\n# renewed\n"))
 				return
 			}
 			wgDownloads.Add(1)
 			wgSynced.Store(true)
-			_ = json.NewEncoder(w).Encode(profileDelivery{DeviceID: devID, Protocol: "wireguard", Profile: "[Interface]\nAddress = 10.9.0.2/32, fd00:9::2/128\n"})
+			w.Header().Set("X-Device-ID", devID)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte("[Interface]\nAddress = 10.9.0.2/32, fd00:9::2/128\n"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

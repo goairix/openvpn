@@ -125,15 +125,19 @@ func syncProtocol(ctx context.Context, client *apiClient, me myVPNResponse, prot
 			"Name":       opts.deviceName,
 			"IncludeDNS": opts.includeDNS && proto == "wireguard" && me.WireGuard != nil && me.WireGuard.CanIncludeDNS,
 		}
-		var delivery profileDelivery
-		if err := client.doJSON(ctx, "POST", "/api/me/devices", req, &delivery); err != nil {
+		delivery, err := client.doProfile(ctx, "/api/me/devices", req)
+		if err != nil {
 			return fmt.Errorf("issue %s device: %w", proto, err)
 		}
-		target := filepath.Join(opts.outDir, sanitizeFileName(proto+"-"+delivery.DeviceID)+ext)
+		devID := delivery.DeviceID
+		if devID == "" {
+			devID = "default"
+		}
+		target := filepath.Join(opts.outDir, sanitizeFileName(proto+"-"+devID)+ext)
 		if err := writeAtomic0600(target, []byte(delivery.Profile)); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "[synced] %s new device %s -> %s\n", proto, delivery.DeviceID, target)
+		fmt.Fprintf(stdout, "[synced] %s new device %s -> %s\n", proto, devID, target)
 		return nil
 	}
 
@@ -156,8 +160,8 @@ func syncProtocol(ctx context.Context, client *apiClient, me myVPNResponse, prot
 			"DeviceID":   dev.ID,
 			"IncludeDNS": opts.includeDNS && proto == "wireguard" && me.WireGuard != nil && me.WireGuard.CanIncludeDNS,
 		}
-		var delivery profileDelivery
-		if err := client.doJSON(ctx, "POST", "/api/me/devices", req, &delivery); err != nil {
+		delivery, err := client.doProfile(ctx, "/api/me/devices", req)
+		if err != nil {
 			return fmt.Errorf("sync %s device %s: %w", proto, dev.ID, err)
 		}
 		if err := writeAtomic0600(target, []byte(delivery.Profile)); err != nil {

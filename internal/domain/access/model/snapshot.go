@@ -52,11 +52,12 @@ type WireGuardPolicy struct {
 
 // PolicySnapshot is the complete desired gateway authorization snapshot for a monotonic policy version.
 type PolicySnapshot struct {
-	WireGuard *WireGuardPolicy `json:",omitempty"`
-	Sites     []SitePolicy     `json:",omitempty"`
-	Version   uint64
-	Devices   []DevicePolicy
-	NAT       bool `json:",omitempty"`
+	WireGuard     *WireGuardPolicy `json:",omitempty"`
+	Sites         []SitePolicy     `json:",omitempty"`
+	Version       uint64
+	Devices       []DevicePolicy
+	NAT           bool   `json:",omitempty"`
+	FlowAuditMode string `json:",omitempty"`
 }
 
 // SimulationUser holds user identity and lifecycle attributes for read-only policy simulation.

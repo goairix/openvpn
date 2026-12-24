@@ -197,7 +197,13 @@ func Render(dir string, config Config) (string, error) {
 	fmt.Fprintf(&text, "local %s\nport %d\nproto %s\ndev tun-vpn\ntopology subnet\nserver %s %s nopool\n",
 		config.ListenIP, config.Port, proto, tunnel.Addr(), mask(tunnel.Bits()))
 	if config.TunnelNetworkV6.IsValid() {
-		fmt.Fprintf(&text, "server-ipv6 %s\n", config.TunnelNetworkV6.Masked())
+		// OpenVPN 2.6 rejects --server-ipv6 when combined with --server ... nopool;
+		// configure the IPv6 tunnel gateway explicitly and assign per-client IPv6 via CCD ifconfig-ipv6-push.
+		gw6, ok := valueobject.TunnelGatewayIPv6(config.TunnelNetworkV6)
+		if !ok {
+			return "", fmt.Errorf("invalid IPv6 tunnel network %s", config.TunnelNetworkV6)
+		}
+		fmt.Fprintf(&text, "ifconfig-ipv6 %s/%d %s\npush \"tun-ipv6\"\n", gw6, config.TunnelNetworkV6.Bits(), gw6)
 	}
 	text.WriteString("disable-dco\ndh none\nremote-cert-tls client\npersist-key\npersist-tun\n")
 	fmt.Fprintf(&text, "keepalive %d %d\n", config.KeepaliveInterval, config.KeepaliveTimeout)

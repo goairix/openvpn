@@ -27,7 +27,8 @@ func TestRenderDualStackIPv6OpenVPNConfig(t *testing.T) {
 		t.Fatalf("Render dual-stack failed: %v", err)
 	}
 	for _, want := range []string{
-		"server-ipv6 fd00:8::/64",
+		"ifconfig-ipv6 fd00:8::1/64 fd00:8::1",
+		`push "tun-ipv6"`,
 		`push "route-ipv6 fd10:20::/64"`,
 		`push "dhcp-option DNS6 fd10:20::53"`,
 	} {

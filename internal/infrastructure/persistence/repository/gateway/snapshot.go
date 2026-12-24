@@ -58,8 +58,9 @@ func (r *SnapshotRepository) Prune(ctx context.Context, keepRecent int, keepVers
 // FromDomainSnapshot converts a legacy domain.Snapshot into access/model.PolicySnapshot.
 func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 	out := accessmodel.PolicySnapshot{
-		Version: snap.Version,
-		NAT:     snap.NAT,
+		Version:       snap.Version,
+		NAT:           snap.NAT,
+		FlowAuditMode: snap.FlowAuditMode,
 	}
 	if snap.WireGuard != nil {
 		var mp *valueobject.UDPPortRange
@@ -88,6 +89,7 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				DeviceID:     p.DeviceID,
 				PublicKey:    p.PublicKey,
 				TunnelIP:     p.TunnelIP,
+				TunnelIPv6:   p.TunnelIPv6,
 				SitePrefixes: p.SitePrefixes,
 			}
 		}
@@ -98,6 +100,7 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				Port:            snap.WireGuard.Config.Port,
 				PublicHost:      snap.WireGuard.Config.PublicHost,
 				TunnelNetwork:   snap.WireGuard.Config.TunnelNetwork,
+				TunnelNetworkV6: snap.WireGuard.Config.TunnelNetworkV6,
 				MTU:             snap.WireGuard.Config.MTU,
 				SplitDNS:        snap.WireGuard.Config.SplitDNS,
 				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
@@ -145,8 +148,11 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 			out.Devices[i] = accessmodel.DevicePolicy{
 				Protocol:     valueobject.VPNProtocol(d.Protocol),
 				TunnelIP:     d.TunnelIP,
+				TunnelIPv6:   d.TunnelIPv6,
 				Destinations: d.Destinations,
 				PortRules:    portRules,
+				DownlinkKbps: d.DownlinkKbps,
+				UplinkKbps:   d.UplinkKbps,
 			}
 		}
 	}
@@ -156,8 +162,9 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 // ToDomainSnapshot converts access/model.PolicySnapshot back to legacy domain.Snapshot.
 func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 	out := domain.Snapshot{
-		Version: snap.Version,
-		NAT:     snap.NAT,
+		Version:       snap.Version,
+		NAT:           snap.NAT,
+		FlowAuditMode: snap.FlowAuditMode,
 	}
 	if snap.WireGuard != nil {
 		var mp *domain.UDPPortRange
@@ -186,6 +193,7 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				DeviceID:     p.DeviceID,
 				PublicKey:    p.PublicKey,
 				TunnelIP:     p.TunnelIP,
+				TunnelIPv6:   p.TunnelIPv6,
 				SitePrefixes: p.SitePrefixes,
 			}
 		}
@@ -196,6 +204,7 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				Port:            snap.WireGuard.Config.Port,
 				PublicHost:      snap.WireGuard.Config.PublicHost,
 				TunnelNetwork:   snap.WireGuard.Config.TunnelNetwork,
+				TunnelNetworkV6: snap.WireGuard.Config.TunnelNetworkV6,
 				MTU:             snap.WireGuard.Config.MTU,
 				SplitDNS:        snap.WireGuard.Config.SplitDNS,
 				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
@@ -243,8 +252,11 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 			out.Devices[i] = domain.DevicePolicy{
 				Protocol:     domain.VPNProtocol(d.Protocol),
 				TunnelIP:     d.TunnelIP,
+				TunnelIPv6:   d.TunnelIPv6,
 				Destinations: d.Destinations,
 				PortRules:    portRules,
+				DownlinkKbps: d.DownlinkKbps,
+				UplinkKbps:   d.UplinkKbps,
 			}
 		}
 	}

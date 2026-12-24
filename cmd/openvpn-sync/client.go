@@ -76,6 +76,50 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody, ou
 	return nil
 }
 
+// doProfile calls POST /api/me/devices and parses the raw .ovpn / .conf profile response
+// together with the X-Device-ID header returned by the server.
+func (c *apiClient) doProfile(ctx context.Context, path string, reqBody any) (profileDelivery, error) {
+	raw, err := json.Marshal(reqBody)
+	if err != nil {
+		return profileDelivery{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(raw))
+	if err != nil {
+		return profileDelivery{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return profileDelivery{}, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return profileDelivery{}, err
+	}
+	if resp.StatusCode >= 400 {
+		var errEnv struct {
+			Error string `json:"Error"`
+		}
+		if json.Unmarshal(data, &errEnv) == nil && errEnv.Error != "" {
+			return profileDelivery{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode, errEnv.Error)
+		}
+		return profileDelivery{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "application/json") {
+		var delivery profileDelivery
+		if err := json.Unmarshal(data, &delivery); err != nil {
+			return profileDelivery{}, err
+		}
+		return delivery, nil
+	}
+	return profileDelivery{
+		DeviceID: strings.TrimSpace(resp.Header.Get("X-Device-ID")),
+		Profile:  string(data),
+	}, nil
+}
+
 type portRule struct {
 	Protocol string `json:"Protocol"`
 	From     uint16 `json:"From"`

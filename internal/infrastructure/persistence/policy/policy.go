@@ -523,8 +523,9 @@ func fromVOPortRules(rules []valueobject.PortRule) []domain.PortRule {
 
 func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 	out := gateway.Snapshot{
-		Version: snap.Version,
-		NAT:     snap.NAT,
+		Version:       snap.Version,
+		NAT:           snap.NAT,
+		FlowAuditMode: snap.FlowAuditMode,
 	}
 	if snap.WireGuard != nil {
 		peers := make([]domain.WireGuardPeer, len(snap.WireGuard.Peers))
