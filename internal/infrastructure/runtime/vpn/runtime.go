@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -460,10 +461,8 @@ func validateBinding(dir string, device gateway.DeviceConfig) error {
 		sameDevice, sameAddress := entry.Name() == device.ID, assigned == device.TunnelIP
 		if !sameDevice {
 			for _, p := range prefixes {
-				for _, q := range device.SitePrefixes {
-					if p.Overlaps(q) {
-						return fmt.Errorf("site prefix conflicts with %q", entry.Name())
-					}
+				if slices.ContainsFunc(device.SitePrefixes, p.Overlaps) {
+					return fmt.Errorf("site prefix conflicts with %q", entry.Name())
 				}
 			}
 		}
