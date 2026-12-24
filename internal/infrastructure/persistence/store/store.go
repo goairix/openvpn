@@ -26,10 +26,14 @@ var auditAndMFASchema string
 //go:embed migrations/003_session_history.sql
 var sessionHistorySchema string
 
+//go:embed migrations/004_zero_trust_governance.sql
+var zeroTrustGovernanceSchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
 	sessionHistorySchema,
+	zeroTrustGovernanceSchema,
 }
 
 // Store owns the SQL connection pool and transaction dialect.
@@ -196,6 +200,71 @@ func (s *Store) Commit(ctx context.Context, actor, action string, change func(*d
 		return err
 	}
 	return tx.Commit()
+}
+
+// AppendDynamicSnapshot evaluates build under a serialized state lock and inserts a new desired policy version
+// ONLY when build returns changed=true, without mutating the persistent business state JSON.
+func (s *Store) AppendDynamicSnapshot(
+	ctx context.Context,
+	actor, action string,
+	build func(state domain.State, latest domain.Snapshot, nextVersion uint64) (domain.Snapshot, bool, error),
+) (bool, uint64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, 0, err
+	}
+	defer tx.Rollback()
+
+	query := "SELECT body FROM state WHERE id = 1"
+	if s.postgres {
+		query += " FOR UPDATE"
+	}
+	state, err := readState(tx.QueryRowContext(ctx, query))
+	if err != nil {
+		return false, 0, err
+	}
+
+	var latest domain.Snapshot
+	var latestBody []byte
+	err = tx.QueryRowContext(ctx, "SELECT body FROM desired_policies ORDER BY version DESC LIMIT 1").Scan(&latestBody)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, 0, err
+	}
+	if len(latestBody) > 0 {
+		if err := json.Unmarshal(latestBody, &latest); err != nil {
+			return false, 0, err
+		}
+	}
+
+	var nextVersion uint64
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) + 1 FROM desired_policies").Scan(&nextVersion); err != nil {
+		return false, 0, err
+	}
+
+	snapshot, changed, err := build(state, latest, nextVersion)
+	if err != nil {
+		return false, 0, err
+	}
+	if !changed {
+		return false, latest.Version, nil
+	}
+
+	body, err := json.Marshal(snapshot)
+	if err != nil {
+		return false, 0, err
+	}
+	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO desired_policies VALUES (?, ?)"), nextVersion, body); err != nil {
+		return false, 0, err
+	}
+	if action != "" {
+		if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(time.Now().UTC()), actor, action); err != nil {
+			return false, 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, err
+	}
+	return true, nextVersion, nil
 }
 
 // Policy reads a previously generated snapshot for recovery and revocation comparisons.

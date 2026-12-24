@@ -1,0 +1,90 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+)
+
+func TestGovernanceMigrations_IdempotentAndTablesExist(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "m1.db")
+
+	db, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("first Open failed: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+
+	// Re-opening must be idempotent.
+	db, err = Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("second Open failed: %v", err)
+	}
+	defer db.Close()
+
+	for _, table := range []string{
+		"geo_ip_ranges",
+		"access_requests",
+		"stepup_grants",
+		"review_campaigns",
+		"review_items",
+	} {
+		var name string
+		if err := db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&name); err != nil {
+			t.Fatalf("expected table %q to exist: %v", table, err)
+		}
+	}
+}
+
+func TestStore_AppendDynamicSnapshot(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "dyn.db"))
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if err := db.Commit(ctx, "admin", "init", func(state *domain.State, v uint64) (domain.Snapshot, error) {
+		state.Users = []domain.User{{ID: "local:admin", Username: "admin", Enabled: true}}
+		return domain.Snapshot{Version: v}, nil
+	}); err != nil {
+		t.Fatalf("seed commit: %v", err)
+	}
+
+	// No-op must NOT bump desired_policies.version or add audit rows.
+	changed, ver, err := db.AppendDynamicSnapshot(ctx, "system", "policy.dynamic.sync", func(_ domain.State, latest domain.Snapshot, _ uint64) (domain.Snapshot, bool, error) {
+		return latest, false, nil
+	})
+	if err != nil || changed || ver != 1 {
+		t.Fatalf("expected unchanged version 1, got changed=%v ver=%d err=%v", changed, ver, err)
+	}
+	audits, _ := db.Audit(ctx)
+	if len(audits) != 1 {
+		t.Fatalf("expected 1 audit event after no-op, got %d", len(audits))
+	}
+
+	// Changed snapshot bumps version to 2 without altering state JSON.
+	changed, ver, err = db.AppendDynamicSnapshot(ctx, "system", "policy.dynamic.sync reason=window", func(_ domain.State, _ domain.Snapshot, next uint64) (domain.Snapshot, bool, error) {
+		return domain.Snapshot{Version: next, NAT: true}, true, nil
+	})
+	if err != nil || !changed || ver != 2 {
+		t.Fatalf("expected changed version 2, got changed=%v ver=%d err=%v", changed, ver, err)
+	}
+	latest, err := db.Latest(ctx)
+	if err != nil || latest.Version != 2 || !latest.NAT {
+		t.Fatalf("unexpected latest snapshot: %+v err=%v", latest, err)
+	}
+	st, err := db.State(ctx)
+	if err != nil || len(st.Users) != 1 || st.Users[0].ID != "local:admin" {
+		t.Fatalf("state unexpectedly mutated: %+v err=%v", st, err)
+	}
+	audits, _ = db.Audit(ctx)
+	if len(audits) != 2 {
+		t.Fatalf("expected 2 audit events after dynamic append, got %d", len(audits))
+	}
+}
