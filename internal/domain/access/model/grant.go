@@ -80,6 +80,8 @@ type WireGuardSettings struct {
 	MTU             int
 	SplitDNS        []netip.Addr `json:",omitempty"`
 	SplitDNSDomains []string     `json:",omitempty"`
+	EnablePSK       bool         `json:",omitempty"`
+	PSKGeneration   uint64       `json:",omitempty"`
 }
 
 // BandwidthLimit caps per-device downlink and uplink rates in kbps (0 = unlimited).

@@ -157,7 +157,15 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		entries = append(entries, q.DNSDomains...)
 		fmt.Fprintf(&b, "DNS = %s\n", strings.Join(entries, ", "))
 	}
-	fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = ", serverPublic, endpoint)
+	fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\n", serverPublic)
+	if desired.Config.EnablePSK {
+		psk, err := r.psk(q.DeviceID, false)
+		if err != nil {
+			return "", fmt.Errorf("WireGuard 预共享密钥尚未生效: %w", err)
+		}
+		fmt.Fprintf(&b, "PresharedKey = %s\n", psk)
+	}
+	fmt.Fprintf(&b, "Endpoint = %s\nAllowedIPs = ", endpoint)
 	for i, p := range routes {
 		if i > 0 {
 			b.WriteString(", ")

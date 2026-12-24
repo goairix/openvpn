@@ -264,6 +264,33 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		} else {
 			device.PortRules = nil
 		}
+		if len(device.ICMPDestinations) > 0 {
+			icmpPrefixes := make([]netip.Prefix, len(device.ICMPDestinations))
+			for i, prefix := range device.ICMPDestinations {
+				if !prefix.IsValid() || (!prefix.Addr().Is4() && !prefix.Addr().Is6()) {
+					return Snapshot{}, "", fmt.Errorf("invalid ICMP destination %s", prefix)
+				}
+				if prefix.Addr().Is6() && !device.TunnelIPv6.IsValid() {
+					return Snapshot{}, "", fmt.Errorf("IPv6 ICMP destination %s requires device TunnelIPv6", prefix)
+				}
+				icmpPrefixes[i] = prefix.Masked()
+			}
+			slices.SortFunc(icmpPrefixes, func(a, b netip.Prefix) int {
+				if c := a.Addr().Compare(b.Addr()); c != 0 {
+					return c
+				}
+				return a.Bits() - b.Bits()
+			})
+			dedupICMP := icmpPrefixes[:0]
+			for _, prefix := range icmpPrefixes {
+				if len(dedupICMP) == 0 || !dedupICMP[len(dedupICMP)-1].Contains(prefix.Addr()) {
+					dedupICMP = append(dedupICMP, prefix)
+				}
+			}
+			device.ICMPDestinations = dedupICMP
+		} else {
+			device.ICMPDestinations = nil
+		}
 		devices[index] = device
 	}
 	slices.SortFunc(devices, func(a, b DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })

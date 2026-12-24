@@ -298,6 +298,11 @@ func New(d Deps) http.Handler {
 			publishAfter(w, r)
 		}
 	})
+	route("POST /api/wireguard/psk/rotate", func(w http.ResponseWriter, r *http.Request) {
+		if d.WireGuardHandler.RotatePSK(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
 	route("POST /api/config/preview", d.OpenVPNHandler.Preview)
 	route("PUT /api/config", func(w http.ResponseWriter, r *http.Request) {
 		d.OpenVPNHandler.Save(w, r, middleware.Principal(r).ID)

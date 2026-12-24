@@ -104,6 +104,8 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				MTU:             snap.WireGuard.Config.MTU,
 				SplitDNS:        snap.WireGuard.Config.SplitDNS,
 				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
+				EnablePSK:       snap.WireGuard.Config.EnablePSK,
+				PSKGeneration:   snap.WireGuard.Config.PSKGeneration,
 			},
 			Peers: peers,
 		}
@@ -146,13 +148,14 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				}
 			}
 			out.Devices[i] = accessmodel.DevicePolicy{
-				Protocol:     valueobject.VPNProtocol(d.Protocol),
-				TunnelIP:     d.TunnelIP,
-				TunnelIPv6:   d.TunnelIPv6,
-				Destinations: d.Destinations,
-				PortRules:    portRules,
-				DownlinkKbps: d.DownlinkKbps,
-				UplinkKbps:   d.UplinkKbps,
+				Protocol:         valueobject.VPNProtocol(d.Protocol),
+				TunnelIP:         d.TunnelIP,
+				TunnelIPv6:       d.TunnelIPv6,
+				Destinations:     d.Destinations,
+				PortRules:        portRules,
+				ICMPDestinations: d.ICMPDestinations,
+				DownlinkKbps:     d.DownlinkKbps,
+				UplinkKbps:       d.UplinkKbps,
 			}
 		}
 	}
@@ -208,6 +211,8 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				MTU:             snap.WireGuard.Config.MTU,
 				SplitDNS:        snap.WireGuard.Config.SplitDNS,
 				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
+				EnablePSK:       snap.WireGuard.Config.EnablePSK,
+				PSKGeneration:   snap.WireGuard.Config.PSKGeneration,
 			},
 			Peers: peers,
 		}
@@ -250,13 +255,14 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				}
 			}
 			out.Devices[i] = domain.DevicePolicy{
-				Protocol:     domain.VPNProtocol(d.Protocol),
-				TunnelIP:     d.TunnelIP,
-				TunnelIPv6:   d.TunnelIPv6,
-				Destinations: d.Destinations,
-				PortRules:    portRules,
-				DownlinkKbps: d.DownlinkKbps,
-				UplinkKbps:   d.UplinkKbps,
+				Protocol:         domain.VPNProtocol(d.Protocol),
+				TunnelIP:         d.TunnelIP,
+				TunnelIPv6:       d.TunnelIPv6,
+				Destinations:     d.Destinations,
+				PortRules:        portRules,
+				ICMPDestinations: d.ICMPDestinations,
+				DownlinkKbps:     d.DownlinkKbps,
+				UplinkKbps:       d.UplinkKbps,
 			}
 		}
 	}

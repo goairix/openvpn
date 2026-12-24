@@ -670,7 +670,7 @@ func New(options Options) *testApp {
 		testOVPNRuntimeBridge{opts: opts},
 		netPub,
 	)
-	wgSvc := netapp.NewWireGuardConfigService(netRepo, committer)
+	wgSvc := netapp.NewWireGuardConfigService(netRepo, committer, nil)
 	siteSvc := netapp.NewSiteService(netRepo, netRepo, netsvc.NewTopologyValidator(), committer, ids)
 
 	credBackend := credadapter.NewGatewayBackendAdapter(opts.Devices)

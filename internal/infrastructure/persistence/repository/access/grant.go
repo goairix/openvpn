@@ -181,6 +181,8 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 			MTU:             state.WireGuard.MTU,
 			SplitDNS:        state.WireGuard.SplitDNS,
 			SplitDNSDomains: state.WireGuard.SplitDNSDomains,
+			EnablePSK:       state.WireGuard.EnablePSK,
+			PSKGeneration:   state.WireGuard.PSKGeneration,
 		}
 		wg = &w
 	}
@@ -256,6 +258,7 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 			MaxGrantTTLHours: m.MaxGrantTTLHours,
 			RequireStepUp:    m.RequireStepUp,
 			GatewayGroupID:   m.GatewayGroupID,
+			AllowICMP:        m.AllowICMP,
 		}
 	}
 	grants := make([]accessmodel.Grant, len(state.Grants))

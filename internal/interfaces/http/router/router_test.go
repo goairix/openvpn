@@ -180,7 +180,7 @@ func buildTestRouter(t *testing.T) (http.Handler, *legacyapp.Service) {
 
 	netRepo := netrepo.NewRepository(committer, mgmt)
 	ovpnSvc := netapp.NewOpenVPNConfigService(netRepo, committer, netadapter.NewOpenVPNConfigNormalizer(), nil, nil)
-	wgSvc := netapp.NewWireGuardConfigService(netRepo, committer)
+	wgSvc := netapp.NewWireGuardConfigService(netRepo, committer, nil)
 	siteSvc := netapp.NewSiteService(netRepo, netRepo, netsvc.NewTopologyValidator(), committer, ids)
 
 	credReadRepo := credadapter.NewDeviceReadRepositoryAdapter(committer, mgmt, nil)

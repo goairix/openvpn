@@ -419,6 +419,7 @@ func toModelResourceMetadata(src map[string]domain.ResourceMeta) map[string]acce
 			MaxGrantTTLHours: m.MaxGrantTTLHours,
 			RequireStepUp:    m.RequireStepUp,
 			GatewayGroupID:   m.GatewayGroupID,
+			AllowICMP:        m.AllowICMP,
 		}
 	}
 	return out
@@ -440,6 +441,8 @@ func toWireGuardSettings(c domain.WireGuardConfig) accessmodel.WireGuardSettings
 		MTU:             c.MTU,
 		SplitDNS:        c.SplitDNS,
 		SplitDNSDomains: c.SplitDNSDomains,
+		EnablePSK:       c.EnablePSK,
+		PSKGeneration:   c.PSKGeneration,
 	}
 }
 
@@ -459,6 +462,8 @@ func fromWireGuardSettings(c accessmodel.WireGuardSettings) domain.WireGuardConf
 		MTU:             c.MTU,
 		SplitDNS:        c.SplitDNS,
 		SplitDNSDomains: c.SplitDNSDomains,
+		EnablePSK:       c.EnablePSK,
+		PSKGeneration:   c.PSKGeneration,
 	}
 }
 
@@ -593,13 +598,14 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 				}
 			}
 			out.Devices[i] = gateway.DevicePolicy{
-				Protocol:     domain.VPNProtocol(d.Protocol),
-				TunnelIP:     d.TunnelIP,
-				TunnelIPv6:   d.TunnelIPv6,
-				Destinations: d.Destinations,
-				PortRules:    portRules,
-				DownlinkKbps: d.DownlinkKbps,
-				UplinkKbps:   d.UplinkKbps,
+				Protocol:         domain.VPNProtocol(d.Protocol),
+				TunnelIP:         d.TunnelIP,
+				TunnelIPv6:       d.TunnelIPv6,
+				Destinations:     d.Destinations,
+				PortRules:        portRules,
+				ICMPDestinations: d.ICMPDestinations,
+				DownlinkKbps:     d.DownlinkKbps,
+				UplinkKbps:       d.UplinkKbps,
 			}
 		}
 	}

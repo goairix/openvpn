@@ -38,6 +38,8 @@ type WireGuardConfig struct {
 	MTU             int          // Bytes; initially 1420, adjustable from 1280 to 1500.
 	SplitDNS        []netip.Addr `json:",omitempty"` // Optional internal DNS servers (1–3) paired with SplitDNSDomains.
 	SplitDNSDomains []string     `json:",omitempty"` // Optional private domain suffixes (1–16) paired with SplitDNS.
+	EnablePSK       bool         `json:",omitempty"` // Enable gateway-local per-peer post-quantum PresharedKey.
+	PSKGeneration   uint64       `json:",omitempty"` // Monotonic generation incremented on PSK rotation.
 }
 
 // NormalizeSplitDNS deduplicates, lowercases, and normalizes empty Split DNS slices to nil

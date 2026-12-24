@@ -82,6 +82,26 @@ func (h *WireGuardHandler) Save(w http.ResponseWriter, r *http.Request, actorID 
 	return true
 }
 
+// RotatePSK handles POST /api/wireguard/psk/rotate, returning true when publish should follow.
+func (h *WireGuardHandler) RotatePSK(w http.ResponseWriter, r *http.Request, actorID string) bool {
+	var req struct {
+		DeviceID string `json:"DeviceID"`
+	}
+	if r.Body != nil {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil && err != io.EOF {
+			api.WriteError(w, sharederr.ErrValidation.WithMessage("无效的请求数据"))
+			return false
+		}
+	}
+	if _, err := h.svc.RotatePSK(r.Context(), actorID, req.DeviceID); err != nil {
+		api.WriteError(w, err)
+		return false
+	}
+	return true
+}
+
 // SiteHandler serves site create/update/delete endpoints.
 type SiteHandler struct {
 	svc *netapp.SiteService

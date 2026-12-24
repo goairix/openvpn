@@ -57,6 +57,8 @@ type ResourceMeta struct {
 	RequireStepUp    bool     `json:",omitempty"`
 	// GatewayGroupID is reserved for M3 multi-gateway routing; empty uses the default gateway.
 	GatewayGroupID string `json:",omitempty"`
+	// AllowICMP explicitly permits ICMPv4/ICMPv6 Echo Request/Reply diagnostics to this resource even under L4 port limits.
+	AllowICMP bool `json:",omitempty"`
 }
 
 // IsEmpty reports whether all governance metadata fields are at their zero values.
@@ -67,7 +69,8 @@ func (m ResourceMeta) IsEmpty() bool {
 		!m.Requestable &&
 		m.MaxGrantTTLHours == 0 &&
 		!m.RequireStepUp &&
-		strings.TrimSpace(m.GatewayGroupID) == ""
+		strings.TrimSpace(m.GatewayGroupID) == "" &&
+		!m.AllowICMP
 }
 
 // NormalizeAndValidate sanitizes tags, owners, and bounds on ResourceMeta.

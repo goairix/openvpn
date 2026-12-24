@@ -68,7 +68,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile",
 		"GET /api/sites/ha", "POST /api/sites/ha/{groupId}/switch", "PUT /api/sites/ha/config":
 		return user.Can(idmodel.ModuleSites)
-	case "GET /api/wireguard", "PUT /api/wireguard":
+	case "GET /api/wireguard", "PUT /api/wireguard", "POST /api/wireguard/psk/rotate":
 		return user.Can(idmodel.ModuleWireGuard)
 	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
 		return user.Can(idmodel.ModuleSessions)

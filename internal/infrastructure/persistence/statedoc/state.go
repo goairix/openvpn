@@ -320,6 +320,7 @@ type ResourceMeta struct {
 	MaxGrantTTLHours int      `json:",omitempty"`
 	RequireStepUp    bool     `json:",omitempty"`
 	GatewayGroupID   string   `json:",omitempty"`
+	AllowICMP        bool     `json:",omitempty"`
 }
 
 // ResourceGroup groups multiple resources into one flat authorizable unit.
@@ -334,6 +335,7 @@ type ResourceGroup struct {
 	MaxGrantTTLHours int      `json:",omitempty"`
 	RequireStepUp    bool     `json:",omitempty"`
 	GatewayGroupID   string   `json:",omitempty"`
+	AllowICMP        bool     `json:",omitempty"`
 }
 
 // TimeWindow restricts when an authorization is active in a named IANA timezone.
@@ -430,13 +432,14 @@ type QoSPolicy struct {
 
 // DevicePolicy grants a device's assigned tunnel IP(s) access to the listed destinations.
 type DevicePolicy struct {
-	Protocol     VPNProtocol `json:",omitempty"`
-	TunnelIP     netip.Addr
-	TunnelIPv6   netip.Addr `json:",omitzero"`
-	Destinations []netip.Prefix
-	PortRules    []PortDestination `json:",omitempty"`
-	DownlinkKbps uint32            `json:",omitempty"`
-	UplinkKbps   uint32            `json:",omitempty"`
+	Protocol         VPNProtocol `json:",omitempty"`
+	TunnelIP         netip.Addr
+	TunnelIPv6       netip.Addr `json:",omitzero"`
+	Destinations     []netip.Prefix
+	PortRules        []PortDestination `json:",omitempty"`
+	ICMPDestinations []netip.Prefix    `json:",omitempty"`
+	DownlinkKbps     uint32            `json:",omitempty"`
+	UplinkKbps       uint32            `json:",omitempty"`
 }
 
 // FlowAuditConfig controls nftables NFLOG connection-level flow logging.

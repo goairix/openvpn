@@ -113,6 +113,7 @@ func (r *ResourceRepository) Save(ctx context.Context, resource accessmodel.Reso
 			MaxGrantTTLHours: resource.Meta.MaxGrantTTLHours,
 			RequireStepUp:    resource.Meta.RequireStepUp,
 			GatewayGroupID:   resource.Meta.GatewayGroupID,
+			AllowICMP:        resource.Meta.AllowICMP,
 		}
 	}
 	return nil

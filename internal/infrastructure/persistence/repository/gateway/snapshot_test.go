@@ -22,6 +22,8 @@ func TestSnapshotRoundTripPreservesIPv6QoSAndFlowAudit(t *testing.T) {
 				TunnelNetwork:   netip.MustParsePrefix("10.88.0.0/24"),
 				TunnelNetworkV6: netip.MustParsePrefix("fd00:10:88::/64"),
 				MTU:             1420,
+				EnablePSK:       true,
+				PSKGeneration:   3,
 				SplitDNS:        []netip.Addr{netip.MustParseAddr("10.10.0.53")},
 				SplitDNSDomains: []string{"corp.internal"},
 			},
@@ -44,8 +46,9 @@ func TestSnapshotRoundTripPreservesIPv6QoSAndFlowAudit(t *testing.T) {
 				PortRules: []domain.PortDestination{
 					{Prefix: netip.MustParsePrefix("fd00:200::10/128"), Protocol: "tcp", From: 443, To: 443},
 				},
-				DownlinkKbps: 50000,
-				UplinkKbps:   25000,
+				ICMPDestinations: []netip.Prefix{netip.MustParsePrefix("10.200.1.10/32"), netip.MustParsePrefix("fd00:200::10/128")},
+				DownlinkKbps:     50000,
+				UplinkKbps:       25000,
 			},
 		},
 	}

@@ -9,13 +9,14 @@ import (
 
 // DevicePolicy grants a user credential's tunnel IP(s) access to L3 destinations and L4 port rules.
 type DevicePolicy struct {
-	Protocol     valueobject.VPNProtocol `json:",omitempty"`
-	TunnelIP     netip.Addr
-	TunnelIPv6   netip.Addr `json:",omitzero"`
-	Destinations []netip.Prefix
-	PortRules    []valueobject.PortDestination `json:",omitempty"`
-	DownlinkKbps uint32                        `json:",omitempty"`
-	UplinkKbps   uint32                        `json:",omitempty"`
+	Protocol         valueobject.VPNProtocol `json:",omitempty"`
+	TunnelIP         netip.Addr
+	TunnelIPv6       netip.Addr `json:",omitzero"`
+	Destinations     []netip.Prefix
+	PortRules        []valueobject.PortDestination `json:",omitempty"`
+	ICMPDestinations []netip.Prefix                `json:",omitempty"`
+	DownlinkKbps     uint32                        `json:",omitempty"`
+	UplinkKbps       uint32                        `json:",omitempty"`
 }
 
 // SitePolicy describes an active dedicated access node and its advertised/mapped networks.

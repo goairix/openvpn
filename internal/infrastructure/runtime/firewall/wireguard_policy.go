@@ -116,15 +116,18 @@ func normalizeWireGuard(s *Snapshot) error {
 	return nil
 }
 
-// deviceRoutes returns the compacted L3 prefix union of both unrestricted Destinations
-// and L4-restricted PortRules for WireGuard peer routing and pool-overlap enforcement.
+// deviceRoutes returns the compacted L3 prefix union of unrestricted Destinations,
+// L4-restricted PortRules, and ICMPDestinations for WireGuard peer routing and pool-overlap enforcement.
 func deviceRoutes(d DevicePolicy) []netip.Prefix {
-	all := make([]netip.Prefix, 0, len(d.Destinations)+len(d.PortRules))
+	all := make([]netip.Prefix, 0, len(d.Destinations)+len(d.PortRules)+len(d.ICMPDestinations))
 	for _, p := range d.Destinations {
 		all = append(all, p.Masked())
 	}
 	for _, r := range d.PortRules {
 		all = append(all, r.Prefix.Masked())
+	}
+	for _, p := range d.ICMPDestinations {
+		all = append(all, p.Masked())
 	}
 	if len(all) == 0 {
 		return nil

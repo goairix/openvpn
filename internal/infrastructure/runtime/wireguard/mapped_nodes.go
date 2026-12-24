@@ -280,7 +280,15 @@ func (r *Runtime) createMapped(ctx context.Context, config domain.WireGuardConfi
 		return "", fmt.Errorf("mapped peer key mismatch")
 	}
 	var conf strings.Builder
-	fmt.Fprintf(&conf, "[Interface]\nPrivateKey = %s\nListenPort = %d\n\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32", private, port, p.PublicKey, p.TunnelIP)
+	fmt.Fprintf(&conf, "[Interface]\nPrivateKey = %s\nListenPort = %d\n\n[Peer]\nPublicKey = %s\n", private, port, p.PublicKey)
+	if config.EnablePSK {
+		psk, e := r.psk(p.DeviceID, true)
+		if e != nil {
+			return "", e
+		}
+		fmt.Fprintf(&conf, "PresharedKey = %s\n", psk)
+	}
+	fmt.Fprintf(&conf, "AllowedIPs = %s/32", p.TunnelIP)
 	for _, prefix := range p.SitePrefixes {
 		fmt.Fprintf(&conf, ", %s", prefix)
 	}
@@ -343,7 +351,7 @@ func (r *Runtime) applyMapped(ctx context.Context, d *domain.WireGuardPolicy) er
 	kept := []mappedRecord{}
 	for _, row := range rows {
 		p, ok := wanted[row.Port]
-		if ok && reflect.DeepEqual(row.Peer, p) && row.Config.MTU == d.Config.MTU && row.Config.TunnelNetwork == d.Config.TunnelNetwork && r.verifyMappedRow(ctx, row) == nil {
+		if ok && reflect.DeepEqual(row.Peer, p) && row.Config.MTU == d.Config.MTU && row.Config.TunnelNetwork == d.Config.TunnelNetwork && row.Config.EnablePSK == d.Config.EnablePSK && row.Config.PSKGeneration == d.Config.PSKGeneration && r.verifyMappedRow(ctx, row) == nil {
 			row.Config = d.Config
 			kept = append(kept, row)
 			delete(wanted, row.Port)

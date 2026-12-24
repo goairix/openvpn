@@ -284,9 +284,10 @@ func compileResourceIDsForPolicy(
 	ids []string,
 	input model.CompileInput,
 	activeSites map[string]model.SitePolicy,
-) ([]netip.Prefix, []valueobject.PortDestination, []netip.Prefix, error) {
+) ([]netip.Prefix, []valueobject.PortDestination, []netip.Prefix, []netip.Prefix, error) {
 	destinations := make([]netip.Prefix, 0, len(ids))
 	var portRules []valueobject.PortDestination
+	var icmpDests []netip.Prefix
 	allPrefixes := make([]netip.Prefix, 0, len(ids))
 	for _, id := range ids {
 		siteID := input.ResourceSites[id]
@@ -314,18 +315,22 @@ func compileResourceIDsForPolicy(
 		rules := input.ResourcePorts[id]
 		for _, rule := range rules {
 			if err := rule.Validate(); err != nil {
-				return nil, nil, nil, accesserr.ErrInvalidPortRule.WithMessageWrap(err.Error(), err)
+				return nil, nil, nil, nil, accesserr.ErrInvalidPortRule.WithMessageWrap(err.Error(), err)
 			}
 		}
+		allowICMP := input.ResourceMetadata[id].AllowICMP
 		for _, real := range effectiveResourcePrefixes(id, input.Resources, input.ResourceDomains, input.ResolvedDomains, siteID, site) {
 			access, err := site.AccessPrefix(real)
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, nil, err
 			}
 			allPrefixes = append(allPrefixes, access)
 			if len(rules) == 0 {
 				destinations = append(destinations, access)
 				continue
+			}
+			if allowICMP {
+				icmpDests = append(icmpDests, access)
 			}
 			for _, rule := range rules {
 				portRules = append(portRules, valueobject.PortDestination{
@@ -345,7 +350,14 @@ func compileResourceIDsForPolicy(
 		}
 		filteredL4 = append(filteredL4, rule)
 	}
-	return compactedL3, compactPortDestinations(filteredL4), compactPrefixes(allPrefixes), nil
+	var filteredICMP []netip.Prefix
+	for _, p := range compactPrefixes(icmpDests) {
+		if prefixCoveredByAny(p, compactedL3) {
+			continue
+		}
+		filteredICMP = append(filteredICMP, p)
+	}
+	return compactedL3, compactPortDestinations(filteredL4), filteredICMP, compactPrefixes(allPrefixes), nil
 }
 
 // BuildSnapshot evaluates direct and inherited grants (including dynamic conditions) for every enabled credential,
@@ -421,6 +433,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 	type compiledAccess struct {
 		l3     []netip.Prefix
 		l4     []valueobject.PortDestination
+		icmp   []netip.Prefix
 		routes []netip.Prefix
 	}
 	userEntries := make(map[string][]grantedResourceEntry, len(input.Users))
@@ -438,7 +451,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 
 		// Routes stay stable across temporary conditions so clients do not churn routes;
 		// nftables DevicePolicy enforces the active condition set packet-by-packet.
-		_, _, allRoutes, err := compileResourceIDsForPolicy(distinctResourceIDs(entries), input, activeSites)
+		_, _, _, allRoutes, err := compileResourceIDsForPolicy(distinctResourceIDs(entries), input, activeSites)
 		if err != nil {
 			return model.PolicySnapshot{}, err
 		}
@@ -464,11 +477,11 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			}
 			slices.Sort(activeIDs)
 			activeIDs = slices.Compact(activeIDs)
-			l3, l4, _, err := compileResourceIDsForPolicy(activeIDs, input, activeSites)
+			l3, l4, icmp, _, err := compileResourceIDsForPolicy(activeIDs, input, activeSites)
 			if err != nil {
 				return model.PolicySnapshot{}, err
 			}
-			userBaseAccess[user.ID] = compiledAccess{l3: l3, l4: l4, routes: allRoutes}
+			userBaseAccess[user.ID] = compiledAccess{l3: l3, l4: l4, icmp: icmp, routes: allRoutes}
 		} else {
 			userBaseAccess[user.ID] = compiledAccess{routes: allRoutes}
 		}
@@ -490,7 +503,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 		if device.SiteID != "" || !device.Enabled || device.Pending || device.Revoked || !protocolEnabled(device) || !enabled {
 			continue
 		}
-		l3, l4 := base.l3, base.l4
+		l3, l4, icmp := base.l3, base.l4, base.icmp
 		if userHasSourceCond[device.UserID] {
 			endpoint := input.DeviceEndpoints[device.ID]
 			entries := userEntries[device.UserID]
@@ -507,7 +520,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			slices.Sort(activeIDs)
 			activeIDs = slices.Compact(activeIDs)
 			var err error
-			l3, l4, _, err = compileResourceIDsForPolicy(activeIDs, input, activeSites)
+			l3, l4, icmp, _, err = compileResourceIDsForPolicy(activeIDs, input, activeSites)
 			if err != nil {
 				return model.PolicySnapshot{}, err
 			}
@@ -532,15 +545,17 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 		if !tunnelIPv6.IsValid() {
 			l3 = filterIPv4Prefixes(l3)
 			l4 = filterIPv4PortRules(l4)
+			icmp = filterIPv4Prefixes(icmp)
 		}
 		snapshot.Devices = append(snapshot.Devices, model.DevicePolicy{
-			Protocol:     device.Protocol,
-			TunnelIP:     device.TunnelIP,
-			TunnelIPv6:   tunnelIPv6,
-			Destinations: l3,
-			PortRules:    l4,
-			DownlinkKbps: downKbps,
-			UplinkKbps:   upKbps,
+			Protocol:         device.Protocol,
+			TunnelIP:         device.TunnelIP,
+			TunnelIPv6:       tunnelIPv6,
+			Destinations:     l3,
+			PortRules:        l4,
+			ICMPDestinations: icmp,
+			DownlinkKbps:     downKbps,
+			UplinkKbps:       upKbps,
 		})
 	}
 	if snapshot.WireGuard != nil && snapshot.WireGuard.Config.Enabled {

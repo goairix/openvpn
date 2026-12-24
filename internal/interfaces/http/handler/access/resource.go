@@ -39,6 +39,7 @@ func (h *ResourceHandler) Save(w http.ResponseWriter, r *http.Request, actorID s
 		MaxGrantTTLHours int
 		RequireStepUp    bool
 		GatewayGroupID   string
+		AllowICMP        bool
 	}
 	if !decodeStrictJSON(w, r, &input) {
 		return false
@@ -51,6 +52,7 @@ func (h *ResourceHandler) Save(w http.ResponseWriter, r *http.Request, actorID s
 		MaxGrantTTLHours: input.MaxGrantTTLHours,
 		RequireStepUp:    input.RequireStepUp,
 		GatewayGroupID:   input.GatewayGroupID,
+		AllowICMP:        input.AllowICMP,
 	}
 	_, err := h.svc.Save(r.Context(), actorID, command.SaveResourceCommand{
 		ID:             r.PathValue("id"),

@@ -47,6 +47,20 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 		respond(w, map[string]string{"Profile": profile}, err)
 	})
 	mux.HandleFunc("GET /wireguard/peers", func(w http.ResponseWriter, q *http.Request) { rows, err := r.Peers(q.Context()); respond(w, rows, err) })
+	mux.HandleFunc("POST /wireguard/psk/rotate", func(w http.ResponseWriter, q *http.Request) {
+		var input struct {
+			DeviceID string `json:"DeviceID"`
+		}
+		if q.Body != nil {
+			dec := json.NewDecoder(http.MaxBytesReader(w, q.Body, 64<<10))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&input); err != nil && err != io.EOF {
+				respond(w, nil, fmt.Errorf("invalid WireGuard PSK rotate request"))
+				return
+			}
+		}
+		respond(w, struct{}{}, r.RotatePSK(q.Context(), input.DeviceID))
+	})
 }
 
 // Client reuses the restricted local gateway transport; it is never an external WireGuard API.
@@ -75,4 +89,10 @@ func (c Client) Peers(ctx context.Context) ([]PeerStatus, error) {
 	var out []PeerStatus
 	err := c.Socket.Do(ctx, "GET", "/wireguard/peers", nil, &out)
 	return out, err
+}
+func (c Client) RotatePSK(ctx context.Context, deviceID string) error {
+	if deviceID != "" && !identityName.MatchString(deviceID) {
+		return fmt.Errorf("invalid identity")
+	}
+	return c.Socket.Do(ctx, "POST", "/wireguard/psk/rotate", map[string]string{"DeviceID": deviceID}, &struct{}{})
 }

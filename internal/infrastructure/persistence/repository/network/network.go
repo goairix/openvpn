@@ -469,6 +469,8 @@ func fromDomainWireGuard(c domain.WireGuardConfig) netmodel.WireGuardConfig {
 		MTU:             c.MTU,
 		SplitDNS:        slices.Clone(c.SplitDNS),
 		SplitDNSDomains: slices.Clone(c.SplitDNSDomains),
+		EnablePSK:       c.EnablePSK,
+		PSKGeneration:   c.PSKGeneration,
 	}
 }
 
@@ -488,6 +490,8 @@ func toDomainWireGuard(c netmodel.WireGuardConfig) domain.WireGuardConfig {
 		MTU:             c.MTU,
 		SplitDNS:        slices.Clone(c.SplitDNS),
 		SplitDNSDomains: slices.Clone(c.SplitDNSDomains),
+		EnablePSK:       c.EnablePSK,
+		PSKGeneration:   c.PSKGeneration,
 	}
 }
 

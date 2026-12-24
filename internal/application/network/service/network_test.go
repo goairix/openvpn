@@ -42,7 +42,7 @@ func TestSiteMappingPortReservedUntilConfirmedDeletion(t *testing.T) {
 		return domain.Snapshot{Version: v}, nil
 	})
 	repo := netrepo.NewRepository(committer, db)
-	wgSvc := NewWireGuardConfigService(repo, committer)
+	wgSvc := NewWireGuardConfigService(repo, committer, nil)
 	siteSvc := NewSiteService(repo, repo, netsvc.NewTopologyValidator(), committer, sharedadapter.NewCryptoIDGenerator())
 
 	if err := wgSvc.Save(ctx, "local:admin", netmodel.WireGuardConfig{

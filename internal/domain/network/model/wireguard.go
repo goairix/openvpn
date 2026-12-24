@@ -21,6 +21,10 @@ type WireGuardConfig struct {
 	MTU             int
 	SplitDNS        []netip.Addr `json:",omitempty"`
 	SplitDNSDomains []string     `json:",omitempty"`
+	// EnablePSK activates per-peer post-quantum PresharedKey generation on the gateway (never stored in control plane DB).
+	EnablePSK bool `json:",omitempty"`
+	// PSKGeneration monotonically increments on each admin-triggered PSK rotation to force gateway sync & client re-download.
+	PSKGeneration uint64 `json:",omitempty"`
 }
 
 // EffectiveMappingPorts returns the configured mapping UDP port pool or default 52000–52199.

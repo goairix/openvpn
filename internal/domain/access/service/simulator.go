@@ -30,6 +30,9 @@ func SimulateAccess(
 		return model.SimulationResult{}, accesserr.ErrInvalidTargetIP
 	}
 	proto := strings.ToLower(strings.TrimSpace(req.Protocol))
+	if proto == "icmpv6" {
+		proto = "icmp"
+	}
 	switch proto {
 	case "", "icmp":
 		if req.Port != 0 {
@@ -162,6 +165,7 @@ func SimulateAccess(
 	var (
 		l3Open            bool
 		l4Matched         bool
+		icmpAllowed       bool
 		allowedPorts      []valueobject.PortRule
 		mappedHint        string
 		mappedSite        model.SiteView
@@ -268,7 +272,8 @@ func SimulateAccess(
 					continue
 				}
 
-				portMatched := matchPortRules(rules, proto, req.Port)
+				allowICMP := simCtx.ResourceMetadata[resID].AllowICMP
+				portMatched := matchPortRules(rules, proto, req.Port) || (proto == "icmp" && allowICMP)
 				condOK, condReason := EvaluateCondition(g.Condition, now, req.SourceIP, simCtx.CountryLookup)
 				stepUpReq := simCtx.GlobalRequireStepUp || groupRequireStep || simCtx.ResourceMetadata[resID].RequireStepUp
 				mg := model.MatchedGrant{
@@ -331,6 +336,9 @@ func SimulateAccess(
 				if len(rules) == 0 {
 					l3Open = true
 				} else {
+					if allowICMP {
+						icmpAllowed = true
+					}
 					for _, r := range rules {
 						if !slices.Contains(allowedPorts, r) {
 							allowedPorts = append(allowedPorts, r)
@@ -411,6 +419,10 @@ func SimulateAccess(
 		if l3Open {
 			result.Allowed = true
 			result.Reason = "放行：命中全协议资源授权（包含 ICMP）"
+		} else if icmpAllowed {
+			result.Allowed = true
+			result.AllowedPorts = allowedPorts
+			result.Reason = "放行：命中资源显式开启的 ICMP/Ping 诊断策略"
 		} else {
 			result.Allowed = false
 			result.AllowedPorts = allowedPorts

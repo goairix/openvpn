@@ -16,9 +16,10 @@ import (
 	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
 )
 
@@ -48,7 +49,7 @@ func ProvideOpenVPNNormalizer() netapp.OpenVPNConfigNormalizer {
 }
 
 type openVPNRuntimeAdapter struct {
-	gw        *dataplane.Client
+	gw        *firewall.Client
 	vpnClient vpn.Client
 }
 
@@ -76,8 +77,24 @@ func (a openVPNRuntimeAdapter) ConfigReady(ctx context.Context) error {
 var _ instance.Config
 
 // ProvideOpenVPNRuntimePort adapts gateway and vpn clients to OpenVPNRuntimeConfigPort.
-func ProvideOpenVPNRuntimePort(gw *dataplane.Client, vpnClient vpn.Client) netapp.OpenVPNRuntimeConfigPort {
+func ProvideOpenVPNRuntimePort(gw *firewall.Client, vpnClient vpn.Client) netapp.OpenVPNRuntimeConfigPort {
 	return openVPNRuntimeAdapter{gw: gw, vpnClient: vpnClient}
+}
+
+type wireGuardPSKRotatorAdapter struct {
+	wg wireguard.Client
+}
+
+func (a wireGuardPSKRotatorAdapter) RotatePSK(ctx context.Context, deviceID string) error {
+	return a.wg.RotatePSK(ctx, deviceID)
+}
+
+// ProvideWireGuardPSKRotator adapts wireguard.Client to WireGuardPSKRotator.
+func ProvideWireGuardPSKRotator(wg wireguard.Client) netapp.WireGuardPSKRotator {
+	if wg.Socket == nil {
+		return nil
+	}
+	return wireGuardPSKRotatorAdapter{wg: wg}
 }
 
 // ProvideOpenVPNConfigService constructs the OpenVPN configuration service.
@@ -111,6 +128,7 @@ var NetworkModuleSet = wire.NewSet(
 	ProvideTopologyValidator,
 	ProvideOpenVPNNormalizer,
 	ProvideOpenVPNRuntimePort,
+	ProvideWireGuardPSKRotator,
 	ProvideOpenVPNConfigService,
 	nethandler.NewOpenVPNHandler,
 	netapp.NewQoSService,

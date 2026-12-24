@@ -273,7 +273,15 @@ func (r *Runtime) applyDirect(ctx context.Context, d *domain.WireGuardPolicy) er
 		if public != p.PublicKey {
 			return fmt.Errorf("WireGuard public identity does not match stored key")
 		}
-		fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32", p.PublicKey, p.TunnelIP)
+		fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\n", p.PublicKey)
+		if d.Config.EnablePSK {
+			psk, e := r.psk(p.DeviceID, true)
+			if e != nil {
+				return e
+			}
+			fmt.Fprintf(&b, "PresharedKey = %s\n", psk)
+		}
+		fmt.Fprintf(&b, "AllowedIPs = %s/32", p.TunnelIP)
 		if p.TunnelIPv6.IsValid() && p.TunnelIPv6.Is6() {
 			fmt.Fprintf(&b, ", %s/128", p.TunnelIPv6)
 		}
@@ -465,6 +473,32 @@ func (r *Runtime) verifyDirect(ctx context.Context, d *domain.WireGuardPolicy) e
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			return fmt.Errorf("WireGuard allowed-ips mismatch")
+		}
+	}
+	if d.Config.EnablePSK {
+		pskOut, err := r.run(ctx, "wg", "show", interfaceName, "preshared-keys")
+		if err != nil {
+			return err
+		}
+		actualPSK := map[string]string{}
+		for _, line := range strings.Split(strings.TrimSpace(string(pskOut)), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.Fields(line)
+			if len(parts) < 2 {
+				return fmt.Errorf("invalid WireGuard preshared-keys response")
+			}
+			actualPSK[parts[0]] = parts[1]
+		}
+		for _, peer := range d.Peers {
+			wantPSK, err := r.psk(peer.DeviceID, false)
+			if err != nil {
+				return err
+			}
+			if actualPSK[peer.PublicKey] != wantPSK {
+				return fmt.Errorf("WireGuard preshared-key mismatch")
+			}
 		}
 	}
 	routes, err := r.routes(ctx)

@@ -78,6 +78,13 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		if len(v6Dests) > 0 {
 			writePrefixSet(&rules, fmt.Sprintf("device_%d_v6", n), "ipv6_addr", v6Dests)
 		}
+		v4ICMP, v6ICMP := splitPrefixesByFamily(d.ICMPDestinations)
+		if len(v4ICMP) > 0 {
+			writePrefixSet(&rules, fmt.Sprintf("device_%d_icmp", n), "ipv4_addr", v4ICMP)
+		}
+		if len(v6ICMP) > 0 {
+			writePrefixSet(&rules, fmt.Sprintf("device_%d_icmp_v6", n), "ipv6_addr", v6ICMP)
+		}
 	}
 	for _, hook := range []string{"input", "output"} {
 		fmt.Fprintf(&rules, " chain vpn_%s { type filter hook %s priority -5; policy accept;\n", hook, hook)
@@ -112,7 +119,8 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		for n, d := range snapshot.Devices {
 			v4Dests, _ := splitPrefixesByFamily(d.Destinations)
 			v4Ports, _ := splitPortRulesByFamily(d.PortRules)
-			if len(v4Dests) == 0 && len(v4Ports) == 0 {
+			v4ICMP, _ := splitPrefixesByFamily(d.ICMPDestinations)
+			if len(v4Dests) == 0 && len(v4Ports) == 0 && len(v4ICMP) == 0 {
 				continue
 			}
 			for j, site := range snapshot.Sites {
@@ -123,6 +131,10 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				if len(v4Dests) > 0 {
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d %s\n", source, target, d.TunnelIP, j, n, allowVerdict)
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
+				}
+				if len(v4ICMP) > 0 {
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d_icmp ip protocol icmp icmp type echo-request %s\n", source, target, d.TunnelIP, j, n, allowVerdict)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d_icmp ip protocol icmp icmp type echo-reply accept\n", target, source, d.TunnelIP, j, n)
 				}
 				for _, pr := range v4Ports {
 					ports := formatNFTPort(pr.From, pr.To)
@@ -152,11 +164,12 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	}
 	rules.WriteString(" iifname \"wgm-*\" drop\n oifname \"wgm-*\" drop\n")
 	for n, d := range snapshot.Devices {
-		if len(d.Destinations) == 0 && len(d.PortRules) == 0 {
+		if len(d.Destinations) == 0 && len(d.PortRules) == 0 && len(d.ICMPDestinations) == 0 {
 			continue
 		}
 		v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
 		v4Ports, v6Ports := splitPortRulesByFamily(d.PortRules)
+		v4ICMP, v6ICMP := splitPrefixesByFamily(d.ICMPDestinations)
 		iface := interfaces.name(d.Protocol)
 		if d.UplinkKbps > 0 {
 			kbytes, burst := uplinkRateParams(d.UplinkKbps)
@@ -169,6 +182,10 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d %s\n", iface, d.TunnelIP, n, allowVerdict)
 			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
 		}
+		if len(v4ICMP) > 0 {
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d_icmp ip protocol icmp icmp type echo-request %s\n", iface, d.TunnelIP, n, allowVerdict)
+			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d_icmp ip protocol icmp icmp type echo-reply accept\n", iface, d.TunnelIP, n)
+		}
 		for _, pr := range v4Ports {
 			ports := formatNFTPort(pr.From, pr.To)
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr %s %s dport %s %s\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports, allowVerdict)
@@ -178,6 +195,10 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			if len(v6Dests) > 0 {
 				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s ip6 daddr @device_%d_v6 %s\n", iface, d.TunnelIPv6, n, allowVerdict)
 				fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip6 daddr %s ip6 saddr @device_%d_v6 accept\n", iface, d.TunnelIPv6, n)
+			}
+			if len(v6ICMP) > 0 {
+				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s ip6 daddr @device_%d_icmp_v6 ip6 nexthdr icmpv6 icmpv6 type echo-request %s\n", iface, d.TunnelIPv6, n, allowVerdict)
+				fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip6 daddr %s ip6 saddr @device_%d_icmp_v6 ip6 nexthdr icmpv6 icmpv6 type echo-reply accept\n", iface, d.TunnelIPv6, n)
 			}
 			for _, pr := range v6Ports {
 				ports := formatNFTPort(pr.From, pr.To)
@@ -193,17 +214,25 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	if snapshot.NAT {
 		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
 		for n, d := range snapshot.Devices {
-			if (len(d.Destinations) == 0 && len(d.PortRules) == 0) || d.Protocol == domain.ProtocolWireGuard {
+			if (len(d.Destinations) == 0 && len(d.PortRules) == 0 && len(d.ICMPDestinations) == 0) || d.Protocol == domain.ProtocolWireGuard {
 				continue
 			}
 			v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
 			v4Ports, v6Ports := splitPortRulesByFamily(d.PortRules)
+			v4ICMP, v6ICMP := splitPrefixesByFamily(d.ICMPDestinations)
 			if len(v4Dests) > 0 {
 				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
 				for _, iface := range managedNames {
 					fmt.Fprintf(&rules, " oifname != %q", iface)
 				}
 				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
+			}
+			if len(v4ICMP) > 0 {
+				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+				for _, iface := range managedNames {
+					fmt.Fprintf(&rules, " oifname != %q", iface)
+				}
+				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr @device_%d_icmp ip protocol icmp masquerade\n", d.TunnelIP, n)
 			}
 			for _, pr := range v4Ports {
 				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
@@ -219,6 +248,13 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 						fmt.Fprintf(&rules, " oifname != %q", iface)
 					}
 					fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip6 saddr %s ip6 daddr @device_%d_v6 masquerade\n", d.TunnelIPv6, n)
+				}
+				if len(v6ICMP) > 0 {
+					fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+					for _, iface := range managedNames {
+						fmt.Fprintf(&rules, " oifname != %q", iface)
+					}
+					fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip6 saddr %s ip6 daddr @device_%d_icmp_v6 ip6 nexthdr icmpv6 masquerade\n", d.TunnelIPv6, n)
 				}
 				for _, pr := range v6Ports {
 					fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
