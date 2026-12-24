@@ -1,7 +1,7 @@
 # M2：网络与数据面高级能力详细设计规格
 
 **日期**：2026-12-24
-**状态**：待评审（Draft for Review）
+**状态**：已实现并完成本地回归验证（Verified — Linux 实机与 PostgreSQL 合同测试待实机补测）
 **所属路线图**：[2026-12-24-enterprise-evolution-roadmap.md](2026-12-24-enterprise-evolution-roadmap.md)（Milestone 2）
 **前置基线**：已完成 M1 零信任访问治理（`004_zero_trust_governance.sql`、`SyncDynamicPolicy` 无风暴动态发布、离线 GeoIP 匹配器、Webhook 告警体系）。
 **覆盖需求**：
