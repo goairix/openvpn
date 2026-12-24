@@ -32,6 +32,7 @@ type AdminApp struct {
 	Runtime               *gwapp.RuntimeService
 	Directory             *idapp.DirectoryService
 	FQDNResolver          *accessapp.FQDNResolverService
+	FlowLogs              *obsapp.FlowLogService
 	HistoryMetrics        *obsapp.HistoryMetricsService
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	Telemetry             obsapp.LiveTelemetrySource
@@ -49,6 +50,7 @@ func NewAdminApp(
 	runtime *gwapp.RuntimeService,
 	directory *idapp.DirectoryService,
 	fqdnResolver *accessapp.FQDNResolverService,
+	flowLogs *obsapp.FlowLogService,
 	historyMetrics *obsapp.HistoryMetricsService,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	telemetry obsapp.LiveTelemetrySource,
@@ -64,6 +66,7 @@ func NewAdminApp(
 		Runtime:               runtime,
 		Directory:             directory,
 		FQDNResolver:          fqdnResolver,
+		FlowLogs:              flowLogs,
 		HistoryMetrics:        historyMetrics,
 		HistoryMetricsHandler: historyMetricsHandler,
 		Telemetry:             telemetry,
@@ -116,6 +119,12 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.FQDNResolver.RunLoop(runCtx)
 	}()
 
+	flowDone := make(chan struct{})
+	go func() {
+		defer close(flowDone)
+		a.FlowLogs.RunLoop(runCtx)
+	}()
+
 	obsDone := make(chan struct{})
 	go func() {
 		defer close(obsDone)
@@ -148,6 +157,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-reconcileDone
 		<-syncDone
 		<-fqdnDone
+		<-flowDone
 		<-obsDone
 		<-metricsDone
 		a.Notifier.Wait()

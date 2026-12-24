@@ -55,6 +55,7 @@ type State struct {
 	AccessTemplates   map[string]AccessTemplate `json:",omitempty"`
 	FQDN              *FQDNConfig               `json:",omitempty"`
 	QoS               *QoSPolicy                `json:",omitempty"`
+	FlowAudit         *FlowAuditConfig          `json:",omitempty"`
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
@@ -350,6 +351,12 @@ type DevicePolicy struct {
 	UplinkKbps   uint32            `json:",omitempty"`
 }
 
+// FlowAuditConfig controls nftables NFLOG connection-level flow logging.
+type FlowAuditConfig struct {
+	Mode          string `json:",omitempty"` // "off", "deny", "all"
+	RetentionDays int    `json:",omitempty"`
+}
+
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
 type Snapshot struct {
 	WireGuard *WireGuardPolicy `json:",omitempty"`
@@ -357,5 +364,6 @@ type Snapshot struct {
 	Version   uint64
 	Devices   []DevicePolicy
 	// NAT applies IPv4 masquerading to authorized tunneled traffic.
-	NAT bool `json:",omitempty"`
+	NAT           bool   `json:",omitempty"`
+	FlowAuditMode string `json:",omitempty"`
 }

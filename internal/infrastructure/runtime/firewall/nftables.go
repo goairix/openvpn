@@ -54,6 +54,22 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		fmt.Fprintf(&rules, "delete table inet %s\n", managedTable)
 	}
 	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n set isolated { type ipv4_addr; }\n", managedTable, snapshot.Version, digest)
+	logDeny := snapshot.FlowAuditMode == "deny" || snapshot.FlowAuditMode == "all"
+	logAllow := snapshot.FlowAuditMode == "all"
+	if logAllow {
+		rules.WriteString(" chain log_allow {\n ct state new limit rate 200/second log prefix \"vpn-allow \" group 10 snaplen 64\n accept\n }\n")
+	}
+	if logDeny {
+		rules.WriteString(" chain log_deny {\n ct state new limit rate 50/second log prefix \"vpn-deny \" group 10 snaplen 64\n drop\n }\n")
+	}
+	allowVerdict := "accept"
+	if logAllow {
+		allowVerdict = "jump log_allow"
+	}
+	denyVerdict := "drop"
+	if logDeny {
+		denyVerdict = "jump log_deny"
+	}
 	for n, d := range snapshot.Devices {
 		if len(d.Destinations) > 0 {
 			writePrefixSet(&rules, fmt.Sprintf("device_%d", n), d.Destinations)
@@ -96,17 +112,17 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 					target = domain.MappingInterface(site.MappingPort)
 				}
 				if len(d.Destinations) > 0 {
-					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d accept\n", source, target, d.TunnelIP, j, n)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d %s\n", source, target, d.TunnelIP, j, n, allowVerdict)
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
 				}
 				for _, pr := range d.PortRules {
 					ports := formatNFTPort(pr.From, pr.To)
-					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr %s %s dport %s accept\n", source, target, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr %s %s dport %s %s\n", source, target, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports, allowVerdict)
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr %s %s sport %s accept\n", target, source, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports)
 				}
 			}
 		}
-		rules.WriteString(" drop\n }\n")
+		fmt.Fprintf(&rules, " %s\n }\n", denyVerdict)
 	}
 	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
 	for _, from := range managedNames {
@@ -135,17 +151,17 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", iface, d.TunnelIP, kbytes, burst)
 		}
 		if len(d.Destinations) > 0 {
-			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, d.TunnelIP, n)
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d %s\n", iface, d.TunnelIP, n, allowVerdict)
 			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
 		}
 		for _, pr := range d.PortRules {
 			ports := formatNFTPort(pr.From, pr.To)
-			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr %s %s dport %s accept\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports)
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr %s %s dport %s %s\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports, allowVerdict)
 			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr %s %s sport %s accept\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports)
 		}
 	}
 	for _, iface := range managedNames {
-		fmt.Fprintf(&rules, " iifname %q drop\n oifname %q drop\n", iface, iface)
+		fmt.Fprintf(&rules, " iifname %q %s\n oifname %q drop\n", iface, denyVerdict, iface)
 	}
 	rules.WriteString(" }\n")
 	if snapshot.NAT {

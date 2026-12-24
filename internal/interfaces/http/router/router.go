@@ -52,6 +52,7 @@ type Deps struct {
 	AuditHandler          *obshandler.AuditHandler
 	AlertHandler          *obshandler.AlertHandler
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
+	FlowHandler           *obshandler.FlowHandler
 	StateHandler          *statehandler.Handler
 }
 
@@ -209,6 +210,16 @@ func New(d Deps) http.Handler {
 		d.AlertHandler.Save(w, r, middleware.Principal(r).ID)
 	})
 	route("POST /api/alerts/test", d.AlertHandler.Test)
+	if d.FlowHandler != nil {
+		route("GET /api/flow-audit/config", d.FlowHandler.ReadConfig)
+		route("PUT /api/flow-audit/config", func(w http.ResponseWriter, r *http.Request) {
+			if d.FlowHandler.SaveConfig(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/flow-logs", d.FlowHandler.Query)
+		route("GET /api/flow-logs/export", d.FlowHandler.Export)
+	}
 	route("DELETE /api/users/{id}/mfa", func(w http.ResponseWriter, r *http.Request) {
 		actorID := middleware.Principal(r).ID
 		targetID := r.PathValue("id")

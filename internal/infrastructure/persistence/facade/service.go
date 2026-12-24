@@ -140,6 +140,9 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 		ActiveStepUp:        inputs.ActiveStepUp,
 	})
 	snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
+	if state.FlowAudit != nil && (state.FlowAudit.Mode == "deny" || state.FlowAudit.Mode == "all") {
+		snapshot.FlowAuditMode = state.FlowAudit.Mode
+	}
 	return snapshot, err
 }
 

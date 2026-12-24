@@ -2,6 +2,8 @@
 package modules
 
 import (
+	"context"
+
 	"github.com/google/wire"
 
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
@@ -10,15 +12,19 @@ import (
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
 	gwrepo "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	gwsvc "github.com/goairix/openvpn/internal/domain/gateway/service"
+	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsport "github.com/goairix/openvpn/internal/domain/observability/port"
 	obsrepoContract "github.com/goairix/openvpn/internal/domain/observability/repository"
 	obssvc "github.com/goairix/openvpn/internal/domain/observability/service"
+	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
 	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
+	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 )
 
@@ -45,6 +51,48 @@ func ProvideWebhookDispatcher(notifier *notify.Dispatcher) obsport.AlertDispatch
 // ProvideSessionHistoryRepository constructs the session history repository over the SQL store.
 func ProvideSessionHistoryRepository(db *store.Store) obsrepoContract.SessionHistoryRepository {
 	return obsrepo.NewSessionHistoryRepository(db)
+}
+
+type gatewayFlowReaderAdapter struct {
+	gw *dataplane.Client
+}
+
+func (a gatewayFlowReaderAdapter) FetchFlows(ctx context.Context, afterSeq uint64, limit int) ([]obsmodel.GatewayFlowEvent, uint64, error) {
+	events, nextSeq, err := flowlog.Fetch(ctx, a.gw, afterSeq, limit)
+	if err != nil {
+		return nil, afterSeq, err
+	}
+	out := make([]obsmodel.GatewayFlowEvent, len(events))
+	for i, ev := range events {
+		out[i] = obsmodel.GatewayFlowEvent{
+			Seq:         ev.Seq,
+			BucketStart: ev.BucketStart,
+			Action:      ev.Action,
+			Protocol:    ev.Protocol,
+			SrcIP:       ev.SrcIP.String(),
+			DstIP:       ev.DstIP.String(),
+			DstPort:     ev.DstPort,
+			Hits:        ev.Hits,
+			FirstSeen:   ev.FirstSeen,
+			LastSeen:    ev.LastSeen,
+		}
+	}
+	return out, nextSeq, nil
+}
+
+// ProvideFlowLogRepository constructs the connection flow log repository.
+func ProvideFlowLogRepository(db *store.Store, committer *uow.PolicyCommitter) obsrepoContract.FlowLogRepository {
+	return obsrepo.NewFlowLogRepository(db, committer)
+}
+
+// ProvideFlowLogService constructs the connection flow log collection and query service.
+func ProvideFlowLogService(
+	repo obsrepoContract.FlowLogRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	gw *dataplane.Client,
+	clock sharedport.Clock,
+) *obsapp.FlowLogService {
+	return obsapp.NewFlowLogService(repo, policyUOW, gatewayFlowReaderAdapter{gw: gw}, clock)
 }
 
 // ProvideHistoryMetricsService constructs the HistoryMetricsService (telemetry source is supplied at loop runtime to keep DI acyclic).
@@ -78,5 +126,8 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvideSessionHistoryRepository,
 	ProvideHistoryMetricsService,
 	obshandler.NewHistoryMetricsHandler,
+	ProvideFlowLogRepository,
+	ProvideFlowLogService,
+	obshandler.NewFlowHandler,
 	ProvideTelemetryCollector,
 )

@@ -219,6 +219,12 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 		case "alerts.configure":
 			entry.Operation = "更新 Webhook 告警配置"
 			entry.Target = "告警配置"
+		case "flow_audit.configure":
+			entry.Operation = "更新流量日志审计策略"
+			entry.Target = "流量审计"
+			if params["mode"] != "" {
+				entry.Detail = "采集模式：" + params["mode"] + "；保留天数：" + params["retention"] + " 天"
+			}
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {

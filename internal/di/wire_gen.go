@@ -169,12 +169,15 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	auditHandler := observability.NewAuditHandler(auditService)
 	alertHandler := observability.NewAlertHandler(alertService)
 	historyMetricsHandler := observability.NewHistoryMetricsHandler(historyMetricsService)
+	flowLogRepository := modules.ProvideFlowLogRepository(store, policyCommitter)
+	flowLogService := modules.ProvideFlowLogService(flowLogRepository, policyUnitOfWork, client, clock)
+	flowHandler := observability.NewFlowHandler(flowLogService)
 	portalViewRepository := modules.ProvidePortalViewRepository(policyCommitter)
 	portalViewService := modules.ProvidePortalViewService(portalViewRepository, auditService, directoryService, publishCoordinator, deviceService)
 	handler := state.NewHandler(portalViewService)
-	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, handler)
+	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, flowHandler, handler)
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
-	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, fqdnResolverService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, dispatcher, metricsToken, metricsListener, owner)
+	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, fqdnResolverService, flowLogService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, dispatcher, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }

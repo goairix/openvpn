@@ -11,6 +11,7 @@ import (
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/qos"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
@@ -50,11 +51,14 @@ func serve(iface, socket, instanceDir, publicHost string) error {
 			domain.ProtocolWireGuard: wireGuardInterface,
 		}, qos.DeviceRatesFromSnapshot(snap))
 	}
+	flowAgg := flowlog.NewAggregator(flowlog.DefaultMaxEntries)
 	mux := http.NewServeMux()
 	firewall.Register(mux)
 	runtime.Register(mux)
 	wg.Register(mux)
+	flowAgg.Register(mux)
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	go runtime.RefreshCRL(ctx)
+	go flowlog.StartReader(ctx, flowAgg)
 	return gateway.Serve(ctx, socket, mux)
 }
