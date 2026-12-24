@@ -11,6 +11,7 @@ import { GrantForm } from '@/pages/resources/GrantForm'
 import { GrantsTable } from '@/pages/resources/GrantsTable'
 import { PolicySimulator } from '@/pages/resources/PolicySimulator'
 import { ResourceForm, type ResourceDraft } from '@/pages/resources/ResourceForm'
+import { ResourceGroupsPanel } from '@/pages/resources/ResourceGroupsPanel'
 
 const formatPortRule = (rule: PortRule) =>
   rule.From === rule.To
@@ -23,12 +24,14 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<ResourceDraft>()
   const [grantOpen, setGrantOpen] = useState(false)
+  const [groupOpen, setGroupOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   const { act, error, busy, clear } = useAction()
   const state = data?.Data
   const names = state?.ResourceNames || {}
   const resources = Object.entries(state?.Resources || {})
   const resourcesTab = tab === 'resources'
+  const groupsTab = tab === 'groups'
 
   function edit(resource: ResourceDraft) {
     clear()
@@ -41,10 +44,29 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     .map(([id, addresses]) => {
       const siteID = state?.ResourceSites?.[id] || ''
       const ports = state?.ResourcePorts?.[id] || []
+      const meta = state?.ResourceMetadata?.[id]
       return {
         id,
         cells: [
-          <strong>{names[id] || id}</strong>,
+          <div>
+            <strong>{names[id] || id}</strong>
+            {meta?.Description && (
+              <div>
+                <Typography.Text type="secondary">{meta.Description}</Typography.Text>
+              </div>
+            )}
+            {meta?.Tags?.length || meta?.Requestable || meta?.RequireStepUp ? (
+              <Space size={4} wrap style={{ marginTop: 4 }}>
+                {(meta?.Tags || []).map((t) => (
+                  <Tag color="geekblue" key={t}>
+                    {t}
+                  </Tag>
+                ))}
+                {meta?.Requestable && <Tag color="green">可申请</Tag>}
+                {meta?.RequireStepUp && <Tag color="volcano">需 Step-Up</Tag>}
+              </Space>
+            ) : null}
+          </div>,
           state?.SiteNames?.[siteID] || '公网网关',
           <div className="address-list">
             {addresses.map((value) => (
@@ -80,6 +102,12 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                   SiteID: siteID,
                   Addresses: addresses.join('\n'),
                   Ports: ports.map(formatPortRule).join('\n'),
+                  Description: meta?.Description || '',
+                  Tags: meta?.Tags || [],
+                  OwnerIDs: meta?.OwnerIDs || [],
+                  Requestable: Boolean(meta?.Requestable),
+                  MaxGrantTTLHours: meta?.MaxGrantTTLHours || 0,
+                  RequireStepUp: Boolean(meta?.RequireStepUp),
                 })
               }
             >
@@ -108,14 +136,18 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
             icon={<Icon name="plus" />}
             onClick={() => {
               if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '', Ports: '' })
-              else {
+              else if (groupsTab) {
+                clear()
+                setSaved(false)
+                setGroupOpen(true)
+              } else {
                 clear()
                 setSaved(false)
                 setGrantOpen(true)
               }
             }}
           >
-            {resourcesTab ? '添加资源' : '授予访问'}
+            {resourcesTab ? '添加资源' : groupsTab ? '新建资源组' : '授予访问'}
           </Button>
         ) : undefined
       }
@@ -167,6 +199,18 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                     rows={rows}
                   />
                 </>
+              ),
+            },
+            {
+              key: 'groups',
+              label: '资源组',
+              children: (
+                <ResourceGroupsPanel
+                  data={state}
+                  mutate={mutate}
+                  openCreate={groupOpen}
+                  onCloseCreate={() => setGroupOpen(false)}
+                />
               ),
             },
             {

@@ -1,4 +1,4 @@
-import { Alert, Form, Input, Modal, Select } from 'antd'
+import { Alert, Divider, Form, Input, InputNumber, Modal, Select, Switch } from 'antd'
 import type { AdminState } from '@/api/types'
 import { splitAddresses } from '@/shared/addressInput'
 import { required } from '@/shared/formRules'
@@ -10,6 +10,12 @@ export type ResourceDraft = {
   SiteID: string
   Addresses: string
   Ports: string
+  Description?: string
+  Tags?: string[]
+  OwnerIDs?: string[]
+  Requestable?: boolean
+  MaxGrantTTLHours?: number
+  RequireStepUp?: boolean
 }
 
 export function ResourceForm({
@@ -30,20 +36,33 @@ export function ResourceForm({
   const selectedNodeID = Form.useWatch('SiteID', form) ?? draft.SiteID
   const selectedNode = data?.SiteOptions?.find((node) => node.ID === selectedNodeID)
   const nodes = Object.entries(data?.SiteNames || {}).map(([value, label]) => ({ value, label }))
+  const userOptions = (data?.Users || []).map((u) => ({
+    value: u.ID,
+    label:
+      u.DisplayName && u.DisplayName !== u.Username
+        ? `${u.DisplayName}（${u.Username}）`
+        : u.Username,
+  }))
 
-  const submit = ({ Name, SiteID, Addresses, Ports }: ResourceDraft) =>
+  const submit = (values: ResourceDraft) =>
     void act(async () => {
       await save(
         draft.id ? 'resources/' + encodeURIComponent(draft.id) : 'resources',
         draft.id ? 'PUT' : 'POST',
         {
-          Name,
-          SiteID: SiteID || '',
-          Addresses: splitAddresses(Addresses),
-          Ports: (Ports || '')
+          Name: values.Name,
+          SiteID: values.SiteID || '',
+          Addresses: splitAddresses(values.Addresses),
+          Ports: (values.Ports || '')
             .split(/[\n;]+/)
             .map((item) => item.trim())
             .filter(Boolean),
+          Description: values.Description || '',
+          Tags: values.Tags || [],
+          OwnerIDs: values.OwnerIDs || [],
+          Requestable: Boolean(values.Requestable),
+          MaxGrantTTLHours: values.MaxGrantTTLHours || 0,
+          RequireStepUp: Boolean(values.RequireStepUp),
         },
       )
       onSaved()
@@ -52,6 +71,7 @@ export function ResourceForm({
   return (
     <Modal
       open
+      width={620}
       title={draft.id ? '编辑资源' : '添加资源'}
       okText="保存"
       cancelText="取消"
@@ -87,7 +107,7 @@ export function ResourceForm({
         >
           <Input.TextArea
             readOnly={selectedNode?.AccessMode === 'tunnel'}
-            rows={5}
+            rows={4}
             placeholder={'10.20.0.0/24\n10.30.0.8'}
           />
         </Form.Item>
@@ -96,10 +116,45 @@ export function ResourceForm({
           label="端口与协议限制（可选）"
           extra="留空表示不限制协议和端口；填写格式如 tcp:5432、tcp:80,443、tcp:8000-8080 或 udp:53（每行一条）。"
         >
-          <Input.TextArea
-            rows={3}
-            placeholder={'留空表示允许全部端口\n例如：\ntcp:5432\ntcp:8000-8080'}
+          <Input.TextArea rows={2} placeholder={'留空表示允许全部端口\n例如：tcp:5432'} />
+        </Form.Item>
+        <Divider plain>零信任治理属性（可选）</Divider>
+        <Form.Item name="Description" label="业务说明">
+          <Input placeholder="例如：核心生产 PostgreSQL 只读集群" maxLength={256} />
+        </Form.Item>
+        <Form.Item name="Tags" label="标签" extra="按回车添加标签（如 prod、db、core）">
+          <Select mode="tags" tokenSeparators={[',', ' ']} placeholder="输入标签" />
+        </Form.Item>
+        <Form.Item
+          name="OwnerIDs"
+          label="资源负责人（Owner）"
+          extra="资源负责人可在个人门户审批该资源的临时权限申请与定期复核（不可自批）。"
+        >
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            options={userOptions}
+            placeholder="选择负责人"
           />
+        </Form.Item>
+        <Form.Item name="Requestable" label="开放自助申请（JIT）" valuePropName="checked">
+          <Switch checkedChildren="开放" unCheckedChildren="关闭" />
+        </Form.Item>
+        <Form.Item
+          name="MaxGrantTTLHours"
+          label="单次自助申请最长时长（小时）"
+          extra="0 表示使用默认上限 24 小时，最大 720 小时（30 天）。"
+        >
+          <InputNumber min={0} max={720} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item
+          name="RequireStepUp"
+          label="访问需数据面重认证（Step-Up）"
+          valuePropName="checked"
+          extra="开启后，用户在访问此资源前必须在个人门户完成有效期内的数据面重认证。"
+        >
+          <Switch checkedChildren="强制" unCheckedChildren="不强制" />
         </Form.Item>
       </Form>
     </Modal>

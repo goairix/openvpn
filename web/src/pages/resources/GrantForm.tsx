@@ -1,10 +1,11 @@
-import { Alert, Form, Input, Modal, Select } from 'antd'
-import type { AdminState, Grant } from '@/api/types'
+import { Alert, Form, Input, Modal, Radio, Select } from 'antd'
+import type { AdminState, Grant, TargetKind } from '@/api/types'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 import { resourceOptions, subjectLabels, subjectOptions } from '@/pages/resources/resourceOptions'
 
 type GrantFormValues = Grant & {
+  TargetKind: TargetKind
   Duration: 'permanent' | '2h' | '8h' | '24h' | '7d' | 'custom'
   CustomExpiresAt?: string
 }
@@ -60,20 +61,30 @@ export function GrantForm({
 }) {
   const [form] = Form.useForm<GrantFormValues>()
   const kind = Form.useWatch<Grant['Kind']>('Kind', form) || 'user'
+  const targetKind = Form.useWatch<TargetKind>('TargetKind', form) || 'resource'
   const duration = Form.useWatch<GrantFormValues['Duration']>('Duration', form) || 'permanent'
   const { act, error, busy } = useAction()
+  const groupOptions = Object.values(data?.ResourceGroups || {})
+    .sort((a, b) => a.Name.localeCompare(b.Name))
+    .map((g) => ({
+      value: g.ID,
+      label: `${g.Name}（${(g.ResourceIDs || []).length} 个资源）`,
+    }))
+
   const submit = (values: GrantFormValues) =>
     void act(async () => {
       const expiresAt = resolveExpiresAt(values)
       const payload: Grant = {
         Kind: values.Kind,
         SubjectID: values.SubjectID,
+        TargetKind: values.TargetKind,
         ResourceID: values.ResourceID,
         ...(expiresAt ? { ExpiresAt: expiresAt } : {}),
       }
       await save('grants', 'POST', payload)
       onSaved()
     })
+
   return (
     <Modal
       open
@@ -88,7 +99,7 @@ export function GrantForm({
       <Form
         form={form}
         layout="vertical"
-        initialValues={{ Kind: 'user', Duration: 'permanent' }}
+        initialValues={{ Kind: 'user', TargetKind: 'resource', Duration: 'permanent' }}
         onFinish={submit}
       >
         <Form.Item name="Kind" label="对象类型">
@@ -100,13 +111,30 @@ export function GrantForm({
         <Form.Item name="SubjectID" label="授权对象" rules={required}>
           <Select showSearch={{ optionFilterProp: 'label' }} options={subjectOptions(data)[kind]} />
         </Form.Item>
-        <Form.Item name="ResourceID" label="资源" rules={required}>
-          <Select showSearch={{ optionFilterProp: 'label' }} options={resourceOptions(data)} />
+        <Form.Item name="TargetKind" label="目标类型">
+          <Radio.Group
+            optionType="button"
+            options={[
+              { value: 'resource', label: '单个资源' },
+              { value: 'group', label: '资源组' },
+            ]}
+            onChange={() => form.setFieldValue('ResourceID', undefined)}
+          />
+        </Form.Item>
+        <Form.Item
+          name="ResourceID"
+          label={targetKind === 'group' ? '资源组' : '资源'}
+          rules={required}
+        >
+          <Select
+            showSearch={{ optionFilterProp: 'label' }}
+            options={targetKind === 'group' ? groupOptions : resourceOptions(data)}
+          />
         </Form.Item>
         <Form.Item
           name="Duration"
           label="有效期"
-          extra="限时授权到期后将在 5 秒内自动撤销并下发网关规则阻断已有流量；重复授予同一对象和资源会更新有效期。"
+          extra="限时授权到期后将在 5 秒内自动撤销并下发网关规则阻断已有流量；重复授予同一对象和目标会更新有效期。"
         >
           <Select options={durationOptions} />
         </Form.Item>

@@ -14,6 +14,9 @@ const AdminConnectionPage = lazy(() =>
 const ResourcesPage = lazy(() =>
   import('@/pages/resources/ResourcesPage').then((m) => ({ default: m.ResourcesPage })),
 )
+const GovernancePage = lazy(() =>
+  import('@/pages/governance/GovernancePage').then((m) => ({ default: m.GovernancePage })),
+)
 const SessionsPage = lazy(() =>
   import('@/pages/sessions/SessionsPage').then((m) => ({ default: m.SessionsPage })),
 )
@@ -82,9 +85,18 @@ export const adminRoutes: AdminRoute[] = [
     module: 'resources',
     title: '资源授权',
     group: '访问管理',
-    description: '维护 IPv4 网络资源，按用户、部门或目录组授予访问权限。',
+    description: '维护 IPv4 网络资源、资源组，按用户、部门或目录组授予访问权限。',
     icon: 'resources',
     Page: ResourcesPage,
+  },
+  {
+    path: 'governance',
+    module: 'resources',
+    title: '访问治理',
+    group: '访问管理',
+    description: '管理访问模板、JIT 临时权限审批与定期权限复核活动。',
+    icon: 'shield',
+    Page: GovernancePage,
   },
   {
     path: 'openvpn',

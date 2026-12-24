@@ -37,15 +37,28 @@ export function GrantsTable({
   const rows = (data?.Grants || []).flatMap((grant) => {
     const subject =
       subjects[grant.Kind].find((item) => item.value === grant.SubjectID)?.label || grant.SubjectID
-    const resource = data?.ResourceNames?.[grant.ResourceID] || grant.ResourceID
-    if (!matchesSearch(search, subject, resource)) return []
+    const isGroup = grant.TargetKind === 'group'
+    const targetName = isGroup
+      ? data?.ResourceGroups?.[grant.ResourceID]?.Name || grant.ResourceID
+      : data?.ResourceNames?.[grant.ResourceID] || grant.ResourceID
+    if (!matchesSearch(search, subject, targetName)) return []
     return [
       {
-        id: grant.Kind + ':' + grant.SubjectID + ':' + grant.ResourceID,
+        id:
+          grant.Kind +
+          ':' +
+          grant.SubjectID +
+          ':' +
+          (grant.TargetKind || 'resource') +
+          ':' +
+          grant.ResourceID,
         cells: [
           <Tag>{subjectLabels[grant.Kind]}</Tag>,
           subject,
-          resource,
+          <Space size={6} wrap>
+            {isGroup && <Tag color="purple">资源组</Tag>}
+            <span>{targetName}</span>
+          </Space>,
           formatExpiry(grant.ExpiresAt),
           <Popconfirm title="撤销此授权？" onConfirm={() => revoke(grant)}>
             <Button type="link" danger disabled={busy}>
@@ -56,5 +69,7 @@ export function GrantsTable({
       },
     ]
   })
-  return <GridTable headings={['授权类型', '授权对象', '资源名称', '有效期', '操作']} rows={rows} />
+  return (
+    <GridTable headings={['授权类型', '授权对象', '目标资源 / 组', '有效期', '操作']} rows={rows} />
+  )
 }

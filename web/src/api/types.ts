@@ -50,11 +50,47 @@ export type MyVPN = {
     CanIncludeDNS?: boolean
   }
 }
+export type TargetKind = 'resource' | 'group'
+
+export type ResourceMeta = {
+  Description?: string
+  Tags?: string[]
+  OwnerIDs?: string[]
+  Requestable?: boolean
+  MaxGrantTTLHours?: number
+  RequireStepUp?: boolean
+  GatewayGroupID?: string
+}
+
+export type ResourceGroup = {
+  ID: string
+  Name: string
+  Description?: string
+  ResourceIDs?: string[]
+  Tags?: string[]
+  OwnerIDs?: string[]
+  Requestable?: boolean
+  MaxGrantTTLHours?: number
+  RequireStepUp?: boolean
+  GatewayGroupID?: string
+}
+
+export type AccessTemplate = {
+  ID: string
+  Name: string
+  Description?: string
+  ResourceIDs?: string[]
+  GroupIDs?: string[]
+  DefaultTTLHours?: number
+}
+
 export type Grant = {
   Kind: 'user' | 'department' | 'group'
   SubjectID: string
+  TargetKind?: TargetKind
   ResourceID: string
   ExpiresAt?: string
+  TemplateID?: string
 }
 
 export type SimulationRequest = {
@@ -77,6 +113,8 @@ export type SimulationUserStatus = {
 export type MatchedGrant = {
   ResourceID: string
   ResourceName: string
+  GroupID?: string
+  GroupName?: string
   SubjectKind: 'user' | 'department' | 'group'
   SubjectID: string
   SubjectLabel: string
@@ -148,6 +186,9 @@ export type AdminState = {
     Resources?: Record<string, string[]> | null
     ResourcePorts?: Record<string, PortRule[]> | null
     ResourceNames?: Record<string, string> | null
+    ResourceMetadata?: Record<string, ResourceMeta> | null
+    ResourceGroups?: Record<string, ResourceGroup> | null
+    AccessTemplates?: Record<string, AccessTemplate> | null
     DepartmentParents?: Record<string, string> | null
     DepartmentNames?: Record<string, string> | null
     Groups?: Record<string, string> | null

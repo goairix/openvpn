@@ -1,0 +1,50 @@
+import { useState } from 'react'
+import { Button, Card, Tabs } from 'antd'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { useAdminData } from '@/layout/useAdminState'
+import { Icon } from '@/components/ui'
+import { AccessTemplatesPanel } from '@/pages/governance/AccessTemplatesPanel'
+
+export function GovernancePage({ page }: { page: PageInfo }) {
+  const { data, mutate } = useAdminData()
+  const [tab, setTab] = useState('templates')
+  const [createTemplateOpen, setCreateTemplateOpen] = useState(false)
+
+  return (
+    <AdminPage
+      page={page}
+      actions={
+        tab === 'templates' ? (
+          <Button
+            type="primary"
+            icon={<Icon name="plus" />}
+            onClick={() => setCreateTemplateOpen(true)}
+          >
+            新建访问模板
+          </Button>
+        ) : undefined
+      }
+    >
+      <Card className="table-card">
+        <Tabs
+          activeKey={tab}
+          onChange={setTab}
+          items={[
+            {
+              key: 'templates',
+              label: '访问模板',
+              children: (
+                <AccessTemplatesPanel
+                  data={data?.Data}
+                  mutate={mutate}
+                  openCreate={createTemplateOpen}
+                  onCloseCreate={() => setCreateTemplateOpen(false)}
+                />
+              ),
+            },
+          ]}
+        />
+      </Card>
+    </AdminPage>
+  )
+}
