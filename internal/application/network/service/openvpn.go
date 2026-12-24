@@ -183,6 +183,27 @@ func (s *OpenVPNConfigService) PublishWithRollback(
 	return fmt.Errorf("发布失败，VPN 转发保持暂停，请检查配置后重新发布: %w", err)
 }
 
+// SyncFromRuntime reconciles stored OpenVPN config with the actual gateway runtime config if drifted.
+func (s *OpenVPNConfigService) SyncFromRuntime(ctx context.Context) error {
+	if s.runtime == nil {
+		return nil
+	}
+	actual, err := s.runtime.ReadConfig(ctx)
+	if err != nil {
+		return fmt.Errorf("read applied OpenVPN config: %w", err)
+	}
+	stored, err := s.repo.ReadOpenVPN(ctx)
+	if err != nil {
+		return err
+	}
+	if reflect.DeepEqual(stored, actual) {
+		return nil
+	}
+	return s.uow.WithinPolicyTx(ctx, "system", "openvpn.reconcile", func(txCtx context.Context) error {
+		return s.repo.SaveOpenVPN(txCtx, actual)
+	})
+}
+
 func wrapNetworkTxError(err error) error {
 	if err == nil {
 		return nil

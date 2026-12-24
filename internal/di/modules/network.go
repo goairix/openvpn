@@ -1,0 +1,107 @@
+package modules
+
+import (
+	"context"
+
+	"github.com/google/wire"
+
+	legacyapp "github.com/goairix/openvpn/internal/application"
+	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
+	netapp "github.com/goairix/openvpn/internal/application/network/service"
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
+	netrepoContract "github.com/goairix/openvpn/internal/domain/network/repository"
+	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
+	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
+	dataplane "github.com/goairix/openvpn/internal/gateway"
+	netadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/network"
+	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/instance"
+	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+)
+
+// ProvideNetworkRepository constructs the network persistence repository.
+func ProvideNetworkRepository(committer *uow.PolicyCommitter, mgmt *legacyapp.Service) *netrepo.Repository {
+	return netrepo.NewRepository(committer, mgmt)
+}
+
+// ProvideNetworkConfigRepository binds *netrepo.Repository to NetworkConfigRepository.
+func ProvideNetworkConfigRepository(r *netrepo.Repository) netrepoContract.NetworkConfigRepository {
+	return r
+}
+
+// ProvideSiteRepository binds *netrepo.Repository to SiteRepository.
+func ProvideSiteRepository(r *netrepo.Repository) netrepoContract.SiteRepository {
+	return r
+}
+
+// ProvideTopologyValidator constructs the pure network topology validator domain service.
+func ProvideTopologyValidator() *netsvc.TopologyValidator {
+	return netsvc.NewTopologyValidator()
+}
+
+// ProvideOpenVPNNormalizer constructs the OpenVPN config validator/normalizer adapter.
+func ProvideOpenVPNNormalizer() netapp.OpenVPNConfigNormalizer {
+	return netadapter.NewOpenVPNConfigNormalizer()
+}
+
+type openVPNRuntimeAdapter struct {
+	gw        *dataplane.Client
+	vpnClient vpn.Client
+}
+
+func (a openVPNRuntimeAdapter) ReadConfig(ctx context.Context) (*netmodel.OpenVPNConfig, error) {
+	cfg, err := a.vpnClient.ReadConfig(ctx)
+	if err != nil || cfg == nil {
+		return nil, err
+	}
+	res := netadapter.FromDomainOpenVPNConfig(*cfg)
+	return &res, nil
+}
+
+func (a openVPNRuntimeAdapter) PublishConfig(ctx context.Context, cfg netmodel.OpenVPNConfig) error {
+	return a.vpnClient.PublishConfig(ctx, netadapter.ToDomainOpenVPNConfig(cfg))
+}
+
+func (a openVPNRuntimeAdapter) ConfigBarrier(ctx context.Context, paused bool) error {
+	return a.gw.ConfigBarrier(ctx, paused)
+}
+
+func (a openVPNRuntimeAdapter) ConfigReady(ctx context.Context) error {
+	return a.vpnClient.Ready(ctx)
+}
+
+var _ instance.Config
+
+// ProvideOpenVPNRuntimePort adapts gateway and vpn clients to OpenVPNRuntimeConfigPort.
+func ProvideOpenVPNRuntimePort(gw *dataplane.Client, vpnClient vpn.Client) netapp.OpenVPNRuntimeConfigPort {
+	return openVPNRuntimeAdapter{gw: gw, vpnClient: vpnClient}
+}
+
+// ProvideOpenVPNConfigService constructs the OpenVPN configuration service.
+func ProvideOpenVPNConfigService(
+	repo netrepoContract.NetworkConfigRepository,
+	uow sharedport.PolicyUnitOfWork,
+	normalizer netapp.OpenVPNConfigNormalizer,
+	runtime netapp.OpenVPNRuntimeConfigPort,
+	publisher *gwapp.PublishCoordinator,
+) *netapp.OpenVPNConfigService {
+	return netapp.NewOpenVPNConfigService(repo, uow, normalizer, runtime, publisher)
+}
+
+// NetworkModuleSet wires OpenVPN, WireGuard, and dedicated site services and HTTP handlers.
+var NetworkModuleSet = wire.NewSet(
+	ProvideNetworkRepository,
+	ProvideNetworkConfigRepository,
+	ProvideSiteRepository,
+	ProvideTopologyValidator,
+	ProvideOpenVPNNormalizer,
+	ProvideOpenVPNRuntimePort,
+	ProvideOpenVPNConfigService,
+	nethandler.NewOpenVPNHandler,
+	netapp.NewWireGuardConfigService,
+	nethandler.NewWireGuardHandler,
+	netapp.NewSiteService,
+	nethandler.NewSiteHandler,
+)

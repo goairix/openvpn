@@ -144,13 +144,18 @@ func (s *HistoryMetricsService) RecordPublish(applied bool, dur time.Duration) {
 
 // Sample executes one full observability reconciliation cycle and updates the in-memory metrics snapshot.
 func (s *HistoryMetricsService) Sample(ctx context.Context, now time.Time, retentionDays int) {
-	if s.source == nil {
+	s.SampleWith(ctx, now, retentionDays, s.source)
+}
+
+// SampleWith executes one observability cycle using an explicitly supplied LiveTelemetrySource.
+func (s *HistoryMetricsService) SampleWith(ctx context.Context, now time.Time, retentionDays int, source LiveTelemetrySource) {
+	if source == nil {
 		return
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	input, err := s.source.Collect(ctx)
+	input, err := source.Collect(ctx)
 	if err != nil {
 		return
 	}
@@ -216,12 +221,17 @@ func (s *HistoryMetricsService) Sample(ctx context.Context, now time.Time, reten
 
 // RunLoop samples sessions, history, and Prometheus metrics every 30s until ctx is cancelled.
 func (s *HistoryMetricsService) RunLoop(ctx context.Context, retentionDays int) {
+	s.RunLoopWith(ctx, retentionDays, s.source)
+}
+
+// RunLoopWith samples sessions, history, and Prometheus metrics using source every 30s until ctx is cancelled.
+func (s *HistoryMetricsService) RunLoopWith(ctx context.Context, retentionDays int, source LiveTelemetrySource) {
 	if retentionDays <= 0 {
 		retentionDays = 90
 	}
 	sampleOnce := func() {
 		sCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		s.Sample(sCtx, time.Now().UTC(), retentionDays)
+		s.SampleWith(sCtx, time.Now().UTC(), retentionDays, source)
 		cancel()
 	}
 	sampleOnce()

@@ -1,0 +1,98 @@
+package modules
+
+import (
+	"sync"
+
+	"github.com/google/wire"
+
+	authapp "github.com/goairix/openvpn/internal/application/auth/service"
+	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
+	idapp "github.com/goairix/openvpn/internal/application/identity/service"
+	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	"github.com/goairix/openvpn/internal/credential"
+	"github.com/goairix/openvpn/internal/di/provider"
+	idport "github.com/goairix/openvpn/internal/domain/identity/port"
+	idrepoContract "github.com/goairix/openvpn/internal/domain/identity/repository"
+	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
+	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
+	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
+	idrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/identity"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	idhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
+)
+
+// ProvideUserRepository constructs the identity UserRepository over PolicyCommitter.
+func ProvideUserRepository(committer *uow.PolicyCommitter) idrepoContract.UserRepository {
+	return idrepo.NewUserRepository(committer)
+}
+
+// ProvideDirectoryRepository constructs the identity DirectoryRepository over PolicyCommitter.
+func ProvideDirectoryRepository(
+	committer *uow.PolicyCommitter,
+	defaultLDAP provider.DefaultLDAPConfig,
+) idrepoContract.DirectoryRepository {
+	return idrepo.NewDirectoryRepository(committer, defaultLDAP.Config)
+}
+
+// ProvideAccessControlService constructs the pure RBAC access control domain service.
+func ProvideAccessControlService() *idsvc.AccessControlService {
+	return idsvc.NewAccessControlService()
+}
+
+// ProvideDirectorySyncPlanner constructs the pure LDAP directory sync planner domain service.
+func ProvideDirectorySyncPlanner() *idsvc.DirectorySyncPlanner {
+	return idsvc.NewDirectorySyncPlanner()
+}
+
+// ProvideLDAPSource constructs the LDAP infrastructure adapter.
+func ProvideLDAPSource() idport.LDAPSource {
+	return idadapter.NewLDAPAdapter()
+}
+
+// ProvideAccountService wires the account lifecycle & RBAC application service.
+func ProvideAccountService(
+	users idrepoContract.UserRepository,
+	uow sharedport.PolicyUnitOfWork,
+	rbac *idsvc.AccessControlService,
+	pwPolicy *idsvc.PasswordPolicyService,
+	hasher idport.PasswordHasher,
+	sessions *authapp.SessionService,
+	mfa *authapp.MFAService,
+	publisher *gwapp.PublishCoordinator,
+	devices *credential.Service,
+	alerts *obsapp.AlertService,
+) *idapp.AccountService {
+	return idapp.NewAccountService(users, uow, rbac, pwPolicy, hasher, sessions, mfa, publisher, devices, alerts)
+}
+
+// ProvideDirectoryService wires the LDAP configuration and scheduled/manual sync service.
+func ProvideDirectoryService(
+	dirRepo idrepoContract.DirectoryRepository,
+	users idrepoContract.UserRepository,
+	uow sharedport.PolicyUnitOfWork,
+	planner *idsvc.DirectorySyncPlanner,
+	source idport.LDAPSource,
+	cipher sharedport.SecretCipher,
+	clock sharedport.Clock,
+	sessions *authapp.SessionService,
+	mfa *authapp.MFAService,
+	publisher *gwapp.PublishCoordinator,
+	devices *credential.Service,
+	alerts *obsapp.AlertService,
+	mutationMu *sync.Mutex,
+) *idapp.DirectoryService {
+	return idapp.NewDirectoryService(dirRepo, users, uow, planner, source, cipher, clock, sessions, mfa, publisher, devices, alerts, mutationMu)
+}
+
+// IdentityModuleSet wires user accounts, RBAC, and LDAP directory sync services and HTTP handlers.
+var IdentityModuleSet = wire.NewSet(
+	ProvideUserRepository,
+	ProvideDirectoryRepository,
+	ProvideAccessControlService,
+	ProvideDirectorySyncPlanner,
+	ProvideLDAPSource,
+	ProvideAccountService,
+	idhandler.NewAccountHandler,
+	ProvideDirectoryService,
+	idhandler.NewDirectoryHandler,
+)

@@ -1,0 +1,113 @@
+package modules
+
+import (
+	"context"
+	"sync"
+
+	"github.com/google/wire"
+
+	legacyapp "github.com/goairix/openvpn/internal/application"
+	accessapp "github.com/goairix/openvpn/internal/application/access/service"
+	authapp "github.com/goairix/openvpn/internal/application/auth/service"
+	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
+	netapp "github.com/goairix/openvpn/internal/application/network/service"
+	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	"github.com/goairix/openvpn/internal/credential"
+	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
+	gwrepoContract "github.com/goairix/openvpn/internal/domain/gateway/repository"
+	gwsvc "github.com/goairix/openvpn/internal/domain/gateway/service"
+	dataplane "github.com/goairix/openvpn/internal/gateway"
+	gwadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/gateway"
+	gwrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/gateway"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	gwhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/gateway"
+	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
+	"github.com/goairix/openvpn/internal/runtime/vpn"
+	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	"github.com/goairix/openvpn/internal/store"
+)
+
+// ProvidePolicySnapshotRepository binds the SQL store to gateway PolicySnapshotRepository.
+func ProvidePolicySnapshotRepository(db *store.Store) gwrepoContract.PolicySnapshotRepository {
+	return gwrepo.NewSnapshotRepository(db)
+}
+
+// ProvideGatewayTransport wraps the Unix socket client as a domain GatewayTransport.
+func ProvideGatewayTransport(client *dataplane.Client) gwport.GatewayTransport {
+	return gwadapter.NewSocketTransportAdapter(client)
+}
+
+// ProvideRevocationPlanner constructs the pure revocation/confirmation domain service.
+func ProvideRevocationPlanner() *gwsvc.RevocationPlanner {
+	return gwsvc.NewRevocationPlanner()
+}
+
+// ProvidePublishCoordinator constructs the single serialized gateway policy publisher.
+func ProvidePublishCoordinator(
+	repo gwrepoContract.PolicySnapshotRepository,
+	transport gwport.GatewayTransport,
+	planner *gwsvc.RevocationPlanner,
+	metrics *obsapp.HistoryMetricsService,
+	alerts *obsapp.AlertService,
+) *gwapp.PublishCoordinator {
+	return gwapp.NewPublishCoordinator(repo, transport, planner, metrics, alerts)
+}
+
+// ProvideRuntimeQueryPort wraps gateway RPC clients behind gwport.RuntimeQueryPort.
+func ProvideRuntimeQueryPort(
+	gw *dataplane.Client,
+	vpnClient vpn.Client,
+	wgClient wireguard.Client,
+) gwport.RuntimeQueryPort {
+	return &gwadapter.RuntimeQueryAdapter{
+		SessionsFn:       vpnClient.Sessions,
+		DisconnectFn:     vpnClient.Disconnect,
+		WireGuardPeersFn: wgClient.Peers,
+		DiagnosticsFn: func(ctx context.Context) (gatewayruntime.Diagnostics, error) {
+			return gatewayruntime.ReadDiagnostics(ctx, gw)
+		},
+	}
+}
+
+// ProvideRuntimeReadRepository builds the runtime metadata reader over PolicyCommitter.
+func ProvideRuntimeReadRepository(
+	committer *uow.PolicyCommitter,
+	mgmt *legacyapp.Service,
+) gwport.RuntimeReadRepository {
+	return gwadapter.NewRuntimeReadRepositoryAdapter(committer, mgmt)
+}
+
+// ProvideReconcileCollaborators wires periodic maintenance hooks for RuntimeService.Reconcile.
+func ProvideReconcileCollaborators(
+	mutationMu *sync.Mutex,
+	sessions *authapp.SessionService,
+	mfa *authapp.MFAService,
+	ovpn *netapp.OpenVPNConfigService,
+	grants *accessapp.GrantService,
+	devices *credential.Service,
+	alerts *obsapp.AlertService,
+) gwapp.ReconcileCollaborators {
+	return gwapp.ReconcileCollaborators{
+		MutationMu:             mutationMu,
+		PurgeExpiredSessions:   func(ctx context.Context) { _ = sessions.PurgeExpired(ctx) },
+		PurgeExpiredChallenges: mfa.PurgeExpiredChallenges,
+		SyncOpenVPNConfig:      ovpn.SyncFromRuntime,
+		ExpireGrants:           grants.Expire,
+		RevokeDevice:           devices.Revoke,
+		Alerts:                 alerts,
+	}
+}
+
+// GatewayModuleSet wires policy publication, failure isolation, live runtime queries, and reconciliation.
+var GatewayModuleSet = wire.NewSet(
+	ProvidePolicySnapshotRepository,
+	ProvideGatewayTransport,
+	ProvideRevocationPlanner,
+	ProvidePublishCoordinator,
+	gwhandler.NewPublishHandler,
+	ProvideRuntimeQueryPort,
+	ProvideRuntimeReadRepository,
+	ProvideReconcileCollaborators,
+	gwapp.NewRuntimeService,
+	gwhandler.NewRuntimeHandler,
+)

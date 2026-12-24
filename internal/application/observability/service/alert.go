@@ -285,3 +285,63 @@ func (s *AlertService) ObserveGatewayHealth(ctx context.Context, healthy bool, e
 		})
 	}
 }
+
+// NotifyDevicesIsolated implements gateway/service.PublishAlertEmitter.
+func (s *AlertService) NotifyDevicesIsolated(ctx context.Context, desiredVersion uint64, isolatedCount int) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertDeviceIsolated,
+		Title:       "存在 VPN 设备被隔离",
+		Body:        fmt.Sprintf("策略版本 %d 发布期间共有 %d 个隧道地址处于隔离状态", desiredVersion, isolatedCount),
+		Fingerprint: fmt.Sprintf("isolated-%d", isolatedCount),
+	})
+}
+
+// NotifyPolicyPublishFailed implements gateway/service.PublishAlertEmitter.
+func (s *AlertService) NotifyPolicyPublishFailed(ctx context.Context, desiredVersion uint64, state string, err error) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertPolicyPublishFailed,
+		Title:       "网关策略发布失败",
+		Body:        fmt.Sprintf("策略版本 %d 状态=%s：%v", desiredVersion, state, err),
+		Fingerprint: fmt.Sprintf("publish-%d", desiredVersion),
+	})
+}
+
+// NotifyGatewayUnhealthy implements gateway/service.ReconcileAlertEmitter.
+func (s *AlertService) NotifyGatewayUnhealthy(ctx context.Context, detail string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertGatewayUnhealthy,
+		Title:       "VPN 网关异常",
+		Body:        detail,
+		Fingerprint: "gateway-health",
+	})
+}
+
+// NotifyServerCertExpiring implements gateway/service.ReconcileAlertEmitter.
+func (s *AlertService) NotifyServerCertExpiring(ctx context.Context, days int, expiry string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertCertExpiring,
+		Title:       "OpenVPN 服务端证书即将到期",
+		Body:        fmt.Sprintf("剩余有效期约 %d 天（到期时间：%s）", days, expiry),
+		Fingerprint: "server-cert-" + expiry,
+	})
+}
+
+// NotifyAdminRoleChanged implements identity/service.RoleAlertEmitter.
+func (s *AlertService) NotifyAdminRoleChanged(ctx context.Context, title, body, fingerprint, _ string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertAdminRoleChanged,
+		Title:       title,
+		Body:        body,
+		Fingerprint: fingerprint,
+	})
+}
+
+// NotifyDirectorySyncFailed implements identity/service.DirectoryAlertEmitter.
+func (s *AlertService) NotifyDirectorySyncFailed(ctx context.Context, trigger string, err error) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertLDAPSyncFailed,
+		Title:       "LDAP 目录同步失败",
+		Body:        fmt.Sprintf("触发方式：%s；错误：%v", trigger, err),
+		Fingerprint: "ldap-sync",
+	})
+}

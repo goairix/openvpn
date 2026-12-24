@@ -6,7 +6,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/goairix/openvpn/internal/directory"
+	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 )
 
 type config struct {
@@ -48,10 +48,10 @@ func parseFlags() config {
 	return cfg
 }
 
-func loadLDAP() (directory.LDAP, error) {
+func loadLDAP() (idmodel.LDAPConfig, error) {
 	endpoint := os.Getenv("OPENVPN_LDAP_URL")
 	if endpoint == "" {
-		return directory.LDAP{}, nil
+		return idmodel.LDAPConfig{}, nil
 	}
 	id := os.Getenv("OPENVPN_LDAP_SOURCE_ID")
 	if id == "" {
@@ -62,10 +62,10 @@ func loadLDAP() (directory.LDAP, error) {
 		var err error
 		startTLS, err = strconv.ParseBool(value)
 		if err != nil {
-			return directory.LDAP{}, fmt.Errorf("OPENVPN_LDAP_START_TLS must be a boolean")
+			return idmodel.LDAPConfig{}, fmt.Errorf("OPENVPN_LDAP_START_TLS must be a boolean")
 		}
 	}
-	return directory.LDAP{
+	return idmodel.LDAPConfig{
 		StartTLS:         startTLS,
 		ID:               id,
 		URL:              endpoint,
@@ -75,7 +75,7 @@ func loadLDAP() (directory.LDAP, error) {
 		UserFilter:       os.Getenv("OPENVPN_LDAP_USER_FILTER"),
 		GroupFilter:      os.Getenv("OPENVPN_LDAP_GROUP_FILTER"),
 		DepartmentFilter: os.Getenv("OPENVPN_LDAP_DEPARTMENT_FILTER"),
-		Fields: directory.LDAPFields{
+		Fields: idmodel.LDAPFields{
 			UserID:           os.Getenv("OPENVPN_LDAP_FIELD_USER_ID"),
 			Username:         os.Getenv("OPENVPN_LDAP_FIELD_USERNAME"),
 			UserName:         os.Getenv("OPENVPN_LDAP_FIELD_USER_NAME"),

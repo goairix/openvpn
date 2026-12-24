@@ -1,0 +1,177 @@
+// Package di assembles the openvpn-admin control plane via google/wire and manages startup rollback and graceful shutdown.
+package di
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
+	idapp "github.com/goairix/openvpn/internal/application/identity/service"
+	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	"github.com/goairix/openvpn/internal/di/provider"
+	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
+	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
+	"github.com/goairix/openvpn/internal/notify"
+	"github.com/goairix/openvpn/internal/store"
+)
+
+// AdminConfig aliases provider.AdminConfig as the public DI startup configuration contract.
+type AdminConfig = provider.AdminConfig
+
+// AdminApp holds the wired HTTP handler, background coordinators, listeners, and resource lifetime.
+type AdminApp struct {
+	Config                AdminConfig
+	Handler               http.Handler
+	Store                 *store.Store
+	Runtime               *gwapp.RuntimeService
+	Directory             *idapp.DirectoryService
+	HistoryMetrics        *obsapp.HistoryMetricsService
+	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
+	Telemetry             obsapp.LiveTelemetrySource
+	Notifier              *notify.Dispatcher
+	MetricsToken          string
+	MetricsListener       provider.MetricsListener
+	owner                 *provider.Lifetime
+}
+
+// NewAdminApp constructs AdminApp from Wire-injected components.
+func NewAdminApp(
+	cfg AdminConfig,
+	handler http.Handler,
+	db *store.Store,
+	runtime *gwapp.RuntimeService,
+	directory *idapp.DirectoryService,
+	historyMetrics *obsapp.HistoryMetricsService,
+	historyMetricsHandler *obshandler.HistoryMetricsHandler,
+	telemetry obsapp.LiveTelemetrySource,
+	notifier *notify.Dispatcher,
+	metricsToken provider.MetricsToken,
+	metricsListener provider.MetricsListener,
+	owner *provider.Lifetime,
+) *AdminApp {
+	return &AdminApp{
+		Config:                cfg,
+		Handler:               handler,
+		Store:                 db,
+		Runtime:               runtime,
+		Directory:             directory,
+		HistoryMetrics:        historyMetrics,
+		HistoryMetricsHandler: historyMetricsHandler,
+		Telemetry:             telemetry,
+		Notifier:              notifier,
+		MetricsToken:          string(metricsToken),
+		MetricsListener:       metricsListener,
+		owner:                 owner,
+	}
+}
+
+// InitAdminApp validates config, opens resources, and wires all 7 bounded contexts.
+// If any provider fails or panics, all already-acquired resources (DB, listeners) are rolled back immediately.
+func InitAdminApp(ctx context.Context, cfg AdminConfig) (app *AdminApp, err error) {
+	owner := &provider.Lifetime{}
+	defer func() {
+		if app != nil {
+			return
+		}
+		if closeErr := owner.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	return initAdminApp(ctx, cfg, owner)
+}
+
+// Run starts background loops (notifier, reconcile, directory sync, observability, optional metrics server),
+// serves HTTP until ctx is cancelled, then waits for every background goroutine before returning.
+// Callers must still defer app.Close() to release the database and any remaining resources after Run returns.
+func (a *AdminApp) Run(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	a.Notifier.Start(runCtx)
+
+	reconcileDone := make(chan struct{})
+	go func() {
+		defer close(reconcileDone)
+		reconcileLoop(runCtx, a.Runtime.Reconcile)
+	}()
+
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		a.Directory.RunScheduledSync(runCtx)
+	}()
+
+	obsDone := make(chan struct{})
+	go func() {
+		defer close(obsDone)
+		a.HistoryMetrics.RunLoopWith(runCtx, a.Config.HistoryRetentionDays, a.Telemetry)
+	}()
+
+	metricsDone := make(chan struct{})
+	if a.MetricsListener.Listener != nil {
+		ln := a.MetricsListener.Listener
+		go func() {
+			defer close(metricsDone)
+			lcfg := httpserver.ListenerConfig{
+				ListenAddr:  a.Config.ListenAddr,
+				CertPath:    a.Config.CertPath,
+				KeyPath:     a.Config.KeyPath,
+				MetricsAddr: a.Config.MetricsAddr,
+			}
+			if err := httpserver.ServeMetrics(runCtx, lcfg, ln, a.HistoryMetricsHandler.MetricsHandler(a.MetricsToken)); err != nil && runCtx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "metrics server: %v\n", err)
+			}
+		}()
+	} else {
+		close(metricsDone)
+	}
+
+	// Strict shutdown order: cancel ctx -> wait reconcile, directorySync, obsLoop, metricsServer, notifier.
+	// Caller's defer app.Close() then closes the database after all workers have exited.
+	defer func() {
+		cancel()
+		<-reconcileDone
+		<-syncDone
+		<-obsDone
+		<-metricsDone
+		a.Notifier.Wait()
+	}()
+
+	lcfg := httpserver.ListenerConfig{
+		ListenAddr:  a.Config.ListenAddr,
+		CertPath:    a.Config.CertPath,
+		KeyPath:     a.Config.KeyPath,
+		MetricsAddr: a.Config.MetricsAddr,
+	}
+	return httpserver.ServeHTTP(runCtx, lcfg, a.Handler)
+}
+
+// Close releases all owned resources (listeners, database) in reverse acquisition order.
+func (a *AdminApp) Close() error {
+	if a == nil || a.owner == nil {
+		return nil
+	}
+	return a.owner.Close()
+}
+
+func reconcileLoop(ctx context.Context, reconcileOnce func(context.Context) error) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		if err := reconcileOnce(reqCtx); err != nil && ctx.Err() == nil {
+			log.Printf("reconcile gateway: %v", err)
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

@@ -18,4 +18,4 @@ build:
 	go build ./cmd/openvpn-admin ./cmd/openvpn-gateway
 
 wire:
-	wire ./internal/di
+	PATH="$$PATH:$$(go env GOPATH)/bin" wire ./internal/di
