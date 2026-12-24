@@ -95,20 +95,12 @@ func (a *app) sitesStatus(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]any{"Sites": rows, "Available": available, "MappingPorts": ports})
 }
 func (a *app) saveSite(w http.ResponseWriter, r *http.Request) {
-	var input domain.Site
-	if !decode(w, r, &input) {
-		return
+	if a.siteHandler.Save(w, r, principal(r).ID) {
+		a.publish(w, r)
 	}
-	input.ID = r.PathValue("id")
-	if _, err := a.options.DB.SaveSite(r.Context(), principal(r).ID, input); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	a.publish(w, r)
 }
 func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
-	if err := a.options.DB.DeleteSite(r.Context(), principal(r).ID, r.PathValue("id")); err != nil {
-		fail(w, 400, err)
+	if !a.siteHandler.Delete(w, r, principal(r).ID) {
 		return
 	}
 	st, err := a.options.DB.State(r.Context())

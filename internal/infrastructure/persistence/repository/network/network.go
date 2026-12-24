@@ -1,0 +1,436 @@
+// Package network implements persistence repositories for OpenVPN, WireGuard, and Site aggregates.
+package network
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+
+	"github.com/goairix/openvpn/internal/domain"
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
+	netrepo "github.com/goairix/openvpn/internal/domain/network/repository"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+)
+
+// AuditRecorder appends read-side audit records.
+type AuditRecorder interface {
+	Record(ctx context.Context, actor, action string) error
+}
+
+// Repository implements both NetworkConfigRepository and SiteRepository over PolicyCommitter.
+type Repository struct {
+	committer *uow.PolicyCommitter
+	recorder  AuditRecorder
+}
+
+var (
+	_ netrepo.NetworkConfigRepository = (*Repository)(nil)
+	_ netrepo.SiteRepository          = (*Repository)(nil)
+)
+
+// NewRepository constructs a network Repository backed by committer.
+func NewRepository(committer *uow.PolicyCommitter, recorder AuditRecorder) *Repository {
+	return &Repository{
+		committer: committer,
+		recorder:  recorder,
+	}
+}
+
+func (r *Repository) ReadOpenVPN(ctx context.Context) (*netmodel.OpenVPNConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil || state.Instance == nil {
+		return nil, err
+	}
+	c := fromDomainOpenVPN(*state.Instance)
+	return &c, nil
+}
+
+func (r *Repository) SaveOpenVPN(ctx context.Context, cfg *netmodel.OpenVPNConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveOpenVPN must be called inside WithinPolicyTx")
+	}
+	if cfg == nil {
+		state.Instance = nil
+		return nil
+	}
+	d := toDomainOpenVPN(*cfg)
+	state.Instance = &d
+	return nil
+}
+
+func (r *Repository) ReadWireGuard(ctx context.Context) (*netmodel.WireGuardConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil || state.WireGuard == nil {
+		return nil, err
+	}
+	c := fromDomainWireGuard(*state.WireGuard)
+	return &c, nil
+}
+
+func (r *Repository) SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveWireGuard must be called inside WithinPolicyTx")
+	}
+	if cfg == nil {
+		state.WireGuard = nil
+		return nil
+	}
+	d := toDomainWireGuard(*cfg)
+	state.WireGuard = &d
+	return nil
+}
+
+func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, n := range state.Sites {
+		if n.TunnelAddress.IsValid() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *Repository) HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(state.Devices, func(d domain.Device) bool {
+		return d.Protocol == domain.ProtocolWireGuard && !d.Revoked
+	}), nil
+}
+
+func (r *Repository) CanManageModule(ctx context.Context, actorID, module string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	return state.User(actorID).Can(domain.Module(module)), nil
+}
+
+func (r *Repository) RecordAudit(ctx context.Context, actor, action string) error {
+	if r.recorder == nil {
+		return nil
+	}
+	return r.recorder.Record(ctx, actor, action)
+}
+
+func (r *Repository) NodeVersion(ctx context.Context) (int, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return state.NodeVersion, nil
+}
+
+func (r *Repository) SetNodeVersion(ctx context.Context, version int) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SetNodeVersion must be called inside WithinPolicyTx")
+	}
+	state.NodeVersion = version
+	return nil
+}
+
+func (r *Repository) ListSites(ctx context.Context) (map[string]netmodel.Site, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]netmodel.Site, len(state.Sites))
+	for id, s := range state.Sites {
+		out[id] = fromDomainSite(s)
+	}
+	return out, nil
+}
+
+func (r *Repository) FindSite(ctx context.Context, id string) (netmodel.Site, bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.Site{}, false, err
+	}
+	s, ok := state.Sites[id]
+	if !ok {
+		return netmodel.Site{}, false, nil
+	}
+	return fromDomainSite(s), true, nil
+}
+
+func (r *Repository) SaveSite(ctx context.Context, site netmodel.Site) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveSite must be called inside WithinPolicyTx")
+	}
+	if state.Sites == nil {
+		state.Sites = make(map[string]domain.Site)
+	}
+	state.Sites[site.ID] = toDomainSite(site)
+	return nil
+}
+
+func (r *Repository) ReadTopologySnapshot(ctx context.Context) (netmodel.TopologySnapshot, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.TopologySnapshot{}, err
+	}
+	return BuildTopologySnapshot(state), nil
+}
+
+func (r *Repository) HasReferencingResources(ctx context.Context, siteID string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, owner := range state.ResourceSites {
+		if owner == siteID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *Repository) HasUnrevokedSiteDevices(ctx context.Context, siteID string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(state.Devices, func(d domain.Device) bool {
+		return d.SiteID == siteID && !d.Revoked
+	}), nil
+}
+
+func (r *Repository) FindExistingSiteDeviceIP(ctx context.Context, siteID string) (netip.Addr, bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netip.Addr{}, false, err
+	}
+	for _, d := range state.Devices {
+		if d.SiteID == siteID && !d.Revoked {
+			return d.TunnelIP, true, nil
+		}
+	}
+	return netip.Addr{}, false, nil
+}
+
+func (r *Repository) DisableSiteDevices(ctx context.Context, siteID string) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.DisableSiteDevices must be called inside WithinPolicyTx")
+	}
+	for i := range state.Devices {
+		if state.Devices[i].SiteID == siteID {
+			state.Devices[i].Enabled = false
+			state.Devices[i].Pending = false
+		}
+	}
+	return nil
+}
+
+func (r *Repository) ListUnrevokedSiteDeviceIDs(ctx context.Context, siteID string) ([]string, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, d := range state.Devices {
+		if d.SiteID == siteID && !d.Revoked {
+			ids = append(ids, d.ID)
+		}
+	}
+	return ids, nil
+}
+
+func (r *Repository) AllocateWireGuardIP(ctx context.Context) (netip.Addr, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return domain.AllocateWireGuardIP(state)
+}
+
+func (r *Repository) DeploymentIDExists(ctx context.Context, deploymentID string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, n := range state.Sites {
+		if n.DeploymentID == deploymentID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// BuildTopologySnapshot converts a legacy domain.State into a pure network.TopologySnapshot.
+func BuildTopologySnapshot(state domain.State) netmodel.TopologySnapshot {
+	var inst *netmodel.OpenVPNConfig
+	if state.Instance != nil {
+		c := fromDomainOpenVPN(*state.Instance)
+		inst = &c
+	}
+	var wg *netmodel.WireGuardConfig
+	if state.WireGuard != nil {
+		c := fromDomainWireGuard(*state.WireGuard)
+		wg = &c
+	}
+	sites := make(map[string]netmodel.Site, len(state.Sites))
+	for id, s := range state.Sites {
+		sites[id] = fromDomainSite(s)
+	}
+	resources := make(map[string]valueobject.ResourceAddresses, len(state.Resources))
+	for id, addrs := range state.Resources {
+		resources[id] = valueobject.ResourceAddresses(addrs)
+	}
+	devices := make([]netmodel.DeviceBinding, len(state.Devices))
+	for i, d := range state.Devices {
+		devices[i] = netmodel.DeviceBinding{
+			ID:        d.ID,
+			UserID:    d.UserID,
+			SiteID:    d.SiteID,
+			Protocol:  valueobject.VPNProtocol(d.Protocol),
+			PublicKey: d.PublicKey,
+			TunnelIP:  d.TunnelIP,
+			Enabled:   d.Enabled,
+			Revoked:   d.Revoked,
+		}
+	}
+	return netmodel.TopologySnapshot{
+		Instance:      inst,
+		WireGuard:     wg,
+		Sites:         sites,
+		Resources:     resources,
+		ResourceSites: state.ResourceSites,
+		Devices:       devices,
+	}
+}
+
+func fromDomainOpenVPN(c domain.Config) netmodel.OpenVPNConfig {
+	return netmodel.OpenVPNConfig{
+		ListenIP:          c.ListenIP,
+		Port:              c.Port,
+		TunnelNetwork:     c.TunnelNetwork,
+		Routes:            slices.Clone(c.Routes),
+		DNS:               slices.Clone(c.DNS),
+		Protocol:          c.Protocol,
+		PublicHost:        c.PublicHost,
+		Forwarding:        c.Forwarding,
+		DNSSearch:         slices.Clone(c.DNSSearch),
+		TLSMinimum:        c.TLSMinimum,
+		DataCiphers:       slices.Clone(c.DataCiphers),
+		KeepaliveInterval: c.KeepaliveInterval,
+		KeepaliveTimeout:  c.KeepaliveTimeout,
+		SessionTimeout:    c.SessionTimeout,
+		MaxClients:        c.MaxClients,
+		MTU:               c.MTU,
+	}
+}
+
+func toDomainOpenVPN(c netmodel.OpenVPNConfig) domain.Config {
+	return domain.Config{
+		ListenIP:          c.ListenIP,
+		Port:              c.Port,
+		TunnelNetwork:     c.TunnelNetwork,
+		Routes:            slices.Clone(c.Routes),
+		DNS:               slices.Clone(c.DNS),
+		Protocol:          c.Protocol,
+		PublicHost:        c.PublicHost,
+		Forwarding:        c.Forwarding,
+		DNSSearch:         slices.Clone(c.DNSSearch),
+		TLSMinimum:        c.TLSMinimum,
+		DataCiphers:       slices.Clone(c.DataCiphers),
+		KeepaliveInterval: c.KeepaliveInterval,
+		KeepaliveTimeout:  c.KeepaliveTimeout,
+		SessionTimeout:    c.SessionTimeout,
+		MaxClients:        c.MaxClients,
+		MTU:               c.MTU,
+	}
+}
+
+func fromDomainWireGuard(c domain.WireGuardConfig) netmodel.WireGuardConfig {
+	var mp *valueobject.UDPPortRange
+	if c.MappingPorts != nil {
+		rng := valueobject.UDPPortRange{Start: c.MappingPorts.Start, End: c.MappingPorts.End}
+		mp = &rng
+	}
+	return netmodel.WireGuardConfig{
+		MappingPorts:    mp,
+		Enabled:         c.Enabled,
+		Port:            c.Port,
+		PublicHost:      c.PublicHost,
+		TunnelNetwork:   c.TunnelNetwork,
+		MTU:             c.MTU,
+		SplitDNS:        slices.Clone(c.SplitDNS),
+		SplitDNSDomains: slices.Clone(c.SplitDNSDomains),
+	}
+}
+
+func toDomainWireGuard(c netmodel.WireGuardConfig) domain.WireGuardConfig {
+	var mp *domain.UDPPortRange
+	if c.MappingPorts != nil {
+		rng := domain.UDPPortRange{Start: c.MappingPorts.Start, End: c.MappingPorts.End}
+		mp = &rng
+	}
+	return domain.WireGuardConfig{
+		MappingPorts:    mp,
+		Enabled:         c.Enabled,
+		Port:            c.Port,
+		PublicHost:      c.PublicHost,
+		TunnelNetwork:   c.TunnelNetwork,
+		MTU:             c.MTU,
+		SplitDNS:        slices.Clone(c.SplitDNS),
+		SplitDNSDomains: slices.Clone(c.SplitDNSDomains),
+	}
+}
+
+func fromDomainSite(s domain.Site) netmodel.Site {
+	var mappings []valueobject.PrefixMapping
+	if len(s.Mappings) > 0 {
+		mappings = make([]valueobject.PrefixMapping, len(s.Mappings))
+		for i, m := range s.Mappings {
+			mappings[i] = valueobject.PrefixMapping{Real: m.Real, Access: m.Access}
+		}
+	}
+	return netmodel.Site{
+		Mappings:      mappings,
+		MappingPort:   s.MappingPort,
+		AccessMode:    netmodel.SiteAccessMode(s.AccessMode),
+		TunnelAddress: s.TunnelAddress,
+		DeploymentID:  s.DeploymentID,
+		Protocol:      valueobject.VPNProtocol(s.Protocol),
+		ID:            s.ID,
+		Name:          s.Name,
+		Prefixes:      slices.Clone(s.Prefixes),
+		Enabled:       s.Enabled,
+		Deleted:       s.Deleted,
+	}
+}
+
+func toDomainSite(s netmodel.Site) domain.Site {
+	var mappings []domain.PrefixMapping
+	if len(s.Mappings) > 0 {
+		mappings = make([]domain.PrefixMapping, len(s.Mappings))
+		for i, m := range s.Mappings {
+			mappings[i] = domain.PrefixMapping{Real: m.Real, Access: m.Access}
+		}
+	}
+	return domain.Site{
+		Mappings:      mappings,
+		MappingPort:   s.MappingPort,
+		AccessMode:    domain.SiteAccessMode(s.AccessMode),
+		TunnelAddress: s.TunnelAddress,
+		DeploymentID:  s.DeploymentID,
+		Protocol:      domain.VPNProtocol(s.Protocol),
+		ID:            s.ID,
+		Name:          s.Name,
+		Prefixes:      slices.Clone(s.Prefixes),
+		Enabled:       s.Enabled,
+		Deleted:       s.Deleted,
+	}
+}

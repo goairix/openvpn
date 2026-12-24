@@ -10,30 +10,12 @@ import (
 )
 
 func (a *app) readWireGuard(w http.ResponseWriter, r *http.Request) {
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	if state.WireGuard != nil {
-		c := *state.WireGuard
-		ports := c.EffectiveMappingPorts()
-		c.MappingPorts = &ports
-		write(w, 200, c)
-		return
-	}
-	write(w, 200, state.WireGuard)
+	a.wireGuardHandler.Read(w, r)
 }
 func (a *app) saveWireGuard(w http.ResponseWriter, r *http.Request) {
-	var config domain.WireGuardConfig
-	if !decode(w, r, &config) {
-		return
+	if a.wireGuardHandler.Save(w, r, principal(r).ID) {
+		a.publish(w, r)
 	}
-	if err := a.options.DB.SaveWireGuard(r.Context(), principal(r).ID, config); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	a.publish(w, r)
 }
 func wireGuardCredentialState(state domain.State, userID string) string {
 	rank := 0

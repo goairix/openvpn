@@ -1,0 +1,38 @@
+// Package repository defines persistence contracts for OpenVPN, WireGuard, and Site network aggregates.
+package repository
+
+import (
+	"context"
+	"net/netip"
+
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
+)
+
+// NetworkConfigRepository persists OpenVPN and WireGuard instance configurations.
+type NetworkConfigRepository interface {
+	ReadOpenVPN(ctx context.Context) (*netmodel.OpenVPNConfig, error)
+	SaveOpenVPN(ctx context.Context, cfg *netmodel.OpenVPNConfig) error
+	ReadWireGuard(ctx context.Context) (*netmodel.WireGuardConfig, error)
+	SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardConfig) error
+	HasReservedSiteAddresses(ctx context.Context) (bool, error)
+	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
+	CanManageModule(ctx context.Context, actorID, module string) (bool, error)
+	RecordAudit(ctx context.Context, actor, action string) error
+}
+
+// SiteRepository persists dedicated access nodes and checks resource/device dependencies.
+type SiteRepository interface {
+	NodeVersion(ctx context.Context) (int, error)
+	SetNodeVersion(ctx context.Context, version int) error
+	ListSites(ctx context.Context) (map[string]netmodel.Site, error)
+	FindSite(ctx context.Context, id string) (netmodel.Site, bool, error)
+	SaveSite(ctx context.Context, site netmodel.Site) error
+	ReadTopologySnapshot(ctx context.Context) (netmodel.TopologySnapshot, error)
+	HasReferencingResources(ctx context.Context, siteID string) (bool, error)
+	HasUnrevokedSiteDevices(ctx context.Context, siteID string) (bool, error)
+	FindExistingSiteDeviceIP(ctx context.Context, siteID string) (netip.Addr, bool, error)
+	DisableSiteDevices(ctx context.Context, siteID string) error
+	ListUnrevokedSiteDeviceIDs(ctx context.Context, siteID string) ([]string, error)
+	AllocateWireGuardIP(ctx context.Context) (netip.Addr, error)
+	DeploymentIDExists(ctx context.Context, deploymentID string) (bool, error)
+}

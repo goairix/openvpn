@@ -25,6 +25,7 @@ import (
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
+	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/credential"
@@ -33,23 +34,27 @@ import (
 	authrepoContract "github.com/goairix/openvpn/internal/domain/auth/repository"
 	authservice "github.com/goairix/openvpn/internal/domain/auth/service"
 	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
+	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsservice "github.com/goairix/openvpn/internal/domain/observability/service"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/gateway"
 	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
 	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
+	netadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/network"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
 	accessrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/access"
 	authrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/auth"
 	idrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/identity"
+	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/instance"
 	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	idhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
+	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/publish"
@@ -133,6 +138,10 @@ type app struct {
 	accountHandler        *idhandler.AccountHandler
 	directoryService      *idapp.DirectoryService
 	directoryHandler      *idhandler.DirectoryHandler
+	openVPNService        *netapp.OpenVPNConfigService
+	openVPNHandler        *nethandler.OpenVPNHandler
+	wireGuardHandler      *nethandler.WireGuardHandler
+	siteHandler           *nethandler.SiteHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
@@ -264,6 +273,20 @@ func New(options Options) *app {
 		&a.mutation,
 	)
 	a.directoryHandler = idhandler.NewDirectoryHandler(a.directoryService)
+	networkRepo := netrepo.NewRepository(committer, options.DB)
+	ovpnSvc := netapp.NewOpenVPNConfigService(
+		networkRepo,
+		committer,
+		netadapter.NewOpenVPNConfigNormalizer(),
+		adminOpenVPNRuntimeBridge{options: options},
+		adminPublishBridge{app: a},
+	)
+	wgSvc := netapp.NewWireGuardConfigService(networkRepo, committer)
+	siteSvc := netapp.NewSiteService(networkRepo, networkRepo, netsvc.NewTopologyValidator(), committer, ids)
+	a.openVPNService = ovpnSvc
+	a.openVPNHandler = nethandler.NewOpenVPNHandler(ovpnSvc)
+	a.wireGuardHandler = nethandler.NewWireGuardHandler(wgSvc)
+	a.siteHandler = nethandler.NewSiteHandler(siteSvc)
 	var histRepo *obsrepo.SessionHistoryRepository
 	if historyStore != nil {
 		histRepo = obsrepo.NewSessionHistoryRepository(historyStore)
