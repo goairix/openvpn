@@ -41,8 +41,9 @@ a:focus-visible {
 }
 .sidebar .ant-layout-sider-zero-width-trigger {
   top: 14px;
-  inset-inline-end: -41px;
+  inset-inline-end: -40px;
   background: #17202f;
+  border-radius: 0 6px 6px 0;
 }
 .sidebar-backdrop {
   position: fixed;
@@ -230,6 +231,8 @@ a:focus-visible {
 }
 .table-card > .ant-card-body {
   padding: 0;
+  overflow: hidden;
+  border-radius: 0 0 8px 8px;
 }
 .table-card-alert {
   margin: 16px 22px 0;

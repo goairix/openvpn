@@ -135,9 +135,10 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
         />
       </div>
       <Table<AnomalyEvent>
-        size="small"
+        size="middle"
         rowKey="ID"
         loading={busy}
+        scroll={{ x: 'max-content' }}
         dataSource={data.Items || []}
         pagination={{
           current: page,

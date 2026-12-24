@@ -91,7 +91,7 @@ export function QoSSettings({
     })
 
   return (
-    <Card className="settings-card" style={{ marginTop: 16 }}>
+    <Card>
       <div className="settings-section-heading">
         <h2>带宽限速（Per-User / Device QoS）</h2>
         <p>

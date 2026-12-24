@@ -91,12 +91,14 @@ export function SyslogTab() {
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        title="RFC 5424 / RFC 5425 实时 SIEM 外发"
-        description="采用有界异步队列（2048 条）与结构化 SD-VALUE 防注入转义，永不阻塞管理请求或网关策略发布；TLS 模式默认使用 RFC 5425 octet-counting 帧格式。"
-      />
+      <div className="settings-section-heading" style={{ marginBottom: 4 }}>
+        <h2>Syslog SIEM 实时外发（RFC 5424 / RFC 5425）</h2>
+        <p>
+          采用有界异步队列（2048 条）与结构化 SD-VALUE
+          防注入转义，永不阻塞管理请求或网关策略发布；TLS 模式默认使用 RFC 5425 octet-counting
+          帧格式。
+        </p>
+      </div>
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <Alert type="success" showIcon title={notice} />}
 
@@ -120,8 +122,8 @@ export function SyslogTab() {
         <Form.Item name="Enabled" label="启用 Syslog 实时外发" valuePropName="checked">
           <Switch checkedChildren="开启" unCheckedChildren="关闭" />
         </Form.Item>
-        <Space wrap size="middle" style={{ width: '100%' }}>
-          <Form.Item name="Protocol" label="传输协议" style={{ width: 160 }}>
+        <div className="settings-grid">
+          <Form.Item name="Protocol" label="传输协议">
             <Select
               options={[
                 { value: 'tls', label: 'TLS (RFC 5425)' },
@@ -135,19 +137,19 @@ export function SyslogTab() {
               }}
             />
           </Form.Item>
-          <Form.Item name="Host" label="SIEM / Syslog 主机" style={{ width: 260 }}>
+          <Form.Item name="Host" label="SIEM / Syslog 主机">
             <Input placeholder="siem.corp.internal 或 10.20.0.10" />
           </Form.Item>
-          <Form.Item name="Port" label="端口" style={{ width: 120 }}>
+          <Form.Item name="Port" label="端口">
             <InputNumber min={1} max={65535} precision={0} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="Facility" label="Facility (0–23)" style={{ width: 140 }}>
+          <Form.Item name="Facility" label="Facility (0–23)">
             <InputNumber min={0} max={23} precision={0} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="AppName" label="App-Name" style={{ width: 180 }}>
+          <Form.Item name="AppName" label="App-Name">
             <Input placeholder="openvpn-admin" maxLength={48} />
           </Form.Item>
-        </Space>
+        </div>
 
         <Form.Item name="Categories" label="外发事件类别">
           <Checkbox.Group options={categoryOptions} />

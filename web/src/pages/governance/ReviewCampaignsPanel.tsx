@@ -179,14 +179,15 @@ export function ReviewCampaignsPanel({
     })
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      {error && <Alert type="error" showIcon title={error} />}
-      {notice && <Alert type="success" showIcon title={notice} />}
+    <>
+      {error && <Alert type="error" showIcon title={error} className="table-card-alert" />}
+      {notice && <Alert type="success" showIcon title={notice} className="table-card-alert" />}
 
       <Table
-        size="small"
+        size="middle"
         rowKey="ID"
         loading={loading}
+        scroll={{ x: 'max-content' }}
         dataSource={campaigns}
         pagination={false}
         columns={[
@@ -434,6 +435,6 @@ export function ReviewCampaignsPanel({
           </Form.Item>
         </Form>
       </Modal>
-    </Space>
+    </>
   )
 }

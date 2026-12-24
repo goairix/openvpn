@@ -120,7 +120,7 @@ export function BackupsTab() {
     })
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+    <div className="page-stack">
       {error && <Alert type="error" showIcon title={error} />}
       {notice && (
         <Alert type="success" showIcon closable onClose={() => setNotice('')} title={notice} />
@@ -144,10 +144,9 @@ export function BackupsTab() {
       />
 
       <Card
-        size="small"
         title="备份策略与异地 S3（兼容 MinIO / R2 / OSS）配置"
         extra={
-          <Button type="primary" size="small" onClick={() => setRunOpen(true)} disabled={busy}>
+          <Button type="primary" onClick={() => setRunOpen(true)} disabled={busy}>
             立即执行加密备份
           </Button>
         }
@@ -239,11 +238,12 @@ export function BackupsTab() {
         </Form>
       </Card>
 
-      <Card size="small" title="加密备份历史记录">
+      <Card className="table-card" title="加密备份历史记录">
         <Table<BackupRecord>
-          size="small"
+          size="middle"
           rowKey="ID"
           pagination={{ pageSize: 15 }}
+          scroll={{ x: 'max-content' }}
           dataSource={records}
           columns={[
             {
@@ -347,6 +347,6 @@ export function BackupsTab() {
           />
         </Space>
       </Modal>
-    </Space>
+    </div>
   )
 }

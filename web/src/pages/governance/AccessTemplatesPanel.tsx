@@ -161,8 +161,8 @@ export function AccessTemplatesPanel({
 
   return (
     <>
-      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
-      {savedMsg && <Alert type="success" showIcon title={savedMsg} style={{ marginBottom: 12 }} />}
+      {error && <Alert type="error" showIcon title={error} className="table-card-alert" />}
+      {savedMsg && <Alert type="success" showIcon title={savedMsg} className="table-card-alert" />}
       <div className="table-toolbar">
         <SearchField label="搜索模板名称或描述" value={search} onChange={setSearch} />
       </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   Alert,
   Button,
+  Card,
   Form,
   Input,
   InputNumber,
@@ -155,7 +156,7 @@ export function CloudDirectoryTab() {
     })
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+    <div className="page-stack">
       <Alert
         type="info"
         showIcon
@@ -172,133 +173,138 @@ export function CloudDirectoryTab() {
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <Alert type="success" showIcon title={notice} />}
 
-      <div>
-        <Button
-          type="primary"
-          disabled={!encReady}
-          onClick={() => {
-            clear()
-            const init: CloudDraft = {
-              ID: 'feishu',
-              Provider: 'feishu',
-              Name: '飞书企业目录',
-              Enabled: true,
-              AppID: '',
-              AppSecret: '',
-              BaseURL: '',
-              RootDepartmentID: '',
-              SyncIntervalMinutes: 30,
-            }
-            form.setFieldsValue(init)
-            setDraft(init)
-          }}
-        >
-          添加云目录同步源
-        </Button>
-      </div>
-
-      <Table
-        size="small"
-        rowKey="ID"
-        pagination={false}
-        dataSource={items}
-        columns={[
-          {
-            title: '源 ID',
-            dataIndex: 'ID',
-            render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
-          },
-          { title: '名称', dataIndex: 'Name' },
-          {
-            title: '类型',
-            dataIndex: 'Provider',
-            render: (p: string) => <Tag color="blue">{providerLabel[p] || p}</Tag>,
-          },
-          { title: 'AppID / CorpID', dataIndex: 'AppID' },
-          {
-            title: '自动同步',
-            render: (_, item) =>
-              item.Enabled && item.SyncIntervalMinutes >= 5
-                ? `每 ${item.SyncIntervalMinutes} 分钟`
-                : '仅手动',
-          },
-          {
-            title: '最近同步',
-            render: (_, item) =>
-              item.SyncStatus?.LastError ? (
-                <Tag color="red">失败：{item.SyncStatus.LastError}</Tag>
-              ) : item.SyncStatus?.LastSuccessAt ? (
-                <Typography.Text type="secondary">
-                  {new Date(item.SyncStatus.LastSuccessAt).toLocaleString()}（
-                  {item.SyncStatus.UsersCount ?? 0} 人）
-                </Typography.Text>
-              ) : (
-                '—'
-              ),
-          },
-          {
-            title: '操作',
-            width: 190,
-            render: (_, item) => (
-              <Space size={4}>
-                <Button type="link" size="small" disabled={busy} onClick={() => syncNow(item.ID)}>
-                  立即同步
-                </Button>
-                <Button
-                  type="link"
-                  size="small"
-                  disabled={busy}
-                  onClick={() => {
-                    clear()
-                    const next: CloudDraft = {
-                      ID: item.ID,
-                      Provider: item.Provider,
-                      Name: item.Name,
-                      Enabled: item.Enabled,
-                      AppID: item.AppID,
-                      AppSecret: '',
-                      BaseURL: item.BaseURL || '',
-                      RootDepartmentID: item.RootDepartmentID || '',
-                      SyncIntervalMinutes: item.SyncIntervalMinutes,
-                      isEdit: true,
-                    }
-                    form.setFieldsValue(next)
-                    setDraft(next)
-                  }}
-                >
-                  编辑
-                </Button>
-                <Popconfirm
-                  title="删除此云目录同步源配置？"
-                  onConfirm={() =>
-                    void act(() =>
-                      persist(
-                        items
-                          .filter((x) => x.ID !== item.ID)
-                          .map((it) => ({
-                            ID: it.ID,
-                            Provider: it.Provider,
-                            Name: it.Name,
-                            Enabled: it.Enabled,
-                            AppID: it.AppID,
-                            BaseURL: it.BaseURL,
-                            RootDepartmentID: it.RootDepartmentID,
-                            SyncIntervalMinutes: it.SyncIntervalMinutes,
-                          })),
-                        '已删除云目录同步源',
-                      ),
-                    )
-                  }
-                >
-                  <Button type="link" size="small" danger disabled={busy}>
-                    删除
+      <Card
+        className="table-card"
+        title="已配置的云目录同步源"
+        extra={
+          <Button
+            type="primary"
+            disabled={!encReady}
+            onClick={() => {
+              clear()
+              const init: CloudDraft = {
+                ID: 'feishu',
+                Provider: 'feishu',
+                Name: '飞书企业目录',
+                Enabled: true,
+                AppID: '',
+                AppSecret: '',
+                BaseURL: '',
+                RootDepartmentID: '',
+                SyncIntervalMinutes: 30,
+              }
+              form.setFieldsValue(init)
+              setDraft(init)
+            }}
+          >
+            添加云目录同步源
+          </Button>
+        }
+      >
+        <Table
+          size="middle"
+          rowKey="ID"
+          pagination={false}
+          scroll={{ x: 'max-content' }}
+          dataSource={items}
+          columns={[
+            {
+              title: '源 ID',
+              dataIndex: 'ID',
+              render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
+            },
+            { title: '名称', dataIndex: 'Name' },
+            {
+              title: '类型',
+              dataIndex: 'Provider',
+              render: (p: string) => <Tag color="blue">{providerLabel[p] || p}</Tag>,
+            },
+            { title: 'AppID / CorpID', dataIndex: 'AppID' },
+            {
+              title: '自动同步',
+              render: (_, item) =>
+                item.Enabled && item.SyncIntervalMinutes >= 5
+                  ? `每 ${item.SyncIntervalMinutes} 分钟`
+                  : '仅手动',
+            },
+            {
+              title: '最近同步',
+              render: (_, item) =>
+                item.SyncStatus?.LastError ? (
+                  <Tag color="red">失败：{item.SyncStatus.LastError}</Tag>
+                ) : item.SyncStatus?.LastSuccessAt ? (
+                  <Typography.Text type="secondary">
+                    {new Date(item.SyncStatus.LastSuccessAt).toLocaleString()}（
+                    {item.SyncStatus.UsersCount ?? 0} 人）
+                  </Typography.Text>
+                ) : (
+                  '—'
+                ),
+            },
+            {
+              title: '操作',
+              width: 190,
+              render: (_, item) => (
+                <Space size={4}>
+                  <Button type="link" size="small" disabled={busy} onClick={() => syncNow(item.ID)}>
+                    立即同步
                   </Button>
-                </Popconfirm>
-              </Space>
-            ),
-          },
-        ]}
-      />
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={busy}
+                    onClick={() => {
+                      clear()
+                      const next: CloudDraft = {
+                        ID: item.ID,
+                        Provider: item.Provider,
+                        Name: item.Name,
+                        Enabled: item.Enabled,
+                        AppID: item.AppID,
+                        AppSecret: '',
+                        BaseURL: item.BaseURL || '',
+                        RootDepartmentID: item.RootDepartmentID || '',
+                        SyncIntervalMinutes: item.SyncIntervalMinutes,
+                        isEdit: true,
+                      }
+                      form.setFieldsValue(next)
+                      setDraft(next)
+                    }}
+                  >
+                    编辑
+                  </Button>
+                  <Popconfirm
+                    title="删除此云目录同步源配置？"
+                    onConfirm={() =>
+                      void act(() =>
+                        persist(
+                          items
+                            .filter((x) => x.ID !== item.ID)
+                            .map((it) => ({
+                              ID: it.ID,
+                              Provider: it.Provider,
+                              Name: it.Name,
+                              Enabled: it.Enabled,
+                              AppID: it.AppID,
+                              BaseURL: it.BaseURL,
+                              RootDepartmentID: it.RootDepartmentID,
+                              SyncIntervalMinutes: it.SyncIntervalMinutes,
+                            })),
+                          '已删除云目录同步源',
+                        ),
+                      )
+                    }
+                  >
+                    <Button type="link" size="small" danger disabled={busy}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
 
       <Modal
         open={Boolean(draft)}
@@ -379,6 +385,6 @@ export function CloudDirectoryTab() {
           </Form.Item>
         </Form>
       </Modal>
-    </Space>
+    </div>
   )
 }

@@ -42,14 +42,15 @@ export function GeoIPTab() {
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+      <div className="settings-section-heading" style={{ marginBottom: 4 }}>
+        <h2>离线地域 IP 库（GeoIP）</h2>
+        <p>
+          条件访问的「国家/地区限制」完全基于本页导入的离线 CIDR
+          映射表（零外网查询），采用最长前缀匹配；未导入或未命中网段将按零信任默认拒绝处理。
+        </p>
+      </div>
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <Alert type="success" showIcon title={notice} />}
-      <Alert
-        type="info"
-        showIcon
-        title="零外网离线地域库说明"
-        description="条件访问的「国家/地区限制」完全基于本页导入的离线 CIDR 映射表（零外网查询），采用最长前缀匹配；未导入或未命中网段将按零信任默认拒绝处理。"
-      />
       <Card size="small" title="当前已加载状态">
         <Descriptions size="small" column={3} bordered>
           <Descriptions.Item label="网段总数">{status?.TotalRanges ?? 0}</Descriptions.Item>

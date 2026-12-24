@@ -134,9 +134,10 @@ export function FlowLogsPanel({ send }: { send: ApiRequest }) {
         </Button>
       </div>
       <Table<FlowLogRecord>
-        size="small"
+        size="middle"
         rowKey="ID"
         loading={busy}
+        scroll={{ x: 'max-content' }}
         dataSource={data.Items || []}
         pagination={{
           current: page,

@@ -159,7 +159,7 @@ export function GatewayClusterTab() {
     })
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+    <div className="page-stack">
       {error && <Alert type="error" showIcon title={error} />}
       {notice && (
         <Alert type="info" showIcon closable onClose={() => setNotice('')} title={notice} />
@@ -173,18 +173,19 @@ export function GatewayClusterTab() {
       )}
 
       <Card
-        size="small"
+        className="table-card"
         title="网关组（多地域 / 主备分组）"
         extra={
-          <Button type="primary" size="small" onClick={() => openGroup()}>
+          <Button type="primary" onClick={() => openGroup()}>
             新建网关组
           </Button>
         }
       >
         <Table<GatewayGroup>
-          size="small"
+          size="middle"
           rowKey="ID"
           pagination={false}
+          scroll={{ x: 'max-content' }}
           dataSource={overview?.Groups || []}
           columns={[
             {
@@ -237,23 +238,24 @@ export function GatewayClusterTab() {
       </Card>
 
       <Card
-        size="small"
+        className="table-card"
         title="已注册 VPN 网关节点（本机 Unix Socket & 远程 TLS 1.3 mTLS）"
         extra={
           <Space>
-            <Button size="small" onClick={load} loading={busy}>
+            <Button onClick={load} loading={busy}>
               刷新
             </Button>
-            <Button type="primary" size="small" onClick={() => openGateway()}>
+            <Button type="primary" onClick={() => openGateway()}>
               注册远程网关
             </Button>
           </Space>
         }
       >
         <Table<GatewayNode>
-          size="small"
+          size="middle"
           rowKey="ID"
           pagination={false}
+          scroll={{ x: 'max-content' }}
           dataSource={overview?.Gateways || []}
           columns={[
             {
@@ -501,6 +503,6 @@ export function GatewayClusterTab() {
           </Space>
         )}
       </Modal>
-    </Space>
+    </div>
   )
 }

@@ -113,12 +113,14 @@ export function ApiTokensTab() {
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        title="Service Account API 令牌（最小模块权限，永不授予超管）"
-        description="供 CI/CD、工单/OA 审批系统或 IaC 脚本通过 Authorization: Bearer gax_sa_... 调用平台 API。审计日志独立记录操作人 sa:<id>，明文仅在签发或轮换时展示一次。"
-      />
+      <div className="settings-section-heading" style={{ marginBottom: 4 }}>
+        <h2>Service Account API 令牌与 OpenAPI 3.1</h2>
+        <p>
+          供 CI/CD、工单/OA 审批系统或 IaC 脚本通过 <code>Authorization: Bearer gax_sa_...</code>{' '}
+          调用平台 API（最小模块权限，永不授予超管）。审计日志独立记录操作人{' '}
+          <code>sa:&lt;id&gt;</code>，明文仅在签发或轮换时展示一次。
+        </p>
+      </div>
       {error && <Alert type="error" showIcon title={error} />}
       {notice && <Alert type="success" showIcon title={notice} />}
       <Space wrap>
@@ -138,9 +140,10 @@ export function ApiTokensTab() {
       </Space>
 
       <Table
-        size="small"
+        size="middle"
         rowKey="ID"
         pagination={false}
+        scroll={{ x: 'max-content' }}
         dataSource={items}
         columns={[
           { title: '名称', dataIndex: 'Name' },
