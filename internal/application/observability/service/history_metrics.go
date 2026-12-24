@@ -46,6 +46,7 @@ type LiveOpenVPNSession struct {
 // LiveWireGuardPeer is a transport-neutral snapshot of one WireGuard peer status.
 type LiveWireGuardPeer struct {
 	DeviceID      string
+	Endpoint      string
 	LastHandshake time.Time
 	ReceiveBytes  uint64
 	TransmitBytes uint64

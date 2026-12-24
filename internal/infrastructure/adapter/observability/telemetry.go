@@ -139,6 +139,7 @@ func (c *TelemetryCollector) Collect(ctx context.Context) (obsapp.TelemetryInput
 			for i, p := range peers {
 				in.WireGuardLive[i] = obsapp.LiveWireGuardPeer{
 					DeviceID:      p.DeviceID,
+					Endpoint:      p.Endpoint,
 					LastHandshake: p.LastHandshake,
 					ReceiveBytes:  p.ReceiveBytes,
 					TransmitBytes: p.TransmitBytes,

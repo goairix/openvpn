@@ -56,6 +56,7 @@ type State struct {
 	FQDN              *FQDNConfig               `json:",omitempty"`
 	QoS               *QoSPolicy                `json:",omitempty"`
 	FlowAudit         *FlowAuditConfig          `json:",omitempty"`
+	AnomalyPolicy     *AnomalyPolicy            `json:",omitempty"`
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
@@ -135,6 +136,7 @@ const (
 	AlertReviewStarted       AlertEvent = "review.campaign_started"
 	AlertReviewDueSoon       AlertEvent = "review.campaign_due_soon"
 	AlertReviewOverdue       AlertEvent = "review.campaign_overdue"
+	AlertSecurityAnomaly     AlertEvent = "security.anomaly_detected"
 )
 
 // AlertWebhook configures one outbound webhook notification target.
@@ -355,6 +357,21 @@ type DevicePolicy struct {
 type FlowAuditConfig struct {
 	Mode          string `json:",omitempty"` // "off", "deny", "all"
 	RetentionDays int    `json:",omitempty"`
+}
+
+// AnomalyPolicy configures behavioral anomaly detection and optional automatic device isolation.
+type AnomalyPolicy struct {
+	Enabled             bool   `json:",omitempty"`
+	ScanDenyThreshold   int    `json:",omitempty"`
+	ScanWindowMinutes   int    `json:",omitempty"`
+	TravelWindowMinutes int    `json:",omitempty"`
+	OffHoursEnabled     bool   `json:",omitempty"`
+	OffHoursTimezone    string `json:",omitempty"`
+	WorkStartHour       int    `json:",omitempty"`
+	WorkEndHour         int    `json:",omitempty"`
+	OffHoursMBThreshold int    `json:",omitempty"`
+	AutoIsolateOnScan   bool   `json:",omitempty"`
+	AutoIsolateOnTravel bool   `json:",omitempty"`
 }
 
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.

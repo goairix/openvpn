@@ -108,6 +108,37 @@ func (c *PublishCoordinator) ReadIsolated(ctx context.Context) ([]netip.Addr, er
 	return status.Isolated, nil
 }
 
+// IsolateDevices adds one or more user device tunnel IPs to the gateway's active @isolated nftables set.
+func (c *PublishCoordinator) IsolateDevices(ctx context.Context, ips []netip.Addr) error {
+	valid := make([]netip.Addr, 0, len(ips))
+	for _, ip := range ips {
+		ip = ip.Unmap()
+		if ip.Is4() {
+			valid = append(valid, ip)
+		}
+	}
+	if len(valid) == 0 {
+		return nil
+	}
+	c.publishMu.Lock()
+	defer c.publishMu.Unlock()
+	active, err := c.transport.ReadPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if active.Version == 0 {
+		return nil
+	}
+	status, err := c.transport.Isolate(ctx, active.Version, valid)
+	if err != nil {
+		return err
+	}
+	if c.alerts != nil && len(status.Isolated) > 0 {
+		c.alerts.NotifyDevicesIsolated(ctx, active.Version, len(status.Isolated))
+	}
+	return nil
+}
+
 // LastResult returns the most recently observed publish result.
 func (c *PublishCoordinator) LastResult() gwmodel.PublishResult {
 	c.stateMu.Lock()

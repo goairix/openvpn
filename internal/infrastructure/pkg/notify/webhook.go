@@ -111,6 +111,8 @@ func CooldownFor(event domain.AlertEvent) time.Duration {
 	switch event {
 	case domain.AlertCertExpiring, domain.AlertReviewDueSoon, domain.AlertReviewOverdue:
 		return 24 * time.Hour
+	case domain.AlertSecurityAnomaly:
+		return 15 * time.Minute
 	case domain.AlertAdminRoleChanged, domain.AlertAccessRequestNew, domain.AlertAccessRequestDecide, domain.AlertReviewStarted:
 		return 0
 	default:

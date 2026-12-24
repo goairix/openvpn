@@ -172,12 +172,15 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	flowLogRepository := modules.ProvideFlowLogRepository(store, policyCommitter)
 	flowLogService := modules.ProvideFlowLogService(flowLogRepository, policyUnitOfWork, client, clock)
 	flowHandler := observability.NewFlowHandler(flowLogService)
+	anomalyRepository := modules.ProvideAnomalyRepository(store, policyCommitter)
+	anomalyService := modules.ProvideAnomalyService(anomalyRepository, flowLogRepository, policyUnitOfWork, store, alertService, publishCoordinator, geoIPService, idGenerator, clock)
+	anomalyHandler := observability.NewAnomalyHandler(anomalyService)
 	portalViewRepository := modules.ProvidePortalViewRepository(policyCommitter)
 	portalViewService := modules.ProvidePortalViewService(portalViewRepository, auditService, directoryService, publishCoordinator, deviceService)
 	handler := state.NewHandler(portalViewService)
-	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, flowHandler, handler)
+	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, flowHandler, anomalyHandler, handler)
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
-	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, fqdnResolverService, flowLogService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, dispatcher, metricsToken, metricsListener, owner)
+	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, fqdnResolverService, flowLogService, anomalyService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, dispatcher, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }

@@ -375,3 +375,13 @@ func (s *AlertService) NotifyReviewCampaign(ctx context.Context, event obsmodel.
 		Fingerprint: string(event) + "-" + campaignID,
 	})
 }
+
+// NotifySecurityAnomaly emits a behavioral security anomaly alert (15-minute cooldown per rule/device).
+func (s *AlertService) NotifySecurityAnomaly(ctx context.Context, ruleKind, userID, deviceID, title, body string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertSecurityAnomaly,
+		Title:       title,
+		Body:        body,
+		Fingerprint: "anomaly-" + ruleKind + "-" + userID + "-" + deviceID,
+	})
+}

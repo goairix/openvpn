@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/wire"
 
+	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
@@ -95,6 +96,36 @@ func ProvideFlowLogService(
 	return obsapp.NewFlowLogService(repo, policyUOW, gatewayFlowReaderAdapter{gw: gw}, clock)
 }
 
+// ProvideAnomalyRepository constructs the security anomaly repository.
+func ProvideAnomalyRepository(db *store.Store, committer *uow.PolicyCommitter) obsrepoContract.AnomalyRepository {
+	return obsrepo.NewAnomalyRepository(db, committer)
+}
+
+// ProvideAnomalyService constructs the behavioral anomaly detection & isolation service.
+func ProvideAnomalyService(
+	repo obsrepoContract.AnomalyRepository,
+	flows obsrepoContract.FlowLogRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	db *store.Store,
+	alerts *obsapp.AlertService,
+	coordinator *gwapp.PublishCoordinator,
+	geoip *accessapp.GeoIPService,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *obsapp.AnomalyService {
+	return obsapp.NewAnomalyService(
+		repo,
+		flows,
+		policyUOW,
+		storeAuditRecorder{db: db},
+		alerts,
+		coordinator,
+		geoip.Lookup,
+		ids,
+		clock,
+	)
+}
+
 // ProvideHistoryMetricsService constructs the HistoryMetricsService (telemetry source is supplied at loop runtime to keep DI acyclic).
 func ProvideHistoryMetricsService(repo obsrepoContract.SessionHistoryRepository) *obsapp.HistoryMetricsService {
 	return obsapp.NewHistoryMetricsService(repo, nil)
@@ -129,5 +160,8 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvideFlowLogRepository,
 	ProvideFlowLogService,
 	obshandler.NewFlowHandler,
+	ProvideAnomalyRepository,
+	ProvideAnomalyService,
+	obshandler.NewAnomalyHandler,
 	ProvideTelemetryCollector,
 )

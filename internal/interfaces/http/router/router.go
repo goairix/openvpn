@@ -53,6 +53,7 @@ type Deps struct {
 	AlertHandler          *obshandler.AlertHandler
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	FlowHandler           *obshandler.FlowHandler
+	AnomalyHandler        *obshandler.AnomalyHandler
 	StateHandler          *statehandler.Handler
 }
 
@@ -219,6 +220,16 @@ func New(d Deps) http.Handler {
 		})
 		route("GET /api/flow-logs", d.FlowHandler.Query)
 		route("GET /api/flow-logs/export", d.FlowHandler.Export)
+	}
+	if d.AnomalyHandler != nil {
+		route("GET /api/anomalies", d.AnomalyHandler.List)
+		route("POST /api/anomalies/{id}/resolve", func(w http.ResponseWriter, r *http.Request) {
+			d.AnomalyHandler.Resolve(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+		route("GET /api/anomalies/policy", d.AnomalyHandler.ReadPolicy)
+		route("PUT /api/anomalies/policy", func(w http.ResponseWriter, r *http.Request) {
+			d.AnomalyHandler.SavePolicy(w, r, middleware.Principal(r).ID)
+		})
 	}
 	route("DELETE /api/users/{id}/mfa", func(w http.ResponseWriter, r *http.Request) {
 		actorID := middleware.Principal(r).ID

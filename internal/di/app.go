@@ -15,6 +15,7 @@ import (
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/di/provider"
+	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
@@ -33,6 +34,7 @@ type AdminApp struct {
 	Directory             *idapp.DirectoryService
 	FQDNResolver          *accessapp.FQDNResolverService
 	FlowLogs              *obsapp.FlowLogService
+	Anomalies             *obsapp.AnomalyService
 	HistoryMetrics        *obsapp.HistoryMetricsService
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	Telemetry             obsapp.LiveTelemetrySource
@@ -51,6 +53,7 @@ func NewAdminApp(
 	directory *idapp.DirectoryService,
 	fqdnResolver *accessapp.FQDNResolverService,
 	flowLogs *obsapp.FlowLogService,
+	anomalies *obsapp.AnomalyService,
 	historyMetrics *obsapp.HistoryMetricsService,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	telemetry obsapp.LiveTelemetrySource,
@@ -67,6 +70,7 @@ func NewAdminApp(
 		Directory:             directory,
 		FQDNResolver:          fqdnResolver,
 		FlowLogs:              flowLogs,
+		Anomalies:             anomalies,
 		HistoryMetrics:        historyMetrics,
 		HistoryMetricsHandler: historyMetricsHandler,
 		Telemetry:             telemetry,
@@ -119,10 +123,21 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.FQDNResolver.RunLoop(runCtx)
 	}()
 
+	if a.FlowLogs != nil && a.Anomalies != nil {
+		a.FlowLogs.SetBatchHook(func(c context.Context, _ []obsmodel.FlowLogRecord) {
+			_ = a.Anomalies.EvaluateFlows(c)
+		})
+	}
 	flowDone := make(chan struct{})
 	go func() {
 		defer close(flowDone)
 		a.FlowLogs.RunLoop(runCtx)
+	}()
+
+	anomalyDone := make(chan struct{})
+	go func() {
+		defer close(anomalyDone)
+		a.Anomalies.RunLoopWith(runCtx, a.Telemetry)
 	}()
 
 	obsDone := make(chan struct{})
@@ -158,6 +173,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-syncDone
 		<-fqdnDone
 		<-flowDone
+		<-anomalyDone
 		<-obsDone
 		<-metricsDone
 		a.Notifier.Wait()

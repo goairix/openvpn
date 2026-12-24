@@ -225,6 +225,23 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 			if params["mode"] != "" {
 				entry.Detail = "采集模式：" + params["mode"] + "；保留天数：" + params["retention"] + " 天"
 			}
+		case "anomaly.policy.configure":
+			entry.Operation = "更新异常检测与自动隔离策略"
+			entry.Target = "异常检测"
+			if params["enabled"] != "" {
+				entry.Detail = "启用：" + params["enabled"] + "；扫描阈值：" + params["scan"] + "；自动隔离（扫描/异地）：" + params["isolate_scan"] + "/" + params["isolate_travel"]
+			}
+		case "anomaly.detected":
+			entry.Operation = "检测到安全异常"
+			entry.Target = params["user"]
+			if entry.Target == "" {
+				entry.Target = id
+			}
+			entry.Detail = "规则：" + params["rule"] + "；自动隔离：" + params["isolated"]
+		case "anomaly.resolve":
+			entry.Operation = "处置安全异常"
+			entry.Target = id
+			entry.Detail = "状态：" + params["status"] + "；解除隔离：" + params["unisolate"]
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {

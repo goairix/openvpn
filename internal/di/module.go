@@ -52,6 +52,7 @@ func ProvideRouterDeps(
 	alertHandler *obshandler.AlertHandler,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	flowHandler *obshandler.FlowHandler,
+	anomalyHandler *obshandler.AnomalyHandler,
 	stateHandler *statehandler.Handler,
 ) router.Deps {
 	return router.Deps{
@@ -85,6 +86,7 @@ func ProvideRouterDeps(
 		AlertHandler:          alertHandler,
 		HistoryMetricsHandler: historyMetricsHandler,
 		FlowHandler:           flowHandler,
+		AnomalyHandler:        anomalyHandler,
 		StateHandler:          stateHandler,
 	}
 }
