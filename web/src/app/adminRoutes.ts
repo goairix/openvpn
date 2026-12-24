@@ -41,6 +41,9 @@ const AdminGuidePage = lazy(() =>
 const SecurityPage = lazy(() =>
   import('@/pages/security/SecurityPage').then((m) => ({ default: m.SecurityPage })),
 )
+const GatewaysPage = lazy(() =>
+  import('@/pages/gateways/GatewaysPage').then((m) => ({ default: m.GatewaysPage })),
+)
 
 export type AdminRoute = PageInfo & {
   path: string
@@ -143,6 +146,15 @@ export const adminRoutes: AdminRoute[] = [
     description: '配置管理员强制 2FA、OIDC 单点登录与关键事件 Webhook 告警（仅超级管理员可见）。',
     icon: 'shield',
     Page: SecurityPage,
+  },
+  {
+    path: 'gateways',
+    superAdminOnly: true,
+    title: '集群与灾备',
+    group: '系统配置',
+    description: '管理多网关 mTLS 集群、并发策略分发与端到端加密备份灾备（仅超级管理员可见）。',
+    icon: 'globe',
+    Page: GatewaysPage,
   },
   {
     path: 'connection',

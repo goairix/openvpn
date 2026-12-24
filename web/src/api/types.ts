@@ -535,6 +535,133 @@ export type AnomalyPage = {
   PageSize: number
 }
 
+export type GatewayGroup = {
+  ID: string
+  Name: string
+  Region: string
+  Mode: 'active_standby' | 'active_active'
+  Description: string
+  CreatedAt?: string
+  UpdatedAt?: string
+}
+
+export type GatewayNode = {
+  ID: string
+  GroupID: string
+  Name: string
+  Transport: 'unix_socket' | 'mtls'
+  Endpoint: string
+  PublicHost: string
+  Role: 'primary' | 'standby'
+  Priority: number
+  Enabled: boolean
+  CertFingerprint?: string
+  CertExpiresAt?: string
+  Status: string
+  LastSeenAt?: string
+  LastError?: string
+}
+
+export type GatewayPublishState = {
+  GatewayID: string
+  DesiredVersion: number
+  AppliedVersion: number
+  AppliedDigest: string
+  State: string
+  IsolatedCount: number
+  LastError?: string
+  UpdatedAt: string
+}
+
+export type ClusterOverview = {
+  Groups: GatewayGroup[]
+  Gateways: GatewayNode[]
+  PublishStates: GatewayPublishState[]
+  EncryptionConfigured: boolean
+  HasManagementCA: boolean
+}
+
+export type GatewayBundle = {
+  GatewayID: string
+  CACertPEM: string
+  ServerCertPEM: string
+  ServerKeyPEM: string
+  CertFingerprint: string
+  CertExpiresAt: string
+  AllowedClientCN: string
+}
+
+export type GatewayProbeResult = {
+  GatewayID: string
+  Reachable: boolean
+  LatencyMs: number
+  Version: number
+  Digest: string
+  Isolated: number
+  Error?: string
+}
+
+export type SiteHAConfig = {
+  FailoverSeconds: number
+  AutoFailback: boolean
+  FailbackCooldownSeconds: number
+}
+
+export type SiteHAMemberStatus = {
+  SiteID: string
+  Name: string
+  Priority: number
+  Enabled: boolean
+  Healthy: boolean
+  Active: boolean
+}
+
+export type SiteHAGroupStatus = {
+  GroupID: string
+  ActiveSiteID: string
+  ActiveName: string
+  Protocol: 'openvpn' | 'wireguard'
+  Prefixes: string[]
+  Members: SiteHAMemberStatus[]
+}
+
+export type SiteHAOverview = {
+  Config: SiteHAConfig
+  Groups: SiteHAGroupStatus[]
+}
+
+export type BackupConfigView = {
+  Enabled: boolean
+  Schedule: 'off' | 'daily' | 'weekly'
+  LocalDir: string
+  RetentionCount: number
+  IncludeGatewayPKI: boolean
+  HasPassphrase: boolean
+  S3Enabled: boolean
+  S3Endpoint: string
+  S3Region: string
+  S3Bucket: string
+  S3Prefix: string
+  S3AccessKeyID: string
+  HasS3Secret: boolean
+  S3PathStyle: boolean
+  EncryptionConfigured: boolean
+}
+
+export type BackupRecord = {
+  ID: string
+  Kind: 'manual' | 'scheduled'
+  Target: 'local' | 's3'
+  Location: string
+  SizeBytes: number
+  SHA256: string
+  PolicyVersion: number
+  Status: 'completed' | 'failed'
+  Error?: string
+  CreatedBy: string
+  CreatedAt: string
+}
+
 export type Config = {
   ListenIP: string
   Port: number
