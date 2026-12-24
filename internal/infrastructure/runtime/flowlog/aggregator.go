@@ -46,8 +46,8 @@ type bucketKey struct {
 	dstPort    uint16
 }
 
-// ParseIPv4Packet decodes only the IPv4 and L4 port header from a raw NFLOG packet snippet (<= 64 bytes).
-func ParseIPv4Packet(prefix string, payload []byte) (action, proto string, srcIP, dstIP netip.Addr, dstPort uint16, ok bool) {
+// ParsePacket decodes only the IPv4/IPv6 and L4 port header from a raw NFLOG packet snippet (<= 64 bytes).
+func ParsePacket(prefix string, payload []byte) (action, proto string, srcIP, dstIP netip.Addr, dstPort uint16, ok bool) {
 	trimmed := strings.TrimSpace(prefix)
 	switch {
 	case strings.HasPrefix(trimmed, "vpn-allow"):
@@ -61,27 +61,65 @@ func ParseIPv4Packet(prefix string, payload []byte) (action, proto string, srcIP
 		return "", "", netip.Addr{}, netip.Addr{}, 0, false
 	}
 	version := payload[0] >> 4
-	ihl := int(payload[0]&0x0f) * 4
-	if version != 4 || ihl < 20 || len(payload) < ihl {
+	switch version {
+	case 4:
+		ihl := int(payload[0]&0x0f) * 4
+		if ihl < 20 || len(payload) < ihl {
+			return "", "", netip.Addr{}, netip.Addr{}, 0, false
+		}
+		srcIP = netip.AddrFrom4([4]byte(payload[12:16]))
+		dstIP = netip.AddrFrom4([4]byte(payload[16:20]))
+		switch payload[9] {
+		case 6:
+			proto = "tcp"
+			if len(payload) >= ihl+4 {
+				dstPort = binary.BigEndian.Uint16(payload[ihl+2 : ihl+4])
+			}
+		case 17:
+			proto = "udp"
+			if len(payload) >= ihl+4 {
+				dstPort = binary.BigEndian.Uint16(payload[ihl+2 : ihl+4])
+			}
+		case 1:
+			proto = "icmp"
+		default:
+			proto = "other"
+		}
+		return action, proto, srcIP, dstIP, dstPort, true
+	case 6:
+		// Fixed IPv6 header is 40 bytes; NFLOGSnapLen (64 bytes) leaves 24 bytes for L4 TCP/UDP ports.
+		if len(payload) < 40 {
+			return "", "", netip.Addr{}, netip.Addr{}, 0, false
+		}
+		srcIP = netip.AddrFrom16([16]byte(payload[8:24]))
+		dstIP = netip.AddrFrom16([16]byte(payload[24:40]))
+		switch payload[6] {
+		case 6:
+			proto = "tcp"
+			if len(payload) >= 44 {
+				dstPort = binary.BigEndian.Uint16(payload[42:44])
+			}
+		case 17:
+			proto = "udp"
+			if len(payload) >= 44 {
+				dstPort = binary.BigEndian.Uint16(payload[42:44])
+			}
+		case 58:
+			proto = "icmpv6"
+		default:
+			proto = "other"
+		}
+		return action, proto, srcIP, dstIP, dstPort, true
+	default:
 		return "", "", netip.Addr{}, netip.Addr{}, 0, false
 	}
-	srcIP = netip.AddrFrom4([4]byte(payload[12:16]))
-	dstIP = netip.AddrFrom4([4]byte(payload[16:20]))
-	switch payload[9] {
-	case 6:
-		proto = "tcp"
-		if len(payload) >= ihl+4 {
-			dstPort = binary.BigEndian.Uint16(payload[ihl+2 : ihl+4])
-		}
-	case 17:
-		proto = "udp"
-		if len(payload) >= ihl+4 {
-			dstPort = binary.BigEndian.Uint16(payload[ihl+2 : ihl+4])
-		}
-	case 1:
-		proto = "icmp"
-	default:
-		proto = "other"
+}
+
+// ParseIPv4Packet decodes only the IPv4 and L4 port header from a raw NFLOG packet snippet (<= 64 bytes).
+func ParseIPv4Packet(prefix string, payload []byte) (action, proto string, srcIP, dstIP netip.Addr, dstPort uint16, ok bool) {
+	action, proto, srcIP, dstIP, dstPort, ok = ParsePacket(prefix, payload)
+	if !ok || !srcIP.Is4() {
+		return "", "", netip.Addr{}, netip.Addr{}, 0, false
 	}
 	return action, proto, srcIP, dstIP, dstPort, true
 }
@@ -106,9 +144,9 @@ func NewAggregator(maxEntries int) *Aggregator {
 	}
 }
 
-// RecordPacket parses a raw IPv4 packet snippet and records it into the 60-second bucket table.
+// RecordPacket parses a raw IPv4/IPv6 packet snippet and records it into the 60-second bucket table.
 func (a *Aggregator) RecordPacket(prefix string, payload []byte, now time.Time) bool {
-	action, proto, srcIP, dstIP, dstPort, ok := ParseIPv4Packet(prefix, payload)
+	action, proto, srcIP, dstIP, dstPort, ok := ParsePacket(prefix, payload)
 	if !ok {
 		return false
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/policy"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
@@ -70,6 +71,18 @@ func wireGuardRoutes(st domain.State, userID, actor, siteID string) ([]netip.Pre
 	if len(routes) == 0 {
 		return nil, fmt.Errorf("账号尚未获得可用资源授权（若资源归属接入节点，请先确认节点凭证已生效）")
 	}
+	if !st.WireGuard.TunnelNetworkV6.IsValid() {
+		v4 := make([]netip.Prefix, 0, len(routes))
+		for _, p := range routes {
+			if p.Addr().Is4() {
+				v4 = append(v4, p)
+			}
+		}
+		routes = v4
+		if len(routes) == 0 {
+			return nil, fmt.Errorf("当前已授权资源仅包含 IPv6 地址，请先在 WireGuard 配置中启用 IPv6 隧道地址池")
+		}
+	}
 	return routes, nil
 }
 func validateWireGuardSplitDNS(st domain.State, userID, siteID string, includeDNS bool) ([]netip.Addr, []string, error) {
@@ -103,10 +116,12 @@ func wireGuardRequest(st domain.State, userID, actor, siteID, id string, include
 			if siteID != "" && len(st.Sites[siteID].Mappings) > 0 {
 				port = st.Sites[siteID].MappingPort
 			}
+			addrV6, _ := valueobject.DeriveTunnelIPv6(st.WireGuard.TunnelNetworkV6, st.WireGuard.TunnelNetwork, d.TunnelIP)
 			return wireguard.ProfileRequest{
 				DeviceID:         id,
 				PublicKey:        d.PublicKey,
 				Address:          d.TunnelIP,
+				AddressV6:        addrV6,
 				Endpoint:         net.JoinHostPort(st.WireGuard.PublicHost, strconv.Itoa(int(port))),
 				AllowedIPs:       routes,
 				KeepaliveSeconds: keepalive,

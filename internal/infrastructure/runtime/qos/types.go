@@ -12,10 +12,11 @@ import (
 // MaxTCClasses bounds how many per-device HTB leaf classes are installed per interface (minor 10..9989).
 const MaxTCClasses = 9980
 
-// DeviceRate identifies one user tunnel IP and its downlink rate cap in kbps.
+// DeviceRate identifies one user tunnel IP (and optional IPv6 tunnel IP) and its shared downlink rate cap in kbps.
 type DeviceRate struct {
 	Protocol     domain.VPNProtocol
 	TunnelIP     netip.Addr
+	TunnelIPv6   netip.Addr `json:",omitempty"`
 	DownlinkKbps uint32
 }
 
@@ -81,6 +82,11 @@ func BuildTCCommands(ifaces map[domain.VPNProtocol]string, devices []DeviceRate)
 				Command{Args: []string{"qdisc", "add", "dev", iface, "parent", classID, "handle", handle, "fq_codel"}, IgnoreError: true},
 				Command{Args: []string{"filter", "add", "dev", iface, "protocol", "ip", "parent", "1:", "prio", "1", "u32", "match", "ip", "dst", d.TunnelIP.String() + "/32", "flowid", classID}},
 			)
+			if d.TunnelIPv6.IsValid() && d.TunnelIPv6.Is6() {
+				cmds = append(cmds,
+					Command{Args: []string{"filter", "add", "dev", iface, "protocol", "ipv6", "parent", "1:", "prio", "2", "u32", "match", "ip6", "dst", d.TunnelIPv6.String() + "/128", "flowid", classID}},
+				)
+			}
 		}
 	}
 	return cmds
@@ -95,6 +101,7 @@ func DeviceRatesFromSnapshot(snapshot domain.Snapshot) []DeviceRate {
 			out = append(out, DeviceRate{
 				Protocol:     d.Protocol.Effective(),
 				TunnelIP:     d.TunnelIP,
+				TunnelIPv6:   d.TunnelIPv6,
 				DownlinkKbps: d.DownlinkKbps,
 			})
 		}

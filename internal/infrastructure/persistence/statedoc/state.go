@@ -218,7 +218,7 @@ type Config struct {
 	ListenIP        netip.Addr
 	Port            uint16
 	TunnelNetwork   netip.Prefix
-	TunnelNetworkV6 netip.Prefix `json:",omitempty"`
+	TunnelNetworkV6 netip.Prefix `json:",omitzero"`
 	Routes          []netip.Prefix
 	DNS             []netip.Addr
 	// Protocol selects UDP or TCP for both the listener and exported profiles.
@@ -391,7 +391,7 @@ type QoSPolicy struct {
 type DevicePolicy struct {
 	Protocol     VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
-	TunnelIPv6   netip.Addr `json:",omitempty"`
+	TunnelIPv6   netip.Addr `json:",omitzero"`
 	Destinations []netip.Prefix
 	PortRules    []PortDestination `json:",omitempty"`
 	DownlinkKbps uint32            `json:",omitempty"`

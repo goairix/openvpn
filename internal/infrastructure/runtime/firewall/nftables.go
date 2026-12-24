@@ -53,7 +53,7 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	if replace {
 		fmt.Fprintf(&rules, "delete table inet %s\n", managedTable)
 	}
-	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n set isolated { type ipv4_addr; }\n", managedTable, snapshot.Version, digest)
+	fmt.Fprintf(&rules, "table inet %s {\n chain version_%d_%s {}\n set isolated { type ipv4_addr; }\n set isolated_v6 { type ipv6_addr; }\n", managedTable, snapshot.Version, digest)
 	logDeny := snapshot.FlowAuditMode == "deny" || snapshot.FlowAuditMode == "all"
 	logAllow := snapshot.FlowAuditMode == "all"
 	if logAllow {
@@ -71,8 +71,12 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		denyVerdict = "jump log_deny"
 	}
 	for n, d := range snapshot.Devices {
-		if len(d.Destinations) > 0 {
-			writePrefixSet(&rules, fmt.Sprintf("device_%d", n), d.Destinations)
+		v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
+		if len(v4Dests) > 0 {
+			writePrefixSet(&rules, fmt.Sprintf("device_%d", n), "ipv4_addr", v4Dests)
+		}
+		if len(v6Dests) > 0 {
+			writePrefixSet(&rules, fmt.Sprintf("device_%d_v6", n), "ipv6_addr", v6Dests)
 		}
 	}
 	for _, hook := range []string{"input", "output"} {
@@ -91,19 +95,24 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		var all []netip.Prefix
 		for n, site := range snapshot.Sites {
 			all = append(all, site.Destinations()...)
-			writePrefixSet(&rules, fmt.Sprintf("site_%d", n), site.Destinations())
+			writePrefixSet(&rules, fmt.Sprintf("site_%d", n), "ipv4_addr", site.Destinations())
 		}
-		writePrefixSet(&rules, "site_networks", all)
-		rules.WriteString(" chain site_forward {\n ip saddr @isolated drop\n ip daddr @isolated drop\n")
+		writePrefixSet(&rules, "site_networks", "ipv4_addr", all)
+		rules.WriteString(" chain site_forward {\n ip saddr @isolated drop\n ip daddr @isolated drop\n ip6 saddr @isolated_v6 drop\n ip6 daddr @isolated_v6 drop\n")
 		for _, d := range snapshot.Devices {
 			if (len(d.Destinations) == 0 && len(d.PortRules) == 0) || d.UplinkKbps == 0 {
 				continue
 			}
 			kbytes, burst := uplinkRateParams(d.UplinkKbps)
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", interfaces.name(d.Protocol), d.TunnelIP, kbytes, burst)
+			if d.TunnelIPv6.IsValid() {
+				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", interfaces.name(d.Protocol), d.TunnelIPv6, kbytes, burst)
+			}
 		}
 		for n, d := range snapshot.Devices {
-			if len(d.Destinations) == 0 && len(d.PortRules) == 0 {
+			v4Dests, _ := splitPrefixesByFamily(d.Destinations)
+			v4Ports, _ := splitPortRulesByFamily(d.PortRules)
+			if len(v4Dests) == 0 && len(v4Ports) == 0 {
 				continue
 			}
 			for j, site := range snapshot.Sites {
@@ -111,11 +120,11 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				if len(site.Mappings) > 0 {
 					target = domain.MappingInterface(site.MappingPort)
 				}
-				if len(d.Destinations) > 0 {
+				if len(v4Dests) > 0 {
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr @device_%d %s\n", source, target, d.TunnelIP, j, n, allowVerdict)
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr @device_%d accept\n", target, source, d.TunnelIP, j, n)
 				}
-				for _, pr := range d.PortRules {
+				for _, pr := range v4Ports {
 					ports := formatNFTPort(pr.From, pr.To)
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr %s ip daddr @site_%d ip daddr %s %s dport %s %s\n", source, target, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports, allowVerdict)
 					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip daddr %s ip saddr @site_%d ip saddr %s %s sport %s accept\n", target, source, d.TunnelIP, j, pr.Prefix, pr.Protocol, ports)
@@ -139,25 +148,42 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			fmt.Fprintf(&rules, " iifname %q ip daddr @site_networks drop\n oifname %q ip saddr @site_networks drop\n", iface, iface)
 		}
 		fmt.Fprintf(&rules, " iifname %q ip saddr @isolated drop\n oifname %q ip daddr @isolated drop\n", iface, iface)
+		fmt.Fprintf(&rules, " iifname %q ip6 saddr @isolated_v6 drop\n oifname %q ip6 daddr @isolated_v6 drop\n", iface, iface)
 	}
 	rules.WriteString(" iifname \"wgm-*\" drop\n oifname \"wgm-*\" drop\n")
 	for n, d := range snapshot.Devices {
 		if len(d.Destinations) == 0 && len(d.PortRules) == 0 {
 			continue
 		}
+		v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
+		v4Ports, v6Ports := splitPortRulesByFamily(d.PortRules)
 		iface := interfaces.name(d.Protocol)
 		if d.UplinkKbps > 0 {
 			kbytes, burst := uplinkRateParams(d.UplinkKbps)
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", iface, d.TunnelIP, kbytes, burst)
+			if d.TunnelIPv6.IsValid() {
+				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", iface, d.TunnelIPv6, kbytes, burst)
+			}
 		}
-		if len(d.Destinations) > 0 {
+		if len(v4Dests) > 0 {
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d %s\n", iface, d.TunnelIP, n, allowVerdict)
 			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
 		}
-		for _, pr := range d.PortRules {
+		for _, pr := range v4Ports {
 			ports := formatNFTPort(pr.From, pr.To)
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr %s %s dport %s %s\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports, allowVerdict)
 			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr %s %s sport %s accept\n", iface, d.TunnelIP, pr.Prefix, pr.Protocol, ports)
+		}
+		if d.TunnelIPv6.IsValid() {
+			if len(v6Dests) > 0 {
+				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s ip6 daddr @device_%d_v6 %s\n", iface, d.TunnelIPv6, n, allowVerdict)
+				fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip6 daddr %s ip6 saddr @device_%d_v6 accept\n", iface, d.TunnelIPv6, n)
+			}
+			for _, pr := range v6Ports {
+				ports := formatNFTPort(pr.From, pr.To)
+				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s ip6 daddr %s %s dport %s %s\n", iface, d.TunnelIPv6, pr.Prefix, pr.Protocol, ports, allowVerdict)
+				fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip6 daddr %s ip6 saddr %s %s sport %s accept\n", iface, d.TunnelIPv6, pr.Prefix, pr.Protocol, ports)
+			}
 		}
 	}
 	for _, iface := range managedNames {
@@ -170,19 +196,37 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			if (len(d.Destinations) == 0 && len(d.PortRules) == 0) || d.Protocol == domain.ProtocolWireGuard {
 				continue
 			}
-			if len(d.Destinations) > 0 {
+			v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
+			v4Ports, v6Ports := splitPortRulesByFamily(d.PortRules)
+			if len(v4Dests) > 0 {
 				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
 				for _, iface := range managedNames {
 					fmt.Fprintf(&rules, " oifname != %q", iface)
 				}
 				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr @device_%d masquerade\n", d.TunnelIP, n)
 			}
-			for _, pr := range d.PortRules {
+			for _, pr := range v4Ports {
 				fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
 				for _, iface := range managedNames {
 					fmt.Fprintf(&rules, " oifname != %q", iface)
 				}
 				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr %s %s dport %s masquerade\n", d.TunnelIP, pr.Prefix, pr.Protocol, formatNFTPort(pr.From, pr.To))
+			}
+			if d.TunnelIPv6.IsValid() {
+				if len(v6Dests) > 0 {
+					fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+					for _, iface := range managedNames {
+						fmt.Fprintf(&rules, " oifname != %q", iface)
+					}
+					fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip6 saddr %s ip6 daddr @device_%d_v6 masquerade\n", d.TunnelIPv6, n)
+				}
+				for _, pr := range v6Ports {
+					fmt.Fprintf(&rules, " iifname %q", interfaces.OpenVPN)
+					for _, iface := range managedNames {
+						fmt.Fprintf(&rules, " oifname != %q", iface)
+					}
+					fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip6 saddr %s ip6 daddr %s %s dport %s masquerade\n", d.TunnelIPv6, pr.Prefix, pr.Protocol, formatNFTPort(pr.From, pr.To))
+				}
 			}
 		}
 		rules.WriteString(" }\n")
@@ -210,8 +254,30 @@ func formatNFTPort(from, to uint16) string {
 	return fmt.Sprintf("%d-%d", from, to)
 }
 
-func writePrefixSet(b *strings.Builder, name string, prefixes []netip.Prefix) {
-	fmt.Fprintf(b, " set %s { type ipv4_addr; flags interval; auto-merge; elements = { ", name)
+func splitPrefixesByFamily(prefixes []netip.Prefix) (v4, v6 []netip.Prefix) {
+	for _, p := range prefixes {
+		if p.Addr().Is4() {
+			v4 = append(v4, p)
+		} else if p.Addr().Is6() {
+			v6 = append(v6, p)
+		}
+	}
+	return v4, v6
+}
+
+func splitPortRulesByFamily(rules []domain.PortDestination) (v4, v6 []domain.PortDestination) {
+	for _, r := range rules {
+		if r.Prefix.Addr().Is4() {
+			v4 = append(v4, r)
+		} else if r.Prefix.Addr().Is6() {
+			v6 = append(v6, r)
+		}
+	}
+	return v4, v6
+}
+
+func writePrefixSet(b *strings.Builder, name, addrType string, prefixes []netip.Prefix) {
+	fmt.Fprintf(b, " set %s { type %s; flags interval; auto-merge; elements = { ", name, addrType)
 	for n, p := range prefixes {
 		if n > 0 {
 			b.WriteString(", ")
@@ -273,11 +339,13 @@ func readPolicy(ctx context.Context) (PolicyStatus, bool, error) {
 		return PolicyStatus{}, true, fmt.Errorf("decode managed nftables table: %w", err)
 	}
 	for _, object := range listing.Objects {
-		if object.Set.Name == "isolated" {
+		if object.Set.Name == "isolated" || object.Set.Name == "isolated_v6" {
 			if len(object.Set.Elem) > 0 {
-				if err := json.Unmarshal(object.Set.Elem, &status.Isolated); err != nil {
+				var addrs []netip.Addr
+				if err := json.Unmarshal(object.Set.Elem, &addrs); err != nil {
 					return status, true, fmt.Errorf("decode isolation addresses: %w", err)
 				}
+				status.Isolated = append(status.Isolated, addrs...)
 			}
 		}
 		if object.Chain.Name == "startup_block" {

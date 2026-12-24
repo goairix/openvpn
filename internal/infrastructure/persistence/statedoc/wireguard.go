@@ -34,7 +34,7 @@ type WireGuardConfig struct {
 	Port            uint16 // UDP listen port; zero is not a configured listener.
 	PublicHost      string // IPv4 literal or DNS hostname, without scheme or port.
 	TunnelNetwork   netip.Prefix
-	TunnelNetworkV6 netip.Prefix `json:",omitempty"` // Optional IPv6 dual-stack tunnel pool (/48–/96).
+	TunnelNetworkV6 netip.Prefix `json:",omitzero"` // Optional IPv6 dual-stack tunnel pool (/48–/96).
 	MTU             int          // Bytes; initially 1420, adjustable from 1280 to 1500.
 	SplitDNS        []netip.Addr `json:",omitempty"` // Optional internal DNS servers (1–3) paired with SplitDNSDomains.
 	SplitDNSDomains []string     `json:",omitempty"` // Optional private domain suffixes (1–16) paired with SplitDNS.
@@ -85,7 +85,7 @@ type WireGuardPeer struct {
 	Destinations        []netip.Prefix  `json:",omitempty"` // Authorized export routes, not peer source AllowedIPs.
 	DeviceID, PublicKey string
 	TunnelIP            netip.Addr
-	TunnelIPv6          netip.Addr     `json:",omitempty"`
+	TunnelIPv6          netip.Addr     `json:",omitzero"`
 	SitePrefixes        []netip.Prefix `json:",omitempty"`
 }
 

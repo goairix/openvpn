@@ -15,7 +15,7 @@ type OpenVPNConfig struct {
 	ListenIP          netip.Addr
 	Port              uint16
 	TunnelNetwork     netip.Prefix
-	TunnelNetworkV6   netip.Prefix `json:",omitempty"`
+	TunnelNetworkV6   netip.Prefix `json:",omitzero"`
 	Routes            []netip.Prefix
 	DNS               []netip.Addr
 	Protocol          string

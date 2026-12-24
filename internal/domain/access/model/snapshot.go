@@ -11,7 +11,7 @@ import (
 type DevicePolicy struct {
 	Protocol     valueobject.VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
-	TunnelIPv6   netip.Addr `json:",omitempty"`
+	TunnelIPv6   netip.Addr `json:",omitzero"`
 	Destinations []netip.Prefix
 	PortRules    []valueobject.PortDestination `json:",omitempty"`
 	DownlinkKbps uint32                        `json:",omitempty"`
@@ -40,7 +40,7 @@ type WireGuardPeer struct {
 	DeviceID     string
 	PublicKey    string
 	TunnelIP     netip.Addr
-	TunnelIPv6   netip.Addr     `json:",omitempty"`
+	TunnelIPv6   netip.Addr     `json:",omitzero"`
 	SitePrefixes []netip.Prefix `json:",omitempty"`
 }
 

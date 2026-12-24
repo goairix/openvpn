@@ -17,7 +17,7 @@ type WireGuardConfig struct {
 	Port            uint16
 	PublicHost      string
 	TunnelNetwork   netip.Prefix
-	TunnelNetworkV6 netip.Prefix `json:",omitempty"`
+	TunnelNetworkV6 netip.Prefix `json:",omitzero"`
 	MTU             int
 	SplitDNS        []netip.Addr `json:",omitempty"`
 	SplitDNSDomains []string     `json:",omitempty"`

@@ -189,10 +189,19 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 			return Snapshot{}, "", fmt.Errorf("invalid or duplicate tunnel address %s", device.TunnelIP)
 		}
 		seen[device.TunnelIP] = true
+		if device.TunnelIPv6.IsValid() {
+			if !device.TunnelIPv6.Is6() || device.TunnelIPv6.IsUnspecified() || device.TunnelIPv6.IsMulticast() || device.TunnelIPv6.IsLoopback() || device.TunnelIPv6.IsLinkLocalUnicast() || seen[device.TunnelIPv6] {
+				return Snapshot{}, "", fmt.Errorf("invalid or duplicate IPv6 tunnel address %s", device.TunnelIPv6)
+			}
+			seen[device.TunnelIPv6] = true
+		}
 		prefixes := make([]netip.Prefix, len(device.Destinations))
 		for i, prefix := range device.Destinations {
-			if !prefix.IsValid() || !prefix.Addr().Is4() {
+			if !prefix.IsValid() || (!prefix.Addr().Is4() && !prefix.Addr().Is6()) {
 				return Snapshot{}, "", fmt.Errorf("invalid destination %s", prefix)
+			}
+			if prefix.Addr().Is6() && !device.TunnelIPv6.IsValid() {
+				return Snapshot{}, "", fmt.Errorf("IPv6 destination %s requires device TunnelIPv6", prefix)
 			}
 			prefixes[i] = prefix.Masked()
 		}
@@ -211,8 +220,11 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		if len(device.PortRules) > 0 {
 			rules := make([]domain.PortDestination, len(device.PortRules))
 			for i, rule := range device.PortRules {
-				if !rule.Prefix.IsValid() || !rule.Prefix.Addr().Is4() {
+				if !rule.Prefix.IsValid() || (!rule.Prefix.Addr().Is4() && !rule.Prefix.Addr().Is6()) {
 					return Snapshot{}, "", fmt.Errorf("invalid port rule destination %s", rule.Prefix)
+				}
+				if rule.Prefix.Addr().Is6() && !device.TunnelIPv6.IsValid() {
+					return Snapshot{}, "", fmt.Errorf("IPv6 port rule destination %s requires device TunnelIPv6", rule.Prefix)
 				}
 				if err := (domain.PortRule{Protocol: rule.Protocol, From: rule.From, To: rule.To}).Validate(); err != nil {
 					return Snapshot{}, "", err
@@ -323,21 +335,35 @@ func (f *Firewall) Isolate(ctx context.Context, version uint64, ips []netip.Addr
 		return current, fmt.Errorf("cannot isolate against inactive policy version %d", version)
 	}
 	addresses := make(map[netip.Addr]bool)
+	var v4Elements, v6Elements []string
 	for _, ip := range append(slices.Clone(current.Isolated), ips...) {
-		if !ip.Is4() {
+		ip = ip.Unmap()
+		if !ip.IsValid() || (!ip.Is4() && !ip.Is6()) {
 			return current, fmt.Errorf("invalid isolation address %s", ip)
 		}
+		if addresses[ip] {
+			continue
+		}
 		addresses[ip] = true
+		if ip.Is4() {
+			v4Elements = append(v4Elements, ip.String())
+		} else {
+			v6Elements = append(v6Elements, ip.String())
+		}
 	}
-	var elements []string
-	for ip := range addresses {
-		elements = append(elements, ip.String())
+	slices.Sort(v4Elements)
+	slices.Sort(v6Elements)
+	var batch strings.Builder
+	if len(v4Elements) > 0 {
+		fmt.Fprintf(&batch, "flush set inet %s isolated\nadd element inet %s isolated { %s }\n",
+			managedTable, managedTable, strings.Join(v4Elements, ", "))
 	}
-	slices.Sort(elements)
-	if len(elements) > 0 {
-		batch := fmt.Sprintf("flush set inet %s isolated\nadd element inet %s isolated { %s }\n",
-			managedTable, managedTable, strings.Join(elements, ", "))
-		if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
+	if len(v6Elements) > 0 {
+		fmt.Fprintf(&batch, "flush set inet %s isolated_v6\nadd element inet %s isolated_v6 { %s }\n",
+			managedTable, managedTable, strings.Join(v6Elements, ", "))
+	}
+	if batch.Len() > 0 {
+		if _, err := runNFT(ctx, batch.String(), "-f", "-"); err != nil {
 			return current, err
 		}
 	}

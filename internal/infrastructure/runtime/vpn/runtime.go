@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
@@ -285,6 +286,17 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 			}
 			if len(device.SitePrefixes) > 0 {
 				profile = "route-nopull\n" + profile
+			}
+			if config.TunnelNetworkV6.IsValid() {
+				if !device.TunnelIPv6.IsValid() {
+					if ip6, ok := valueobject.DeriveTunnelIPv6(config.TunnelNetworkV6, tunnel, device.TunnelIP); ok {
+						device.TunnelIPv6 = ip6
+					}
+				}
+				if gw6, ok := valueobject.TunnelGatewayIPv6(config.TunnelNetworkV6); ok {
+					device.TunnelV6Gateway = gw6
+					device.TunnelV6Bits = config.TunnelNetworkV6.Bits()
+				}
 			}
 			path := filepath.Join(r.dir, "ccd", device.ID)
 			line := device.Binding(addressMask.String())

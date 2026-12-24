@@ -67,7 +67,7 @@ func normalizeWireGuard(s *Snapshot) error {
 			delete(sites, p.TunnelIP)
 		} else {
 			user, ok := users[p.TunnelIP]
-			if !ok || len(p.Mappings) > 0 || p.MappingPort != 0 || len(p.SitePrefixes) > 0 || p.SiteID != "" || p.AccessMode != "" {
+			if !ok || len(p.Mappings) > 0 || p.MappingPort != 0 || len(p.SitePrefixes) > 0 || p.SiteID != "" || p.AccessMode != "" || p.TunnelIPv6 != user.TunnelIPv6 {
 				return fmt.Errorf("WireGuard user binding mismatch")
 			}
 			expectedRoutes := deviceRoutes(user)
@@ -96,6 +96,9 @@ func normalizeWireGuard(s *Snapshot) error {
 	}
 	for _, d := range s.Devices {
 		for _, p := range deviceRoutes(d) {
+			if wg.Config.TunnelNetworkV6.IsValid() && p.Addr().Is6() && p.Overlaps(wg.Config.TunnelNetworkV6) {
+				return fmt.Errorf("IPv6 tunnel destination is not allowed")
+			}
 			if p.Overlaps(wg.Config.TunnelNetwork) {
 				allowed := false
 				for _, node := range s.Sites {

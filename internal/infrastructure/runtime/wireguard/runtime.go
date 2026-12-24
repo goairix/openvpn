@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
 )
@@ -273,6 +274,9 @@ func (r *Runtime) applyDirect(ctx context.Context, d *domain.WireGuardPolicy) er
 			return fmt.Errorf("WireGuard public identity does not match stored key")
 		}
 		fmt.Fprintf(&b, "\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32", p.PublicKey, p.TunnelIP)
+		if p.TunnelIPv6.IsValid() && p.TunnelIPv6.Is6() {
+			fmt.Fprintf(&b, ", %s/128", p.TunnelIPv6)
+		}
 		for _, prefix := range p.SitePrefixes {
 			fmt.Fprintf(&b, ", %s", prefix)
 		}
@@ -299,6 +303,16 @@ func (r *Runtime) applyDirect(ctx context.Context, d *domain.WireGuardPolicy) er
 	if _, err = r.run(ctx, "ip", "-4", "address", "add", d.Config.TunnelNetwork.Addr().Next().String()+"/32", "dev", interfaceName); err != nil {
 		return err
 	}
+	if d.Config.TunnelNetworkV6.IsValid() {
+		gw6, ok := valueobject.TunnelGatewayIPv6(d.Config.TunnelNetworkV6)
+		if !ok {
+			return fmt.Errorf("invalid WireGuard IPv6 tunnel network")
+		}
+		_, _ = r.run(ctx, "ip", "-6", "address", "flush", "dev", interfaceName, "scope", "global")
+		if _, err = r.run(ctx, "ip", "-6", "address", "add", gw6.String()+"/128", "dev", interfaceName); err != nil {
+			return err
+		}
+	}
 	if _, err = r.run(ctx, "ip", "link", "set", "dev", interfaceName, "mtu", strconv.Itoa(d.Config.MTU), "up"); err != nil {
 		return err
 	}
@@ -321,6 +335,11 @@ func (r *Runtime) applyDirect(ctx context.Context, d *domain.WireGuardPolicy) er
 			}
 		}
 		if _, err = r.run(ctx, "ip", "-4", "route", "replace", prefix, "dev", interfaceName, "proto", routeProtocol); err != nil {
+			return err
+		}
+	}
+	if d.Config.TunnelNetworkV6.IsValid() {
+		if _, err = r.run(ctx, "ip", "-6", "route", "replace", d.Config.TunnelNetworkV6.Masked().String(), "dev", interfaceName, "proto", routeProtocol); err != nil {
 			return err
 		}
 	}
@@ -354,7 +373,7 @@ func (r *Runtime) Verify(ctx context.Context, d *domain.WireGuardPolicy) error {
 		return nil
 	}
 	if applied == nil || d == nil || !reflect.DeepEqual(applied.Config, d.Config) || !slices.EqualFunc(applied.Peers, d.Peers, func(a, b domain.WireGuardPeer) bool {
-		return a.MappingPort == b.MappingPort && slices.Equal(a.Mappings, b.Mappings) && a.SiteID == b.SiteID && a.AccessMode == b.AccessMode && slices.Equal(a.Destinations, b.Destinations) && a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && slices.Equal(a.SitePrefixes, b.SitePrefixes)
+		return a.MappingPort == b.MappingPort && slices.Equal(a.Mappings, b.Mappings) && a.SiteID == b.SiteID && a.AccessMode == b.AccessMode && slices.Equal(a.Destinations, b.Destinations) && a.DeviceID == b.DeviceID && a.PublicKey == b.PublicKey && a.TunnelIP == b.TunnelIP && a.TunnelIPv6 == b.TunnelIPv6 && slices.Equal(a.SitePrefixes, b.SitePrefixes)
 	}) {
 		return fmt.Errorf("WireGuard public metadata mismatch")
 	}
@@ -435,6 +454,9 @@ func (r *Runtime) verifyDirect(ctx context.Context, d *domain.WireGuardPolicy) e
 	}
 	for _, peer := range d.Peers {
 		want := []string{peer.TunnelIP.String() + "/32"}
+		if peer.TunnelIPv6.IsValid() && peer.TunnelIPv6.Is6() {
+			want = append(want, peer.TunnelIPv6.String()+"/128")
+		}
 		for _, p := range peer.SitePrefixes {
 			want = append(want, p.String())
 		}

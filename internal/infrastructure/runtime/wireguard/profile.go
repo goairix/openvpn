@@ -19,6 +19,7 @@ import (
 type ProfileRequest struct {
 	DeviceID, PublicKey string
 	Address             netip.Addr
+	AddressV6           netip.Addr `json:",omitzero"`
 	Endpoint            string
 	AllowedIPs          []netip.Prefix
 	KeepaliveSeconds    int
@@ -51,7 +52,7 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		return "", fmt.Errorf("WireGuard 尚未生效")
 	}
 	index := slices.IndexFunc(desired.Peers, func(p domain.WireGuardPeer) bool {
-		return p.DeviceID == q.DeviceID && p.PublicKey == q.PublicKey && p.TunnelIP == q.Address
+		return p.DeviceID == q.DeviceID && p.PublicKey == q.PublicKey && p.TunnelIP == q.Address && p.TunnelIPv6 == q.AddressV6
 	})
 	if index < 0 {
 		return "", fmt.Errorf("WireGuard 凭证绑定尚未生效")
@@ -68,8 +69,11 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 	endpointIP, _ := netip.ParseAddr(desired.Config.PublicHost)
 	routes := slices.Clone(q.AllowedIPs)
 	for _, p := range routes {
-		if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() || p.Contains(endpointIP) {
+		if !p.IsValid() || (!p.Addr().Is4() && !p.Addr().Is6()) || p.Bits() == 0 || p != p.Masked() || (endpointIP.IsValid() && p.Contains(endpointIP)) {
 			return "", fmt.Errorf("客户端路由包含默认路由、无效地址或公网端点")
+		}
+		if p.Addr().Is6() && !q.AddressV6.IsValid() {
+			return "", fmt.Errorf("未配置 WireGuard IPv6 隧道地址池，无法下发 IPv6 路由")
 		}
 		if peer.SiteID == "" {
 			authorized := false
@@ -89,6 +93,9 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 				if !node {
 					return "", fmt.Errorf("隧道目标必须为专用接入节点")
 				}
+			}
+			if desired.Config.TunnelNetworkV6.IsValid() && p.Addr().Is6() && p.Overlaps(desired.Config.TunnelNetworkV6) {
+				return "", fmt.Errorf("客户端路由不得指向 IPv6 隧道地址池")
 			}
 		}
 		for _, lan := range peer.SitePrefixes {
@@ -137,7 +144,11 @@ func (r *Runtime) Profile(ctx context.Context, q ProfileRequest) (string, error)
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Interface]\nPrivateKey = %s\nAddress = %s/32\nMTU = %d\n", private, q.Address, desired.Config.MTU)
+	addrLine := q.Address.String() + "/32"
+	if q.AddressV6.IsValid() && q.AddressV6.Is6() {
+		addrLine += ", " + q.AddressV6.String() + "/128"
+	}
+	fmt.Fprintf(&b, "[Interface]\nPrivateKey = %s\nAddress = %s\nMTU = %d\n", private, addrLine, desired.Config.MTU)
 	if len(q.DNS) > 0 && len(q.DNSDomains) > 0 {
 		entries := make([]string, 0, len(q.DNS)+len(q.DNSDomains))
 		for _, ip := range q.DNS {

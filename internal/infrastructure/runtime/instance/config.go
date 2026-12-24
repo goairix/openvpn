@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
@@ -64,6 +65,12 @@ func Normalize(config Config) (Config, error) {
 		config.KeepaliveInterval, config.KeepaliveTimeout = 10, 60
 	}
 	config.TunnelNetwork = config.TunnelNetwork.Masked()
+	if config.TunnelNetworkV6.IsValid() {
+		config.TunnelNetworkV6 = config.TunnelNetworkV6.Masked()
+	}
+	if err := valueobject.ValidateTunnelNetworkV6(config.TunnelNetworkV6); err != nil {
+		return Config{}, fmt.Errorf("TunnelNetworkV6: %w", err)
+	}
 	switch {
 	case !config.ListenIP.Is4():
 		return Config{}, fmt.Errorf("ListenIP: 请输入 IPv4 监听地址")
@@ -95,14 +102,28 @@ func Normalize(config Config) (Config, error) {
 	}
 	config.Routes = slices.Clone(config.Routes)
 	for i, route := range config.Routes {
-		if !route.Addr().Is4() || route.Bits() == 0 || route.Overlaps(config.TunnelNetwork) {
-			return Config{}, fmt.Errorf("Routes: 无效或重叠网段 %s", route)
+		if !route.IsValid() || route.Bits() == 0 {
+			return Config{}, fmt.Errorf("Routes: 无效网段 %s", route)
+		}
+		if route.Addr().Is4() {
+			if route.Overlaps(config.TunnelNetwork) {
+				return Config{}, fmt.Errorf("Routes: 无效或重叠网段 %s", route)
+			}
+		} else if route.Addr().Is6() {
+			if !config.TunnelNetworkV6.IsValid() {
+				return Config{}, fmt.Errorf("Routes: 配置 IPv6 业务路由 %s 前需先配置 IPv6 隧道地址池", route)
+			}
+			if route.Overlaps(config.TunnelNetworkV6) || route.Addr().IsUnspecified() || route.Addr().IsMulticast() || route.Addr().IsLinkLocalUnicast() {
+				return Config{}, fmt.Errorf("Routes: 无效或重叠 IPv6 网段 %s", route)
+			}
+		} else {
+			return Config{}, fmt.Errorf("Routes: 无效网段 %s", route)
 		}
 		config.Routes[i] = route.Masked()
 	}
 	for _, ip := range config.DNS {
-		if !ip.Is4() || ip.IsUnspecified() || ip.IsMulticast() {
-			return Config{}, fmt.Errorf("DNS: 无效的 IPv4 DNS %s", ip)
+		if (!ip.Is4() && !ip.Is6()) || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
+			return Config{}, fmt.Errorf("DNS: 无效的 DNS 地址 %s", ip)
 		}
 	}
 	for _, suffix := range config.DNSSearch {
@@ -175,6 +196,9 @@ func Render(dir string, config Config) (string, error) {
 	}
 	fmt.Fprintf(&text, "local %s\nport %d\nproto %s\ndev tun-vpn\ntopology subnet\nserver %s %s nopool\n",
 		config.ListenIP, config.Port, proto, tunnel.Addr(), mask(tunnel.Bits()))
+	if config.TunnelNetworkV6.IsValid() {
+		fmt.Fprintf(&text, "server-ipv6 %s\n", config.TunnelNetworkV6.Masked())
+	}
 	text.WriteString("disable-dco\ndh none\nremote-cert-tls client\npersist-key\npersist-tun\n")
 	fmt.Fprintf(&text, "keepalive %d %d\n", config.KeepaliveInterval, config.KeepaliveTimeout)
 	if config.TLSMinimum != "" {
@@ -211,16 +235,27 @@ func Render(dir string, config Config) (string, error) {
 	fmt.Fprintf(&text, "learn-address \"/usr/local/bin/openvpn-gateway learn-address '%s'\"\n", filepath.Join(dir, "ccd"))
 	for _, route := range config.Routes {
 		route = route.Masked()
+		if route.Addr().Is6() {
+			if !config.TunnelNetworkV6.IsValid() || route.Bits() == 0 || route.Overlaps(config.TunnelNetworkV6) {
+				return "", fmt.Errorf("invalid IPv6 business route %s", route)
+			}
+			fmt.Fprintf(&text, "push \"route-ipv6 %s\"\n", route)
+			continue
+		}
 		if !route.Addr().Is4() || route.Bits() == 0 || route.Overlaps(tunnel) {
 			return "", fmt.Errorf("invalid business route %s", route)
 		}
 		fmt.Fprintf(&text, "push \"route %s %s\"\n", route.Addr(), mask(route.Bits()))
 	}
 	for _, dns := range config.DNS {
-		if !dns.Is4() || dns.IsUnspecified() || dns.IsMulticast() {
+		if (!dns.Is4() && !dns.Is6()) || dns.IsUnspecified() || dns.IsMulticast() || dns.IsLinkLocalUnicast() {
 			return "", fmt.Errorf("invalid DNS address %s", dns)
 		}
-		fmt.Fprintf(&text, "push \"dhcp-option DNS %s\"\n", dns)
+		if dns.Is6() {
+			fmt.Fprintf(&text, "push \"dhcp-option DNS6 %s\"\n", dns)
+		} else {
+			fmt.Fprintf(&text, "push \"dhcp-option DNS %s\"\n", dns)
+		}
 	}
 	for _, suffix := range config.DNSSearch {
 		// Connect 3.4.1 ignores DOMAIN-SEARCH and uses DOMAIN for split DNS.

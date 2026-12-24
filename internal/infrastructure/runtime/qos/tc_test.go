@@ -54,4 +54,22 @@ func TestBuildTCCommandsMultiInterfaceAndTeardown(t *testing.T) {
 	if strings.Contains(all, "10.8.0.9") {
 		t.Fatalf("unlimited device 10.8.0.9 must not receive a throttled class")
 	}
+
+	// Dual-stack device shares the same HTB class via a protocol ipv6 u32 filter.
+	dualCmds := BuildTCCommands(map[domain.VPNProtocol]string{domain.ProtocolOpenVPN: "tun-vpn"}, []DeviceRate{
+		{
+			Protocol:     domain.ProtocolOpenVPN,
+			TunnelIP:     netip.MustParseAddr("10.8.0.2"),
+			TunnelIPv6:   netip.MustParseAddr("fd00:8::2"),
+			DownlinkKbps: 5120,
+		},
+	})
+	dualJoined := make([]string, len(dualCmds))
+	for i, c := range dualCmds {
+		dualJoined[i] = strings.Join(c.Args, " ")
+	}
+	dualAll := strings.Join(dualJoined, "\n")
+	if !strings.Contains(dualAll, "filter add dev tun-vpn protocol ipv6 parent 1: prio 2 u32 match ip6 dst fd00:8::2/128 flowid 1:10") {
+		t.Fatalf("expected IPv6 u32 filter sharing class 1:10:\n%s", dualAll)
+	}
 }
