@@ -18,10 +18,34 @@ export type Resource = {
   ID: string
   Name: string
   Addresses: string[]
+  Domains?: string[]
   Ports?: PortRule[]
   RealAddresses?: string[]
   NodeName?: string
   AccessMode?: 'lan' | 'tunnel'
+}
+
+export type FQDNConfig = {
+  DNSServers?: string[] | null
+  RefreshIntervalSeconds: number
+  GraceSeconds: number
+}
+
+export type FQDNResolution = {
+  GatewayID?: string
+  Domain: string
+  IP: string
+  ResolvedAt: string
+  GraceUntil: string
+}
+
+export type FQDNRefreshSummary = {
+  DomainsChecked: number
+  ResolvedCount: number
+  RejectedCount: number
+  PolicyChanged: boolean
+  PolicyVersion: number
+  Errors?: Record<string, string>
 }
 export type DeviceView = {
   ID: string
@@ -311,6 +335,7 @@ export type AdminState = {
     ResourceSites?: Record<string, string>
     Users?: (User | UserSummary)[] | null
     Resources?: Record<string, string[]> | null
+    ResourceDomains?: Record<string, string[]> | null
     ResourcePorts?: Record<string, PortRule[]> | null
     ResourceNames?: Record<string, string> | null
     ResourceMetadata?: Record<string, ResourceMeta> | null
@@ -422,6 +447,12 @@ export type AuditPageResponse = {
   PageSize: number
 }
 
+export type RemoteEndpoint = {
+  Host: string
+  Port: number
+  Protocol: 'udp' | 'tcp'
+}
+
 export type Config = {
   ListenIP: string
   Port: number
@@ -439,4 +470,6 @@ export type Config = {
   SessionTimeout: number
   MaxClients: number
   MTU: number
+  TLSCryptV2?: boolean
+  ExtraRemotes?: RemoteEndpoint[] | null
 }

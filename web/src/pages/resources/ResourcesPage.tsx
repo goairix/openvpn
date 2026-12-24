@@ -1,6 +1,20 @@
-import { useState } from 'react'
-import { Alert, Button, Card, Popconfirm, Space, Tabs, Tag, Typography } from 'antd'
-import type { PortRule } from '@/api/types'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Alert,
+  Button,
+  Card,
+  Form,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Tabs,
+  Tag,
+  Typography,
+} from 'antd'
+import { useSession } from '@/auth/sessionContext'
+import type { FQDNConfig, FQDNRefreshSummary, FQDNResolution, PortRule } from '@/api/types'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { GridTable } from '@/components/GridTable'
@@ -19,6 +33,7 @@ const formatPortRule = (rule: PortRule) =>
     : `${rule.Protocol}:${rule.From}-${rule.To}`
 
 export function ResourcesPage({ page }: { page: PageInfo }) {
+  const { request } = useSession()
   const { data, mutate } = useAdminData()
   const [tab, setTab] = useState('resources')
   const [search, setSearch] = useState('')
@@ -26,12 +41,39 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
   const [grantOpen, setGrantOpen] = useState(false)
   const [groupOpen, setGroupOpen] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [resolutions, setResolutions] = useState<FQDNResolution[]>([])
+  const [fqdnNotice, setFqdnNotice] = useState('')
+  const [fqdnCfgOpen, setFqdnCfgOpen] = useState(false)
+  const [fqdnForm] = Form.useForm<FQDNConfig>()
   const { act, error, busy, clear } = useAction()
   const state = data?.Data
   const names = state?.ResourceNames || {}
-  const resources = Object.entries(state?.Resources || {})
+  const resourceMap = state?.Resources || {}
+  const domainMap = state?.ResourceDomains || {}
+  const resourceIDs = Array.from(
+    new Set([...Object.keys(resourceMap), ...Object.keys(domainMap)]),
+  ).sort()
   const resourcesTab = tab === 'resources'
   const groupsTab = tab === 'groups'
+
+  const loadResolutions = useCallback(async () => {
+    try {
+      const list: FQDNResolution[] = await (await request('fqdn/resolutions')).json()
+      setResolutions(Array.isArray(list) ? list : [])
+    } catch {
+      // Ignore if endpoint is not available for caller.
+    }
+  }, [request])
+
+  useEffect(() => {
+    void loadResolutions()
+  }, [loadResolutions, state])
+
+  const resolvedByDomain = resolutions.reduce<Record<string, string[]>>((acc, item) => {
+    acc[item.Domain] = acc[item.Domain] || []
+    if (!acc[item.Domain].includes(item.IP)) acc[item.Domain].push(item.IP)
+    return acc
+  }, {})
 
   function edit(resource: ResourceDraft) {
     clear()
@@ -39,9 +81,46 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     setDraft(resource)
   }
 
-  const rows = resources
-    .filter(([id, addresses]) => matchesSearch(search, names[id] || id, ...addresses))
-    .map(([id, addresses]) => {
+  const openFQDNSettings = () =>
+    void act(async () => {
+      const cfg: FQDNConfig = await (await request('fqdn/config')).json()
+      fqdnForm.setFieldsValue({
+        DNSServers: cfg.DNSServers || [],
+        RefreshIntervalSeconds: cfg.RefreshIntervalSeconds || 60,
+        GraceSeconds: cfg.GraceSeconds ?? 300,
+      })
+      setFqdnCfgOpen(true)
+    })
+
+  const saveFQDNSettings = (values: FQDNConfig) =>
+    void act(async () => {
+      await request('fqdn/config', 'PUT', {
+        DNSServers: values.DNSServers || [],
+        RefreshIntervalSeconds: values.RefreshIntervalSeconds || 60,
+        GraceSeconds: values.GraceSeconds ?? 300,
+      })
+      setFqdnCfgOpen(false)
+      setFqdnNotice('域名解析策略已保存')
+    })
+
+  const refreshFQDN = () =>
+    void act(async () => {
+      setFqdnNotice('')
+      const summary: FQDNRefreshSummary = await (await request('fqdn/refresh', 'POST', {})).json()
+      await loadResolutions()
+      const errCount = summary.Errors ? Object.keys(summary.Errors).length : 0
+      setFqdnNotice(
+        `域名解析完成：检查 ${summary.DomainsChecked} 个域名，有效 IP ${summary.ResolvedCount} 条，安全拦截 ${summary.RejectedCount} 条${errCount > 0 ? `，失败 ${errCount} 个` : ''}${summary.PolicyChanged ? `（策略已更新至 v${summary.PolicyVersion}）` : '（策略无变化）'}`,
+      )
+    })
+
+  const rows = resourceIDs
+    .filter((id) =>
+      matchesSearch(search, names[id] || id, ...(resourceMap[id] || []), ...(domainMap[id] || [])),
+    )
+    .map((id) => {
+      const addresses = resourceMap[id] || []
+      const domains = domainMap[id] || []
       const siteID = state?.ResourceSites?.[id] || ''
       const ports = state?.ResourcePorts?.[id] || []
       const meta = state?.ResourceMetadata?.[id]
@@ -74,6 +153,24 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                 {value}
               </Typography.Text>
             ))}
+            {domains.map((dom) => {
+              const ips = resolvedByDomain[dom] || []
+              return (
+                <Space size={4} wrap key={dom}>
+                  <Tag color="purple">FQDN</Tag>
+                  <Typography.Text code>{dom}</Typography.Text>
+                  {ips.length > 0 ? (
+                    ips.map((ip) => (
+                      <Tag color="cyan" key={ip}>
+                        {ip}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Typography.Text type="secondary">待解析</Typography.Text>
+                  )}
+                </Space>
+              )
+            })}
             {ports.length > 0 ? (
               <Space size={4} wrap>
                 {ports.map((rule) => {
@@ -101,6 +198,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                   Name: names[id] || '',
                   SiteID: siteID,
                   Addresses: addresses.join('\n'),
+                  Domains: domains.join('\n'),
                   Ports: ports.map(formatPortRule).join('\n'),
                   Description: meta?.Description || '',
                   Tags: meta?.Tags || [],
@@ -131,29 +229,45 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
       page={page}
       actions={
         tab !== 'simulate' ? (
-          <Button
-            type="primary"
-            icon={<Icon name="plus" />}
-            onClick={() => {
-              if (resourcesTab) edit({ Name: '', SiteID: '', Addresses: '', Ports: '' })
-              else if (groupsTab) {
-                clear()
-                setSaved(false)
-                setGroupOpen(true)
-              } else {
-                clear()
-                setSaved(false)
-                setGrantOpen(true)
-              }
-            }}
-          >
-            {resourcesTab ? '添加资源' : groupsTab ? '新建资源组' : '授予访问'}
-          </Button>
+          <Space>
+            {resourcesTab && (
+              <>
+                <Button onClick={openFQDNSettings} disabled={busy}>
+                  域名解析设置
+                </Button>
+                <Button onClick={refreshFQDN} loading={busy}>
+                  立即解析域名
+                </Button>
+              </>
+            )}
+            <Button
+              type="primary"
+              icon={<Icon name="plus" />}
+              onClick={() => {
+                if (resourcesTab)
+                  edit({ Name: '', SiteID: '', Addresses: '', Domains: '', Ports: '' })
+                else if (groupsTab) {
+                  clear()
+                  setSaved(false)
+                  setGroupOpen(true)
+                } else {
+                  clear()
+                  setSaved(false)
+                  setGrantOpen(true)
+                }
+              }}
+            >
+              {resourcesTab ? '添加资源' : groupsTab ? '新建资源组' : '授予访问'}
+            </Button>
+          </Space>
         ) : undefined
       }
     >
       {error && <Alert type="error" showIcon title={error} />}
       {saved && <Alert type="success" showIcon title="已保存" />}
+      {fqdnNotice && (
+        <Alert type="info" showIcon closable onClose={() => setFqdnNotice('')} title={fqdnNotice} />
+      )}
       <Alert
         type="info"
         showIcon
@@ -161,10 +275,9 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
         description={
           <ol style={{ paddingLeft: 18, margin: '6px 0 0' }}>
             <li>
-              <strong>添加资源</strong>：目标与当前 VPN 服务器在同一内网 /
-              VPC（网关可直接访问）时，关联节点选
-              <strong>「公网网关（直接可达）」</strong>
-              ，无需在「接入节点」重复添加；仅当目标位于远端隔离内网时，才关联已部署上线的接入节点。
+              <strong>添加资源</strong>：支持静态 IPv4/CIDR 与内网域名（FQDN）。目标与当前 VPN
+              服务器在同一内网 / VPC 时关联<strong>「公网网关（直接可达）」</strong>
+              ；仅当目标位于远端隔离内网时关联接入节点。
             </li>
             <li>
               <strong>授予访问</strong>
@@ -192,10 +305,14 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
               children: (
                 <>
                   <div className="table-toolbar">
-                    <SearchField label="搜索资源名称或地址" value={search} onChange={setSearch} />
+                    <SearchField
+                      label="搜索资源名称、地址或域名"
+                      value={search}
+                      onChange={setSearch}
+                    />
                   </div>
                   <GridTable
-                    headings={['资源名称', '关联节点', 'IPv4 地址 / CIDR', '操作']}
+                    headings={['资源名称', '关联节点', 'IPv4 地址 / 域名', '操作']}
                     rows={rows}
                   />
                 </>
@@ -247,6 +364,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
           onSaved={() => {
             setDraft(undefined)
             setSaved(true)
+            void loadResolutions()
           }}
         />
       )}
@@ -261,6 +379,43 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
           }}
         />
       )}
+      <Modal
+        open={fqdnCfgOpen}
+        title="FQDN 域名资源解析设置"
+        okText="保存"
+        cancelText="取消"
+        onOk={fqdnForm.submit}
+        onCancel={() => setFqdnCfgOpen(false)}
+        confirmLoading={busy}
+      >
+        <Form form={fqdnForm} layout="vertical" onFinish={saveFQDNSettings}>
+          <Form.Item
+            name="DNSServers"
+            label="自定义内网 DNS 服务器（最多 3 个，留空使用宿主机 DNS）"
+          >
+            <Select
+              mode="tags"
+              tokenSeparators={[',', ' ']}
+              open={false}
+              placeholder="例如 10.0.0.53，输入后按 Enter"
+            />
+          </Form.Item>
+          <Form.Item
+            name="RefreshIntervalSeconds"
+            label="后台刷新周期（秒）"
+            extra="允许范围 30–3600 秒，默认 60 秒。"
+          >
+            <InputNumber min={30} max={3600} precision={0} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item
+            name="GraceSeconds"
+            label="旧解析 IP 优雅保留时间（秒）"
+            extra="DNS 轮换后保留旧 IP 的时间窗口，避免已有长连接闪断（默认 300 秒，0 表示立即淘汰）。"
+          >
+            <InputNumber min={0} max={3600} precision={0} style={{ width: '100%' }} />
+          </Form.Item>
+        </Form>
+      </Modal>
     </AdminPage>
   )
 }

@@ -9,6 +9,7 @@ export type ResourceDraft = {
   Name: string
   SiteID: string
   Addresses: string
+  Domains?: string
   Ports: string
   Description?: string
   Tags?: string[]
@@ -53,6 +54,10 @@ export function ResourceForm({
           Name: values.Name,
           SiteID: values.SiteID || '',
           Addresses: splitAddresses(values.Addresses),
+          Domains: (values.Domains || '')
+            .split(/[\n,;]+/)
+            .map((item) => item.trim())
+            .filter(Boolean),
           Ports: (values.Ports || '')
             .split(/[\n;]+/)
             .map((item) => item.trim())
@@ -102,15 +107,35 @@ export function ResourceForm({
         <Form.Item
           name="Addresses"
           label="IPv4 地址或 CIDR"
-          rules={required}
-          extra="每行一个地址或网段，也可使用逗号分隔"
+          rules={[
+            ({ getFieldValue }) => ({
+              validator(_, value: string) {
+                const hasAddr = splitAddresses(value || '').length > 0
+                const hasDom = String(getFieldValue('Domains') || '')
+                  .split(/[\n,;]+/)
+                  .some((item) => item.trim().length > 0)
+                if (hasAddr || hasDom) return Promise.resolve()
+                return Promise.reject(new Error('请至少填写一个 IPv4 地址/CIDR 或内网域名'))
+              },
+            }),
+          ]}
+          extra="每行一个地址或网段，也可使用逗号分隔；如已填写下方内网域名则此处可留空"
         >
           <Input.TextArea
             readOnly={selectedNode?.AccessMode === 'tunnel'}
-            rows={4}
+            rows={3}
             placeholder={'10.20.0.0/24\n10.30.0.8'}
           />
         </Form.Item>
+        {selectedNode?.AccessMode !== 'tunnel' && (
+          <Form.Item
+            name="Domains"
+            label="内网域名（FQDN，可选）"
+            extra="每行一个完整域名（不支持通配符，最多 16 个），如 git.corp.internal。后台定期解析 A 记录并自动过滤环回/元数据/隧道池地址。"
+          >
+            <Input.TextArea rows={2} placeholder={'git.corp.internal\ndb-ro.corp.internal'} />
+          </Form.Item>
+        )}
         <Form.Item
           name="Ports"
           label="端口与协议限制（可选）"

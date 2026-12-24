@@ -1,9 +1,10 @@
-import type { Config } from '@/api/types'
+import type { Config, RemoteEndpoint } from '@/api/types'
 import { useState } from 'react'
 import {
   Alert,
   Button,
   Card,
+  Divider,
   Form,
   Grid,
   Input,
@@ -11,6 +12,7 @@ import {
   Modal,
   Select,
   Space,
+  Switch,
   Table,
   Tabs,
 } from 'antd'
@@ -35,6 +37,8 @@ const defaults: Config = {
   SessionTimeout: 0,
   MaxClients: 0,
   MTU: 0,
+  TLSCryptV2: false,
+  ExtraRemotes: [],
 }
 const names: Record<keyof Config, string> = {
   ListenIP: '监听 IPv4',
@@ -53,15 +57,18 @@ const names: Record<keyof Config, string> = {
   SessionTimeout: '最长会话时间',
   MaxClients: '连接上限',
   MTU: '隧道 MTU',
+  TLSCryptV2: '控制通道隐藏 (tls-crypt-v2)',
+  ExtraRemotes: '备用接入点 (<connection>)',
 }
 type Section = 'listener' | 'routes' | 'dns' | 'security'
 const sections: Record<Section, (keyof Config)[]> = {
-  listener: ['PublicHost', 'ListenIP', 'Protocol', 'Port'],
+  listener: ['PublicHost', 'ListenIP', 'Protocol', 'Port', 'ExtraRemotes'],
   routes: ['TunnelNetwork', 'Forwarding', 'Routes'],
   dns: ['DNS', 'DNSSearch'],
   security: [
     'TLSMinimum',
     'DataCiphers',
+    'TLSCryptV2',
     'KeepaliveInterval',
     'KeepaliveTimeout',
     'SessionTimeout',
@@ -78,6 +85,8 @@ function initial(config?: Config | null): Config {
     Forwarding: config.Forwarding || 'route',
     KeepaliveInterval: config.KeepaliveInterval || 10,
     KeepaliveTimeout: config.KeepaliveTimeout || 60,
+    TLSCryptV2: Boolean(config.TLSCryptV2),
+    ExtraRemotes: config.ExtraRemotes || [],
   }
 }
 
@@ -165,12 +174,19 @@ export function VPNSettings({
       <InputNumber min={0} max={max} precision={0} suffix={suffix} style={{ width: '100%' }} />
     </Form.Item>
   )
-  const show = (value: Config[keyof Config]) =>
-    Array.isArray(value)
-      ? value.join('、') || '—'
-      : value === '' || value == null
-        ? '—'
-        : String(value)
+  const show = (value: Config[keyof Config]) => {
+    if (typeof value === 'boolean') return value ? '开启' : '关闭'
+    if (Array.isArray(value)) {
+      if (value.length === 0) return '—'
+      if (typeof value[0] === 'object' && value[0] !== null) {
+        return (value as RemoteEndpoint[])
+          .map((r) => `${r.Host}:${r.Port}/${r.Protocol || 'udp'}`)
+          .join('、')
+      }
+      return value.join('、')
+    }
+    return value === '' || value == null ? '—' : String(value)
+  }
   const previous = initial(preview?.Current)
   const changed = preview
     ? (Object.keys(names) as (keyof Config)[]).filter(
@@ -215,8 +231,53 @@ export function VPNSettings({
                     <Alert
                       type="info"
                       showIcon
-                      title="修改连接地址、端口或协议后，用户需要重新下载连接配置。"
+                      title="修改连接地址、端口、协议或备用接入点后，用户需要重新下载连接配置。"
                     />
+                    <Divider plain>备用接入点与自动回退（可选，最多 5 个）</Divider>
+                    <Form.List name="ExtraRemotes">
+                      {(fields, { add, remove }) => (
+                        <Space orientation="vertical" style={{ width: '100%' }}>
+                          {fields.map(({ key, name, ...rest }) => (
+                            <Space key={key} align="baseline" wrap>
+                              <Form.Item
+                                {...rest}
+                                name={[name, 'Host']}
+                                rules={[{ required: true, message: '请输入地址' }]}
+                              >
+                                <Input placeholder="备用域名或 IP，如 tcp-vpn.example.com" />
+                              </Form.Item>
+                              <Form.Item
+                                {...rest}
+                                name={[name, 'Port']}
+                                rules={[{ required: true, message: '端口' }]}
+                              >
+                                <InputNumber min={1} max={65535} placeholder="443" />
+                              </Form.Item>
+                              <Form.Item {...rest} name={[name, 'Protocol']} initialValue="tcp">
+                                <Select
+                                  style={{ width: 96 }}
+                                  options={[
+                                    { value: 'udp', label: 'UDP' },
+                                    { value: 'tcp', label: 'TCP' },
+                                  ]}
+                                />
+                              </Form.Item>
+                              <Button danger type="text" onClick={() => remove(name)}>
+                                移除
+                              </Button>
+                            </Space>
+                          ))}
+                          {fields.length < 5 && (
+                            <Button
+                              type="dashed"
+                              onClick={() => add({ Host: '', Port: 443, Protocol: 'tcp' })}
+                            >
+                              添加备用接入点（如 TCP/443 回退）
+                            </Button>
+                          )}
+                        </Space>
+                      )}
+                    </Form.List>
                   </>
                 ),
               },
@@ -297,6 +358,14 @@ export function VPNSettings({
                       {number('SessionTimeout', 604800, '秒')}
                       {number('MaxClients', 65535)}
                       {number('MTU', 9000, '字节')}
+                      <Form.Item
+                        name="TLSCryptV2"
+                        label={names.TLSCryptV2}
+                        valuePropName="checked"
+                        extra="启用 OpenVPN 2.6 每设备独立 tls-crypt-v2 密钥，隐藏 TLS 握手特征并抵御未授权探测。切换此开关后，所有 OpenVPN 用户和接入节点须重新下载 .ovpn 配置。"
+                      >
+                        <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+                      </Form.Item>
                     </div>
                   </>
                 ),
@@ -348,7 +417,7 @@ export function VPNSettings({
             <Alert
               type="info"
               showIcon
-              title="连接地址、端口、协议或 MTU 有变更，用户需要重新下载 .ovpn。"
+              title="连接地址、端口、协议、MTU、备用接入点或 tls-crypt-v2 有变更，用户和 OpenVPN 接入节点需要重新下载 .ovpn。"
             />
           )}
           <Table
