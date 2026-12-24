@@ -1,7 +1,7 @@
 # M3：多网关高可用、控制/数据面解耦与加密灾备详细设计规格
 
 **日期**：2026-12-25
-**状态**：待评审（Draft for Review）
+**状态**：已实现并完成本地回归验证（Verified — Linux 多机实网与 PostgreSQL 合同测试待实机补测）
 **所属路线图**：[2026-12-24-enterprise-evolution-roadmap.md](2026-12-24-enterprise-evolution-roadmap.md)（Milestone 3）
 **前置基线**：已完成 M1 零信任访问治理（迁移 `004`）与 M2 网络数据面高级能力（迁移 `005`、FQDN、QoS、`tls-crypt-v2`、NFLOG、异常检测；各运行态表已预留 `gateway_id DEFAULT 'default'`，资源/资源组已预留 `GatewayGroupID`）。
 **覆盖需求**：
