@@ -1,0 +1,376 @@
+// Package service provides pure domain services for the observability bounded context.
+package service
+
+import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/goairix/openvpn/internal/domain/observability/model"
+)
+
+var auditParameterPattern = regexp.MustCompile(`([a-z_]+)=("(?:\\.|[^"\\])*"|[^\s]+)`)
+
+var moduleDisplayNames = map[string]string{
+	"wireguard": "WireGuard 配置",
+	"sites":     "接入节点",
+	"accounts":  "用户管理",
+	"resources": "资源授权",
+	"sessions":  "在线会话",
+	"vpn":       "VPN 配置",
+	"directory": "身份集成",
+	"audit":     "操作审计",
+}
+
+// AuditFormatter translates raw audit action strings into human-readable Chinese entries and CSV exports.
+type AuditFormatter struct{}
+
+// NewAuditFormatter creates a stateless AuditFormatter.
+func NewAuditFormatter() *AuditFormatter {
+	return &AuditFormatter{}
+}
+
+// Format converts events in chronological commit order into human-readable entries.
+func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCatalog) []model.FormattedAuditEvent {
+	userName := func(id string) string {
+		if id == "system" {
+			return "系统"
+		}
+		if name := catalog.UserNames[id]; name != "" {
+			return name
+		}
+		if strings.HasPrefix(id, "local:") {
+			return strings.TrimPrefix(id, "local:")
+		}
+		if id == "admin" {
+			return "管理员"
+		}
+		return "用户（名称未留存）"
+	}
+
+	resources := make(map[string]string, len(catalog.ResourceNames))
+	for id, name := range catalog.ResourceNames {
+		resources[id] = name
+	}
+	resourceName := func(id string) string {
+		if name := resources[id]; name != "" {
+			return name
+		}
+		return "资源（名称未留存）"
+	}
+
+	credentialOwner := func(id string) string {
+		if owner := catalog.DeviceOwners[id]; owner != "" {
+			return owner
+		}
+		return "VPN 凭证（账号未留存）"
+	}
+
+	result := make([]model.FormattedAuditEvent, 0, len(events))
+	for _, event := range events {
+		entry := model.FormattedAuditEvent{
+			AuditEvent: event,
+			ActorName:  userName(event.Actor),
+			Operation:  "其他操作",
+			Target:     "—",
+			Result:     "recorded",
+		}
+		fields := strings.Fields(event.Action)
+		code, id := "", ""
+		if len(fields) > 0 {
+			code = fields[0]
+		}
+		if len(fields) > 1 {
+			id = fields[1]
+		}
+		params := make(map[string]string)
+		for _, match := range auditParameterPattern.FindAllStringSubmatch(event.Action, -1) {
+			value := match[2]
+			if strings.HasPrefix(value, `"`) {
+				decoded, err := strconv.Unquote(value)
+				if err != nil {
+					continue
+				}
+				value = decoded
+			}
+			params[match[1]] = value
+		}
+		switch code {
+		case "site.save", "site.delete", "site.profile.issue", "site.profile.activate", "site.profile.download", "site.profile.revoke", "node.address.release":
+			entry.Operation = map[string]string{
+				"site.save":             "保存节点",
+				"site.delete":           "删除节点",
+				"site.profile.issue":    "签发节点凭证",
+				"site.profile.activate": "启用节点凭证",
+				"site.profile.download": "下载节点配置",
+				"site.profile.revoke":   "吊销节点凭证",
+				"node.address.release":  "释放节点隧道地址",
+			}[code]
+			entry.Target = catalog.SiteNames[id]
+			if params["name"] != "" {
+				entry.Target = params["name"]
+			}
+			if entry.Target == "" {
+				entry.Target = "节点（名称未留存）"
+			}
+			if code == "site.save" && params["mapping"] != "" {
+				entry.Detail = "地址映射：关闭"
+				if params["mapping"] == "true" {
+					entry.Detail = "地址映射：开启；节点 UDP 端口：" + params["mapping_port"] + "；真实网段 → 访问网段：" + params["mappings"]
+				}
+			}
+		case "local-user.bootstrap", "local-user.create", "local-user.password", "user.delete":
+			entry.Operation = map[string]string{
+				"local-user.bootstrap": "初始化本地管理员",
+				"local-user.create":    "创建本地账号",
+				"local-user.password":  "重置登录密码",
+				"user.delete":          "删除用户",
+			}[code]
+			entry.Target = userName(id)
+		case "account.password.change":
+			entry.Operation = "修改个人密码"
+			entry.Target = userName(event.Actor)
+		case "mfa.enable", "mfa.disable", "mfa.recovery.rotate", "mfa.recovery.used":
+			entry.Operation = map[string]string{
+				"mfa.enable":          "启用两步验证（2FA）",
+				"mfa.disable":         "关闭两步验证（2FA）",
+				"mfa.recovery.rotate": "重新生成 2FA 恢复码",
+				"mfa.recovery.used":   "使用 2FA 恢复码登录",
+			}[code]
+			entry.Target = userName(event.Actor)
+		case "mfa.reset":
+			entry.Operation = "重置用户两步验证（2FA）"
+			entry.Target = userName(id)
+		case "security.policy":
+			entry.Operation = "更新全局安全策略"
+			entry.Target = "安全策略"
+		case "oidc.configure":
+			entry.Operation = "更新 OIDC 单点登录配置"
+			entry.Target = "OIDC 登录"
+		case "oidc.login":
+			entry.Operation = "OIDC 单点登录"
+			entry.Target = userName(event.Actor)
+		case "alerts.configure":
+			entry.Operation = "更新 Webhook 告警配置"
+			entry.Target = "告警配置"
+		case "user.update":
+			changes := []string{}
+			if params["enabled"] == "true" {
+				changes = append(changes, "启用账号")
+			} else if params["enabled"] == "false" {
+				changes = append(changes, "停用账号")
+			}
+			if params["admin"] == "true" {
+				changes = append(changes, "设为普通管理员")
+			} else if params["admin"] == "false" {
+				changes = append(changes, "设为普通用户")
+			}
+			entry.Operation, entry.Target = "更新账号", userName(id)
+			if len(changes) > 0 {
+				entry.Operation = strings.Join(changes, "、")
+			}
+		case "user.modules":
+			entry.Operation, entry.Target = "调整管理权限", userName(id)
+			modules := []string{}
+			if len(fields) > 2 {
+				for _, module := range strings.Fields(strings.Trim(strings.Join(fields[2:], " "), "[]")) {
+					name := moduleDisplayNames[module]
+					if name == "" {
+						name = "未识别模块"
+					}
+					modules = append(modules, name)
+				}
+			}
+			entry.Detail = "清空管理模块权限"
+			if len(fields) < 3 {
+				entry.Detail = "原记录未保存模块清单"
+			} else if len(modules) > 0 {
+				entry.Detail = "管理模块：" + strings.Join(modules, "、")
+			}
+		case "user.resources":
+			entry.Operation, entry.Target, entry.Detail = "调整资源授权", userName(id), "原记录未保存具体资源清单"
+			var ids []string
+			if raw, ok := params["resources"]; ok && json.Unmarshal([]byte(raw), &ids) == nil {
+				names := make([]string, 0, len(ids))
+				for _, resource := range ids {
+					names = append(names, resourceName(resource))
+				}
+				entry.Detail = "清空直接授权；部门和目录组继承授权不变"
+				if len(names) > 0 {
+					entry.Detail = "直接授权：" + strings.Join(names, "、") + "；继承授权不变"
+				}
+			}
+		case "resource.save", "resource.remove":
+			if code == "resource.save" && params["name"] != "" {
+				resources[id] = params["name"]
+			}
+			entry.Operation = map[string]string{
+				"resource.save":   "保存资源",
+				"resource.remove": "删除资源",
+			}[code]
+			entry.Target = resourceName(id)
+		case "grant.add", "grant.remove":
+			entry.Operation = map[string]string{
+				"grant.add":    "授予资源访问",
+				"grant.remove": "撤销资源访问",
+			}[code]
+			entry.Target, entry.Detail = resourceName(id), "原记录未保存授权对象"
+			subject := params["subject"]
+			if subject != "" {
+				switch params["kind"] {
+				case "user":
+					entry.Detail = "授权对象：用户「" + userName(subject) + "」"
+				case "department":
+					name := catalog.DepartmentNames[subject]
+					if name == "" {
+						name = "名称未留存"
+					}
+					entry.Detail = "授权对象：部门「" + name + "」（包含子部门）"
+				case "group":
+					name := catalog.GroupNames[subject]
+					if name == "" {
+						name = "名称未留存"
+					}
+					entry.Detail = "授权对象：目录组「" + name + "」"
+				}
+			}
+			if code == "grant.add" && params["expires"] != "" {
+				entry.Detail += "；有效期至：" + params["expires"]
+			}
+		case "grant.expire":
+			entry.Operation = "限时授权到期自动撤销"
+			entry.Target = "资源授权"
+			if params["count"] != "" {
+				entry.Detail = "已自动撤销 " + params["count"] + " 条到期授权"
+			} else {
+				entry.Detail = "系统自动撤销已到期限时授权"
+			}
+		case "directory.configure", "directory.sync":
+			entry.Operation = map[string]string{
+				"directory.configure": "更新 LDAP 设置",
+				"directory.sync":      "同步目录用户",
+			}[code]
+			entry.Target = "身份集成"
+		case "wireguard.configure":
+			entry.Operation, entry.Target, entry.Detail = "保存 WireGuard 配置", "WireGuard 配置", "请以网关确认的发布状态为准"
+		case "wireguard.profile.issue", "wireguard.profile.activate", "wireguard.profile.download":
+			entry.Operation = map[string]string{
+				"wireguard.profile.issue":    "申请 WireGuard 凭证",
+				"wireguard.profile.activate": "启用 WireGuard 凭证",
+				"wireguard.profile.download": "生成 WireGuard 配置",
+			}[code]
+			entry.Target = credentialOwner(id)
+		case "openvpn.configure", "openvpn.rollback", "openvpn.reconcile":
+			entry.Operation = map[string]string{
+				"openvpn.configure": "保存 VPN 配置",
+				"openvpn.rollback":  "回滚 VPN 配置",
+				"openvpn.reconcile": "同步网关配置",
+			}[code]
+			entry.Target, entry.Detail = "VPN 配置", "此记录不代表网关最终生效状态，请以当前 VPN 状态为准"
+		case "access.migrate":
+			entry.Operation, entry.Target = "升级管理员权限规则", "系统"
+		case "node.migrate":
+			entry.Operation, entry.Target = "升级接入节点配置", "系统"
+		case "profile.issue", "profile.activate", "profile.download", "device.revoke", "device.revoked":
+			entry.Operation = map[string]string{
+				"profile.issue":    "申请 VPN 凭证",
+				"profile.activate": "启用 VPN 凭证",
+				"profile.download": "下载 VPN 配置",
+				"device.revoke":    "请求吊销 VPN 凭证",
+				"device.revoked":   "完成吊销 VPN 凭证",
+			}[code]
+			entry.Target = credentialOwner(id)
+		case "session.disconnect.requested", "session.disconnect.succeeded", "session.disconnect.unconfirmed":
+			entry.Operation = "断开连接"
+			entry.Target = params["remote"]
+			if entry.Target == "" {
+				entry.Target = "VPN 会话"
+			}
+			entry.Detail = "会话 " + params["client"]
+			switch code {
+			case "session.disconnect.requested":
+				entry.Operation, entry.Result = "请求断开连接", "requested"
+			case "session.disconnect.succeeded":
+				entry.Result = "succeeded"
+			case "session.disconnect.unconfirmed":
+				entry.Result = "unconfirmed"
+				entry.Detail += "；请查看当前在线会话，确认是否已断开"
+			}
+		default:
+			entry.Result, entry.Detail = "unknown", "暂未识别此事件，请查看原始记录"
+		}
+		result = append(result, entry)
+	}
+	return result
+}
+
+// FilterByQuery filters formatted audit entries by a case-insensitive substring across visible and raw fields.
+func (f *AuditFormatter) FilterByQuery(entries []model.FormattedAuditEvent, query string) []model.FormattedAuditEvent {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return entries
+	}
+	filtered := make([]model.FormattedAuditEvent, 0, len(entries))
+	for _, entry := range entries {
+		if strings.Contains(strings.ToLower(entry.ActorName), q) ||
+			strings.Contains(strings.ToLower(entry.Operation), q) ||
+			strings.Contains(strings.ToLower(entry.Target), q) ||
+			strings.Contains(strings.ToLower(entry.Detail), q) ||
+			strings.Contains(strings.ToLower(entry.Actor), q) ||
+			strings.Contains(strings.ToLower(entry.Action), q) {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
+}
+
+// SanitizeCSVCell defends spreadsheet consumers against formula injection (=, +, -, @, control prefixes).
+func SanitizeCSVCell(value string) string {
+	trimmed := strings.TrimLeft(value, " \t\r\n")
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + value
+		}
+	}
+	if value != "" {
+		switch value[0] {
+		case '=', '+', '-', '@', '\t', '\r', '\n':
+			return "'" + value
+		}
+	}
+	return value
+}
+
+// ExportCSV serializes formatted audit entries as UTF-8 BOM CSV with formula-injection protection.
+func (f *AuditFormatter) ExportCSV(entries []model.FormattedAuditEvent) ([]byte, error) {
+	var buf bytes.Buffer
+	// UTF-8 BOM ensures Excel opens Chinese headers without garbled text.
+	_, _ = buf.Write([]byte("\xef\xbb\xbf"))
+	writer := csv.NewWriter(&buf)
+	if err := writer.Write([]string{"时间(UTC)", "操作人", "操作人ID", "操作类型", "目标对象", "详情", "结果", "原始动作"}); err != nil {
+		return nil, err
+	}
+	for _, item := range entries {
+		if err := writer.Write([]string{
+			SanitizeCSVCell(item.At),
+			SanitizeCSVCell(item.ActorName),
+			SanitizeCSVCell(item.Actor),
+			SanitizeCSVCell(item.Operation),
+			SanitizeCSVCell(item.Target),
+			SanitizeCSVCell(item.Detail),
+			SanitizeCSVCell(item.Result),
+			SanitizeCSVCell(item.Action),
+		}); err != nil {
+			return nil, err
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
