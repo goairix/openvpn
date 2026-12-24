@@ -1,8 +1,8 @@
 # OpenVPN / WireGuard 管理平台企业级演进总体架构路线图
 
 **日期**：2026-12-24
-**状态**：M1 / M2 / M2.5 / M3 / M4 已全部实现并完成全量回归与本机 Docker（PostgreSQL 17 + Linux 内核/OpenVPN 2.6）实测验收
-**覆盖范围**：M1 零信任访问治理（方向一） → M2 数据面高级能力（方向三） → M2.5 IPv6 全栈双栈 → M3 多网关高可用与灾备（方向四）
+**状态**：M1 / M2 / M2.5 / M3 / M4 / M5 已全部实现并完成全量回归与本机 Docker（PostgreSQL 17 + Linux 内核/OpenVPN 2.6）实测验收
+**覆盖范围**：M1 零信任访问治理（方向一） → M2 数据面高级能力（方向三） → M2.5 IPv6 全栈双栈 → M3 多网关高可用与灾备（方向四） → M4 自动化与可观测生态（方向五） → M5 企业身份与目录生态（方向二）
 
 ---
 
@@ -35,7 +35,9 @@
    - `001_initial.sql` ~ `003_session_history.sql`：已上线基线；
    - `004_zero_trust_governance.sql`：**M1**（`access_requests`、`stepup_grants`、`review_campaigns`、`review_items`、`geo_ip_ranges`）；
    - `005_flow_logs_and_anomalies.sql`：**M2**（`flow_logs`、`anomaly_events`、`fqdn_resolutions`）；
-   - `006_multi_gateway_and_ha.sql`：**M3**（`gateways`、`gateway_groups`、`gateway_publish_state`、`backup_records`）。
+   - `006_multi_gateway_and_ha.sql`：**M3**（`gateways`、`gateway_groups`、`gateway_publish_state`、`backup_records`）；
+   - `007_automation_and_syslog.sql`：**M4**（`api_tokens`）；
+   - `008_webauthn_passkeys.sql`：**M5**（`webauthn_credentials`）。
 5. **`gateway_id` 前向兼容约定（避免 M1/M2 到 M3 返工）**：
    - M1/M2 新增的运行态与观测表（`access_requests`、`stepup_grants`、`flow_logs`、`anomaly_events`、`fqdn_resolutions`）从建表之初即携带 `gateway_id TEXT NOT NULL DEFAULT 'default'` 字段（M1/M2 固定写入 `'default'`，代表本机主网关）；
    - M1 扩展的资源/资源组元数据预留可选 `GatewayGroupID string`（`json:",omitempty"`，M1/M2 留空代表默认网关）；

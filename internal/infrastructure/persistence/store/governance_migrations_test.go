@@ -40,6 +40,8 @@ func TestGovernanceMigrations_IdempotentAndTablesExist(t *testing.T) {
 		"stepup_grants",
 		"review_campaigns",
 		"review_items",
+		"api_tokens",
+		"webauthn_credentials",
 	} {
 		var name string
 		if err := db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&name); err != nil {
@@ -195,5 +197,39 @@ func TestPostgresMigrations004To006Contract(t *testing.T) {
 	}
 	if err := db.RevokeAPIToken(ctx, tokID, now); err != nil {
 		t.Fatalf("pg RevokeAPIToken: %v", err)
+	}
+
+	// M5: webauthn_credentials (008_webauthn_passkeys.sql)
+	passkeyID := "pk-pg-" + now.Format("150405")
+	credID := "cred-pg-" + now.Format("150405")
+	if err := db.CreateWebAuthnCredential(ctx, authmodel.WebAuthnCredential{
+		ID:            passkeyID,
+		UserID:        "local:alice",
+		Name:          "PG Touch ID",
+		CredentialID:  credID,
+		PublicKeyCOSE: "pQECAyY",
+		Algorithm:     -7,
+		SignCount:     1,
+		Transports:    []string{"internal"},
+		CreatedAt:     now,
+	}); err != nil {
+		t.Fatalf("pg CreateWebAuthnCredential: %v", err)
+	}
+	gotPK, found, err := db.GetWebAuthnCredentialByCredID(ctx, credID)
+	if err != nil || !found || gotPK.ID != passkeyID || gotPK.Algorithm != -7 || len(gotPK.Transports) != 1 {
+		t.Fatalf("pg GetWebAuthnCredentialByCredID: got=%+v found=%v err=%v", gotPK, found, err)
+	}
+	if err := db.UpdateWebAuthnSignCount(ctx, passkeyID, 2, now.Add(time.Second)); err != nil {
+		t.Fatalf("pg UpdateWebAuthnSignCount: %v", err)
+	}
+	listed, err := db.ListUserWebAuthnCredentials(ctx, "local:alice")
+	if err != nil || len(listed) == 0 || listed[0].SignCount != 2 || listed[0].LastUsedAt == nil {
+		t.Fatalf("pg ListUserWebAuthnCredentials: listed=%+v err=%v", listed, err)
+	}
+	if n, err := db.CountAllWebAuthnCredentials(ctx); err != nil || n < 1 {
+		t.Fatalf("pg CountAllWebAuthnCredentials: n=%d err=%v", n, err)
+	}
+	if err := db.DeleteWebAuthnCredential(ctx, passkeyID); err != nil {
+		t.Fatalf("pg DeleteWebAuthnCredential: %v", err)
 	}
 }
