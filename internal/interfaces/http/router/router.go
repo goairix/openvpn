@@ -24,10 +24,12 @@ import (
 // Deps bundles every module handler and middleware dependency required to build the HTTP router.
 type Deps struct {
 	Authenticator         middleware.SessionAuthenticator
+	BearerAuthenticator   middleware.BearerAuthenticator
 	MutationMu            *sync.Mutex
 	TrustedProxies        []netip.Prefix
 	StaticDir             string
 	SessionHandler        *authhandler.SessionHandler
+	APITokenHandler       *authhandler.APITokenHandler
 	MFAHandler            *authhandler.MFAHandler
 	StepUpHandler         *authhandler.StepUpHandler
 	OIDCHandler           *authhandler.OIDCHandler
@@ -64,7 +66,7 @@ type Deps struct {
 func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	route := func(pattern string, h http.HandlerFunc) {
-		mux.HandleFunc(pattern, middleware.Guard(d.Authenticator, d.MutationMu, pattern, h))
+		mux.HandleFunc(pattern, middleware.GuardWithBearer(d.Authenticator, d.BearerAuthenticator, d.TrustedProxies, d.MutationMu, pattern, h))
 	}
 	clientIP := func(r *http.Request) string {
 		return middleware.ClientIP(r, d.TrustedProxies)
@@ -184,6 +186,27 @@ func New(d Deps) http.Handler {
 			if d.StepUpHandler.ForceRevokeUser(w, r, middleware.Principal(r), r.PathValue("id")) {
 				publishAfter(w, r)
 			}
+		})
+	}
+	if d.APITokenHandler != nil {
+		route("GET /api/me/tokens", func(w http.ResponseWriter, r *http.Request) {
+			d.APITokenHandler.ListPersonal(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/me/tokens", func(w http.ResponseWriter, r *http.Request) {
+			d.APITokenHandler.CreatePersonal(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/me/tokens/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.APITokenHandler.RevokePersonal(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+		route("GET /api/tokens", d.APITokenHandler.ListServiceAccounts)
+		route("POST /api/tokens", func(w http.ResponseWriter, r *http.Request) {
+			d.APITokenHandler.CreateServiceAccount(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/tokens/{id}/rotate", func(w http.ResponseWriter, r *http.Request) {
+			d.APITokenHandler.RotateServiceAccount(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+		route("DELETE /api/tokens/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.APITokenHandler.RevokeServiceAccount(w, r, middleware.Principal(r).ID, r.PathValue("id"))
 		})
 	}
 

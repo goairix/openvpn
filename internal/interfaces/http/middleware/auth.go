@@ -3,6 +3,8 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"net/netip"
+	"strings"
 	"sync"
 
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
@@ -19,6 +21,11 @@ type sessionContextKey struct{}
 type SessionAuthenticator interface {
 	LookupSession(ctx context.Context, realm authmodel.SessionRealm, token string) (authmodel.SessionRecord, bool)
 	ResolvePrincipal(ctx context.Context, rec authmodel.SessionRecord, token string) (authapp.AuthenticatedSession, bool, error)
+}
+
+// BearerAuthenticator validates Authorization: Bearer API tokens (Service Account or Personal Sync).
+type BearerAuthenticator interface {
+	AuthenticateBearer(ctx context.Context, rawToken, clientIP string) (authapp.AuthenticatedSession, authmodel.APITokenKind, bool, error)
 }
 
 // SessionContext retrieves the authenticated session attached by Guard.
@@ -45,17 +52,66 @@ func RealmGuard(next http.Handler) http.Handler {
 	})
 }
 
-// Guard wraps an authenticated route pattern with session lookup, CSRF, realm isolation,
-// mutation-lock serialization, live principal/password-hash verification, password-change and
-// MFA-enrollment gates, and default-deny module RBAC.
+// Guard wraps an authenticated route pattern with cookie session authentication and default-deny RBAC.
 func Guard(
 	authenticator SessionAuthenticator,
 	mutationMu *sync.Mutex,
 	pattern string,
 	next http.HandlerFunc,
 ) http.HandlerFunc {
+	return GuardWithBearer(authenticator, nil, nil, mutationMu, pattern, next)
+}
+
+// GuardWithBearer wraps an authenticated route pattern supporting both browser cookie sessions
+// (with strict CSRF + realm isolation) and Authorization: Bearer API tokens (with token-kind scoping).
+func GuardWithBearer(
+	authenticator SessionAuthenticator,
+	bearerAuth BearerAuthenticator,
+	trustedProxies []netip.Prefix,
+	mutationMu *sync.Mutex,
+	pattern string,
+	next http.HandlerFunc,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if rawBearer, hasBearer := extractBearerToken(r); hasBearer {
+			if bearerAuth == nil {
+				api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("不支持的 API 令牌"))
+				return
+			}
+			if mutationMu != nil && r.Method != http.MethodGet && r.URL.Path != "/api/session" && !MutationLockExempt(pattern) {
+				mutationMu.Lock()
+				defer mutationMu.Unlock()
+			}
+			sess, kind, ok, authErr := bearerAuth.AuthenticateBearer(r.Context(), rawBearer, ClientIP(r, trustedProxies))
+			if authErr != nil {
+				api.WriteError(w, authErr)
+				return
+			}
+			if !ok {
+				api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("无效或已过期的 API 令牌"))
+				return
+			}
+			switch kind {
+			case authmodel.TokenKindPersonalSync:
+				if !PersonalSyncRoute(pattern) {
+					api.WriteError(w, sharederr.ErrForbidden.WithMessage("个人 CLI 同步令牌仅限访问个人配置与设备同步接口"))
+					return
+				}
+			case authmodel.TokenKindServiceAccount:
+				if !Permitted(sess.User, pattern) {
+					api.WriteError(w, sharederr.ErrForbidden)
+					return
+				}
+			default:
+				api.WriteError(w, sharederr.ErrForbidden)
+				return
+			}
+			ctx := context.WithValue(r.Context(), sessionContextKey{}, sess)
+			next(w, r.WithContext(ctx))
+			return
+		}
+
 		realm := RequestRealm(r)
 		cookie, err := r.Cookie(realm.CookieName())
 		if err != nil || cookie.Value == "" {
@@ -109,4 +165,13 @@ func Guard(
 		ctx := context.WithValue(r.Context(), sessionContextKey{}, sess)
 		next(w, r.WithContext(ctx))
 	}
+}
+
+func extractBearerToken(r *http.Request) (string, bool) {
+	raw := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(raw) < 7 || !strings.EqualFold(raw[:7], "Bearer ") {
+		return "", false
+	}
+	tok := strings.TrimSpace(raw[7:])
+	return tok, tok != ""
 }

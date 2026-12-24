@@ -13,9 +13,26 @@ func PersonalRoute(pattern string) bool {
 		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
 		"GET /api/me/reviews", "POST /api/me/reviews/{itemId}/decide",
 		"GET /api/me/stepup", "POST /api/me/stepup/verify", "DELETE /api/me/stepup",
+		"GET /api/me/tokens", "POST /api/me/tokens", "DELETE /api/me/tokens/{id}",
 		"PUT /api/me/password",
 		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
 		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
+		return true
+	default:
+		return false
+	}
+}
+
+// PersonalSyncRoute restricts personal_sync CLI bearer tokens to non-destructive profile/device sync routes only.
+func PersonalSyncRoute(pattern string) bool {
+	switch pattern {
+	case "GET /api/session",
+		"GET /api/me",
+		"GET /api/me/devices",
+		"POST /api/me/devices",
+		"POST /api/me/profile",
+		"POST /api/me/wireguard/profile",
+		"GET /api/me/stepup":
 		return true
 	default:
 		return false
@@ -28,7 +45,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return true
 	}
 	switch pattern {
-	case "GET /api/state":
+	case "GET /api/state", "GET /api/openapi.json":
 		return user.Admin
 	case "PUT /api/users/{id}/modules", "DELETE /api/users/{id}/mfa",
 		"GET /api/auth/oidc", "PUT /api/auth/oidc", "POST /api/auth/oidc/test",
@@ -41,6 +58,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"POST /api/gateway-groups", "PUT /api/gateway-groups/{id}", "DELETE /api/gateway-groups/{id}",
 		"GET /api/backups/config", "PUT /api/backups/config", "GET /api/backups", "POST /api/backups",
 		"GET /api/backups/{id}/download", "DELETE /api/backups/{id}",
+		"GET /api/tokens", "POST /api/tokens", "POST /api/tokens/{id}/rotate", "DELETE /api/tokens/{id}",
+		"GET /api/syslog", "PUT /api/syslog", "POST /api/syslog/test",
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
@@ -101,6 +120,7 @@ func MutationLockExempt(pattern string) bool {
 		"POST /api/policy/simulate",
 		"POST /api/fqdn/refresh",
 		"POST /api/gateways/{id}/test",
+		"POST /api/syslog/test",
 		"POST /api/config/preview":
 		return true
 	default:

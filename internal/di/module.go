@@ -24,9 +24,11 @@ import (
 func ProvideRouterDeps(
 	cfg provider.AdminConfig,
 	auth middleware.SessionAuthenticator,
+	bearerAuth middleware.BearerAuthenticator,
 	mutationMu *sync.Mutex,
 	trusted provider.TrustedProxies,
 	sessionHandler *authhandler.SessionHandler,
+	apiTokenHandler *authhandler.APITokenHandler,
 	mfaHandler *authhandler.MFAHandler,
 	stepUpHandler *authhandler.StepUpHandler,
 	oidcHandler *authhandler.OIDCHandler,
@@ -60,10 +62,12 @@ func ProvideRouterDeps(
 ) router.Deps {
 	return router.Deps{
 		Authenticator:         auth,
+		BearerAuthenticator:   bearerAuth,
 		MutationMu:            mutationMu,
 		TrustedProxies:        trusted,
 		StaticDir:             cfg.StaticDir,
 		SessionHandler:        sessionHandler,
+		APITokenHandler:       apiTokenHandler,
 		MFAHandler:            mfaHandler,
 		StepUpHandler:         stepUpHandler,
 		OIDCHandler:           oidcHandler,

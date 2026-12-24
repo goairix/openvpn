@@ -29,6 +29,9 @@ var postgresFlowLogsAndAnomaliesSchema string
 //go:embed migrations/postgres/006_multi_gateway_and_ha.sql
 var postgresMultiGatewayAndHASchema string
 
+//go:embed migrations/postgres/007_automation_and_syslog.sql
+var postgresAutomationAndSyslogSchema string
+
 var postgresMigrations = []string{
 	postgresSchema,
 	postgresAuditAndMFASchema,
@@ -36,6 +39,7 @@ var postgresMigrations = []string{
 	postgresZeroTrustGovernanceSchema,
 	postgresFlowLogsAndAnomaliesSchema,
 	postgresMultiGatewayAndHASchema,
+	postgresAutomationAndSyslogSchema,
 }
 
 // OpenPostgres initializes the PostgreSQL repository in the configured database.

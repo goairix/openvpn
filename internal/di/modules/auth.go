@@ -41,6 +41,33 @@ func ProvideStepUpRepository(db *store.Store) authrepoContract.StepUpRepository 
 	return authrepo.NewStepUpRepository(db)
 }
 
+// ProvideAPITokenRepository binds the SQL store to auth APITokenRepository.
+func ProvideAPITokenRepository(db *store.Store) authrepoContract.APITokenRepository {
+	return authrepo.NewAPITokenRepository(db)
+}
+
+type apiTokenAuditAdapter struct{ mgmt *legacyapp.Service }
+
+func (a apiTokenAuditAdapter) RecordAudit(ctx context.Context, actor, action string) error {
+	return a.mgmt.Record(ctx, actor, action)
+}
+
+// ProvideAPITokenService constructs the Service Account and Personal CLI Sync token service.
+func ProvideAPITokenService(
+	repo authrepoContract.APITokenRepository,
+	users idrepoContract.UserRepository,
+	mgmt *legacyapp.Service,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *authapp.APITokenService {
+	return authapp.NewAPITokenService(repo, users, apiTokenAuditAdapter{mgmt: mgmt}, ids, clock)
+}
+
+// ProvideBearerAuthenticator binds APITokenService to middleware.BearerAuthenticator.
+func ProvideBearerAuthenticator(svc *authapp.APITokenService) middleware.BearerAuthenticator {
+	return svc
+}
+
 // ProvideStepUpService constructs the data-plane Step-Up re-authentication service.
 func ProvideStepUpService(
 	repo authrepoContract.StepUpRepository,
@@ -167,12 +194,16 @@ func ProvideSessionHandler(
 	return authhandler.NewSessionHandler(flow, mfaHandler, bool(secureCookie), trusted)
 }
 
-// AuthModuleSet wires session, MFA, OIDC, and login flow services and HTTP handlers.
+// AuthModuleSet wires session, MFA, OIDC, API tokens, and login flow services and HTTP handlers.
 var AuthModuleSet = wire.NewSet(
 	ProvideSessionRepository,
 	authapp.NewSessionService,
 	ProvideMFARepository,
 	ProvideStepUpRepository,
+	ProvideAPITokenRepository,
+	ProvideAPITokenService,
+	ProvideBearerAuthenticator,
+	authhandler.NewAPITokenHandler,
 	ProvideAuthSettingsRepository,
 	ProvideTOTPProvider,
 	ProvideOIDCProvider,

@@ -35,6 +35,9 @@ var flowLogsAndAnomaliesSchema string
 //go:embed migrations/006_multi_gateway_and_ha.sql
 var multiGatewayAndHASchema string
 
+//go:embed migrations/007_automation_and_syslog.sql
+var automationAndSyslogSchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
@@ -42,6 +45,7 @@ var sqliteMigrations = []string{
 	zeroTrustGovernanceSchema,
 	flowLogsAndAnomaliesSchema,
 	multiGatewayAndHASchema,
+	automationAndSyslogSchema,
 }
 
 // Store owns the SQL connection pool and transaction dialect.
