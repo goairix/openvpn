@@ -1,7 +1,7 @@
 # M2.5：IPv6 全栈双栈（IPv6 Full-Stack Dual-Stack）设计规格
 
 **日期**：2026-12-25
-**状态**：实施中
+**状态**：已完成实现、全量回归与本机 Linux Docker 容器真实内核验收
 **关联路线图**：[企业级演进总体架构路线图](2026-12-24-enterprise-evolution-roadmap.md)
 
 ---

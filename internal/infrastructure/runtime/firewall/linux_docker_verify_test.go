@@ -329,4 +329,83 @@ verb 3
 		}
 		t.Logf("mTLS gateway (v%d) + /flow-logs + /backup/pki + openvpn-admin restore verified!", pol.Version)
 	})
+
+	// 5. Real Linux nftables: M2.5 IPv6 dual-stack sets, ip6 forward/reply/port/QoS/NAT66, and dual-stack Isolate
+	t.Run("nftables_dual_stack_ipv6", func(t *testing.T) {
+		fw, err := firewall.NewFirewall(firewall.Interfaces{OpenVPN: "tun-vpn", WireGuard: "wg-vpn"})
+		if err != nil {
+			t.Fatalf("NewFirewall: %v", err)
+		}
+		snap := firewall.Snapshot{
+			Version:       2,
+			NAT:           true,
+			FlowAuditMode: "all",
+			Devices: []firewall.DevicePolicy{
+				{
+					Protocol:   domain.ProtocolOpenVPN,
+					TunnelIP:   netip.MustParseAddr("10.8.0.2"),
+					TunnelIPv6: netip.MustParseAddr("fd00:8::2"),
+					Destinations: []netip.Prefix{
+						netip.MustParsePrefix("10.20.0.0/24"),
+						netip.MustParsePrefix("fd10:20::/64"),
+					},
+					PortRules: []domain.PortDestination{
+						{Prefix: netip.MustParsePrefix("fd10:30::1/128"), Protocol: "tcp", From: 443, To: 443},
+					},
+					DownlinkKbps: 10240,
+					UplinkKbps:   4096,
+				},
+			},
+		}
+		st, err := fw.ApplyPolicy(ctx, snap)
+		if err != nil || st.Version != 2 || st.Blocked {
+			t.Fatalf("ApplyPolicy dual-stack failed: st=%+v err=%v", st, err)
+		}
+		readBack, err := fw.ReadPolicy(ctx)
+		if err != nil || readBack.Version != 2 || readBack.Digest != st.Digest {
+			t.Fatalf("ReadPolicy dual-stack mismatch: got=%+v want=%+v err=%v", readBack, st, err)
+		}
+		isoSt, err := fw.Isolate(ctx, 2, []netip.Addr{
+			netip.MustParseAddr("10.8.0.2"),
+			netip.MustParseAddr("fd00:8::2"),
+		})
+		if err != nil || len(isoSt.Isolated) != 2 {
+			t.Fatalf("dual-stack Isolate failed: st=%+v err=%v", isoSt, err)
+		}
+		t.Logf("REAL Linux nftables dual-stack IPv4+IPv6 verified: v%d digest=%s isolated=%v", readBack.Version, readBack.Digest[:12], isoSt.Isolated)
+	})
+
+	// 6. Real Linux tc: M2.5 dual-stack IPv4 + IPv6 u32 filters sharing one HTB class
+	t.Run("linux_tc_downlink_qos_ipv6", func(t *testing.T) {
+		_ = exec.CommandContext(ctx, "ip", "link", "del", "tun-vpn").Run()
+		if out, err := exec.CommandContext(ctx, "ip", "link", "add", "tun-vpn", "type", "dummy").CombinedOutput(); err != nil {
+			t.Fatalf("create dummy tun-vpn: %v: %s", err, out)
+		}
+		defer func() { _ = exec.Command("ip", "link", "del", "tun-vpn").Run() }()
+		if out, err := exec.CommandContext(ctx, "ip", "link", "set", "tun-vpn", "up").CombinedOutput(); err != nil {
+			t.Fatalf("up dummy tun-vpn: %v: %s", err, out)
+		}
+		ifaces := map[domain.VPNProtocol]string{
+			domain.ProtocolOpenVPN:   "tun-vpn",
+			domain.ProtocolWireGuard: "wg-vpn",
+		}
+		if err := qos.Apply(ctx, ifaces, []qos.DeviceRate{
+			{
+				Protocol:     domain.ProtocolOpenVPN,
+				TunnelIP:     netip.MustParseAddr("10.8.0.2"),
+				TunnelIPv6:   netip.MustParseAddr("fd00:8::2"),
+				DownlinkKbps: 10240,
+			},
+		}); err != nil {
+			t.Fatalf("qos.Apply dual-stack: %v", err)
+		}
+		filterOut, err := exec.CommandContext(ctx, "tc", "filter", "show", "dev", "tun-vpn").CombinedOutput()
+		if err != nil || !strings.Contains(string(filterOut), "0a080002/ffffffff") || !strings.Contains(string(filterOut), "fd000008/ffffffff") {
+			t.Fatalf("expected both IPv4 and IPv6 u32 filters sharing class 1:10, got: %s (err=%v)", filterOut, err)
+		}
+		if err := qos.Apply(ctx, ifaces, nil); err != nil {
+			t.Fatalf("qos.Apply dual-stack teardown: %v", err)
+		}
+		t.Logf("REAL Linux tc dual-stack IPv4+IPv6 shared HTB class verified!")
+	})
 }
