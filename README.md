@@ -8,7 +8,17 @@
 
 ## 功能
 
-- **双协议与 IPv6 双栈接入**：支持 OpenVPN Community Edition（含 `tls-crypt-v2` 与多 `remote` 弱网回退）与 WireGuard，两种协议共用账号和资源授权并支持 IPv4/IPv6 全栈双栈隧道、路由、Split DNS 与 `table inet` 双向逐包访问控制。
+- **三协议与 IPv6 双栈接入**：
+  - 支持 **OpenVPN Community Edition**（含 `tls-crypt-v2` 与多 `remote` 弱网回退）、**WireGuard**（含 **Per-Peer 抗量子预共享密钥 PQ-PSK 一键轮换** 与 **WireGuard-over-TLS 443 WebSocket 抗封锁封装**）及 **原生 IPsec / IKEv2**（Linux `xfrm-vpn` + strongSwan `swanctl` + 一键导出 Apple `.mobileconfig` 与 Windows PowerShell 分流脚本）；
+  - 各协议共用账号和资源授权并支持 IPv4/IPv6 全栈双栈隧道、路由、Split DNS 与 `table inet` 双向逐包访问控制。
+- **无客户端 ZTNA 浏览器应用网关**：
+  - 支持将内网 Web / 仪表盘 / WebSSH 应用通过 `/ztna/<app-id>/...` 无客户端发布，原生支持 HTTP/HTTPS 与 WebSocket 透传；
+  - 每次请求实时复用既有资源授权、TTL、条件策略与 Step-Up 二次验证，自动剥离平台会话 Cookie 并内置反 SSRF 保护。
+- **高级网络与路由能力**：
+  - **网关内置私有 DNS 代理**：纯 Go RFC 1035 DNS 引擎监听网关隧道口 `:53`，提供权限感知 Split-Horizon 过滤（未授权私有域名返回 `NXDOMAIN`）与 SQLite/PostgreSQL DNS 查询审计日志；
+  - **资源级 ICMPv4 / ICMPv6 精细控制**：支持按资源开关 Ping 探测（`echo-request`/`echo-reply`），并在策略模拟器中支持 `icmp`/`icmpv6` 诊断；
+  - **受控出口节点（Exit Node）**：按用户/部门/目录组白名单提供固定公网出口，同时通过 `nftables` 严格屏蔽 RFC 1918/ULA 私网绕过；
+  - **受控 Site-to-Site 站点互联**：显式声明接入节点间 L3/L4 单向或双向互通策略，未声明节点组合维持默认拒绝。
 - **企业身份与无密码认证生态**：
   - 支持本地账号、LDAP/LDAPS/StartTLS 组织同步，以及**飞书 / 企业微信 / 钉钉**云目录定时同步；
   - 内置标准 **SCIM 2.0（RFC 7643 / 7644）** 供号服务端（`/scim/v2/Users`、`/scim/v2/Groups`），支持 Okta / Entra ID / Keycloak 秒级推送入离职与改组撤权；
@@ -27,7 +37,7 @@
 - **自动化集成与安全运营**：
   - 提供最小模块权限的 **Service Account API 令牌（`gax_sa_*`）** 与 **OpenAPI 3.1.0（`/api/openapi.json`）** 规范；
   - 内置 **RFC 5424 / 5425 Syslog SIEM 实时外发**（TLS/TCP/UDP）、Prometheus `/metrics` 与 Webhook 告警（飞书/钉钉/企微/Slack/通用 JSON）；
-  - 提供零依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签证书、同步路由漂移及端到端连通性诊断。
+  - 提供零依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签证书、同步路由漂移、多网关延迟/MTU 测速（`probe`）、WireGuard-over-TLS 443 本地抗封锁中继（`tunnel`）及端到端连通性诊断（`check`）。
 - **管理员最小权限与独立门户**：区分超级管理员、普通管理员（按模块精细授权）与普通用户；管理端与个人门户使用独立登录会话。
 
 ## 界面预览
@@ -86,8 +96,8 @@
 | --- | --- |
 | Web 界面 | React 19、TypeScript、Vite、Ant Design 6；提供管理端与个人门户 |
 | 管理服务 | Go 1.26（4 层 DDD + `google/wire`）；处理身份认证、零信任治理、多网关编排、灾备与 SIEM 外发，以普通系统账号运行 |
-| 网关服务 | 通过本机受限 Unix Socket 或远程 TLS 1.3 mTLS 接收结构化请求，管理 OpenVPN、WireGuard、nftables、`tc` QoS 与 NFLOG |
-| 客户端同步 CLI | `cmd/openvpn-sync`；零外部依赖跨平台 CLI，用于自动同步/续签个人配置与连通性检测 |
+| 网关服务 | 通过本机受限 Unix Socket 或远程 TLS 1.3 mTLS 接收结构化请求，管理 OpenVPN、WireGuard、IPsec/XFRM、WSTunnel、私有 DNS 代理、nftables、`tc` QoS 与 NFLOG |
+| 客户端同步 CLI | `cmd/openvpn-sync`；零外部依赖跨平台 CLI，用于自动同步/续签个人配置、多网关测速（`probe`）、WG-over-TLS 抗封锁中继（`tunnel`）与连通性检测（`check`） |
 | 数据存储 | SQLite 或 PostgreSQL（迁移 `001`–`008`）；保存账号、策略快照、审批/复核、流量日志、多网关状态与 Passkeys |
 | VPN 数据通路 | OpenVPN 2.6、WireGuard 与 `table inet` nftables；在 Linux 网关执行 IPv4/IPv6 双向默认拒绝访问控制 |
 
