@@ -34,6 +34,10 @@ const (
 	CodeAccessRequestConflict     = "ACCESS_REQUEST_CONFLICT"
 	CodeSelfApprovalForbidden     = "ACCESS_SELF_APPROVAL_FORBIDDEN"
 	CodeApprovalForbidden         = "ACCESS_APPROVAL_FORBIDDEN"
+	CodeInvalidReview             = "ACCESS_INVALID_REVIEW"
+	CodeReviewNotFound            = "ACCESS_REVIEW_NOT_FOUND"
+	CodeReviewConflict            = "ACCESS_REVIEW_CONFLICT"
+	CodeSelfReviewForbidden       = "ACCESS_SELF_REVIEW_FORBIDDEN"
 )
 
 // Access sentinel domain errors.
@@ -67,4 +71,8 @@ var (
 	ErrAccessRequestConflict     = sharederr.NewDomainError(sharederr.DomainAccess, CodeAccessRequestConflict, sharederr.KindConflict, "该申请单已被处理或存在重复待审批申请", nil)
 	ErrSelfApprovalForbidden     = sharederr.NewDomainError(sharederr.DomainAccess, CodeSelfApprovalForbidden, sharederr.KindForbidden, "禁止审批本人提交的权限申请", nil)
 	ErrApprovalForbidden         = sharederr.NewDomainError(sharederr.DomainAccess, CodeApprovalForbidden, sharederr.KindForbidden, "无权审批该资源的权限申请", nil)
+	ErrInvalidReview             = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidReview, sharederr.KindValidation, "权限复核参数无效", nil)
+	ErrReviewNotFound            = sharederr.NewDomainError(sharederr.DomainAccess, CodeReviewNotFound, sharederr.KindNotFound, "复核活动或条目不存在", nil)
+	ErrReviewConflict            = sharederr.NewDomainError(sharederr.DomainAccess, CodeReviewConflict, sharederr.KindConflict, "复核条目已处理或活动已结束", nil)
+	ErrSelfReviewForbidden       = sharederr.NewDomainError(sharederr.DomainAccess, CodeSelfReviewForbidden, sharederr.KindForbidden, "禁止复核授予本人的直接权限", nil)
 )

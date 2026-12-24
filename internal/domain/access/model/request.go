@@ -108,7 +108,9 @@ type RequestCatalogUser struct {
 
 // RequestCatalog holds the read-only snapshot needed by AccessRequestService without coupling to statedoc.
 type RequestCatalog struct {
-	Users   map[string]RequestCatalogUser
-	Targets map[TargetRef]RequestCatalogTarget
-	Grants  []Grant
+	Users           map[string]RequestCatalogUser
+	DepartmentNames map[string]string
+	GroupNames      map[string]string
+	Targets         map[TargetRef]RequestCatalogTarget
+	Grants          []Grant
 }

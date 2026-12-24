@@ -37,6 +37,7 @@ type Deps struct {
 	GovernanceHandler     *accesshandler.GovernanceHandler
 	GeoIPHandler          *accesshandler.GeoIPHandler
 	AccessRequestHandler  *accesshandler.AccessRequestHandler
+	ReviewHandler         *accesshandler.ReviewHandler
 	GrantHandler          *accesshandler.GrantHandler
 	SimulateHandler       *accesshandler.SimulateHandler
 	OpenVPNHandler        *nethandler.OpenVPNHandler
@@ -121,6 +122,17 @@ func New(d Deps) http.Handler {
 		route("POST /api/me/approvals/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
 			u := middleware.Principal(r)
 			if d.AccessRequestHandler.Decide(w, r, valueobject.Actor{ID: u.ID, Username: u.Username}, false, r.PathValue("id")) {
+				publishAfter(w, r)
+			}
+		})
+	}
+	if d.ReviewHandler != nil {
+		route("GET /api/me/reviews", func(w http.ResponseWriter, r *http.Request) {
+			d.ReviewHandler.ListMyPending(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/me/reviews/{itemId}/decide", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			if d.ReviewHandler.DecideItem(w, r, valueobject.Actor{ID: u.ID, Username: u.Username}, false, r.PathValue("itemId")) {
 				publishAfter(w, r)
 			}
 		})
@@ -359,6 +371,27 @@ func New(d Deps) http.Handler {
 			if d.AccessRequestHandler.Decide(w, r, valueobject.Actor{ID: u.ID, Username: u.Username}, true, r.PathValue("id")) {
 				publishAfter(w, r)
 			}
+		})
+	}
+	if d.ReviewHandler != nil {
+		route("GET /api/reviews/campaigns", d.ReviewHandler.ListCampaigns)
+		route("POST /api/reviews/campaigns", func(w http.ResponseWriter, r *http.Request) {
+			d.ReviewHandler.CreateCampaign(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/reviews/campaigns/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ReviewHandler.CampaignDetail(w, r, r.PathValue("id"))
+		})
+		route("POST /api/reviews/campaigns/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+			d.ReviewHandler.CancelCampaign(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+		route("POST /api/reviews/items/{itemId}/decide", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			if d.ReviewHandler.DecideItem(w, r, valueobject.Actor{ID: u.ID, Username: u.Username}, true, r.PathValue("itemId")) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/reviews/campaigns/{id}/export", func(w http.ResponseWriter, r *http.Request) {
+			d.ReviewHandler.ExportCampaign(w, r, r.PathValue("id"))
 		})
 	}
 	route("POST /api/grants", func(w http.ResponseWriter, r *http.Request) {

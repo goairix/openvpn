@@ -11,6 +11,7 @@ func PersonalRoute(pattern string) bool {
 		"GET /api/me", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
 		"GET /api/me/requestable", "GET /api/me/access-requests", "POST /api/me/access-requests", "POST /api/me/access-requests/{id}/cancel",
 		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
+		"GET /api/me/reviews", "POST /api/me/reviews/{itemId}/decide",
 		"GET /api/me/stepup", "POST /api/me/stepup/verify", "DELETE /api/me/stepup",
 		"PUT /api/me/password",
 		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
@@ -56,8 +57,12 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/access-templates", "POST /api/access-templates", "PUT /api/access-templates/{id}", "DELETE /api/access-templates/{id}",
 		"POST /api/access-templates/{id}/apply",
 		"GET /api/access-requests", "POST /api/access-requests/{id}/decide",
+		"GET /api/reviews/campaigns", "POST /api/reviews/campaigns", "GET /api/reviews/campaigns/{id}",
+		"POST /api/reviews/campaigns/{id}/cancel", "POST /api/reviews/items/{itemId}/decide",
 		"POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate":
 		return user.Can(idmodel.ModuleResources)
+	case "GET /api/reviews/campaigns/{id}/export":
+		return user.Can(idmodel.ModuleResources) || user.Can(idmodel.ModuleAudit)
 	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":
 		return user.Can(idmodel.ModuleDirectory)
 	case "GET /api/audit", "GET /api/audit/export":

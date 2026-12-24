@@ -189,6 +189,27 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 					entry.Detail += "；时长：" + params["minutes"] + " 分钟"
 				}
 			}
+		case "review.campaign.create", "review.campaign.cancel", "review.decide", "review.overdue_revoke":
+			entry.Operation = map[string]string{
+				"review.campaign.create": "创建定期权限复核活动",
+				"review.campaign.cancel": "取消定期权限复核活动",
+				"review.decide":          "提交权限复核决策",
+				"review.overdue_revoke":  "权限复核逾期自动撤权",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = params["target"]
+			}
+			if entry.Target == "" {
+				entry.Target = id
+			}
+			if params["decision"] != "" {
+				entry.Detail = "决策：" + params["decision"] + "；对象：" + params["subject"]
+			} else if params["count"] != "" {
+				entry.Detail = "自动撤销逾期未审授权 " + params["count"] + " 条"
+			} else if params["items"] != "" {
+				entry.Detail = "纳入待复核授权 " + params["items"] + " 条"
+			}
 		case "oidc.configure":
 			entry.Operation = "更新 OIDC 单点登录配置"
 			entry.Target = "OIDC 登录"

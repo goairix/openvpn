@@ -134,8 +134,10 @@ func (r *RequestCatalogRepository) LoadRequestCatalog(ctx context.Context) (acce
 		}
 	}
 	return accessmodel.RequestCatalog{
-		Users:   users,
-		Targets: targets,
-		Grants:  grants,
+		Users:           users,
+		DepartmentNames: state.DepartmentNames,
+		GroupNames:      state.Groups,
+		Targets:         targets,
+		Grants:          grants,
 	}, nil
 }

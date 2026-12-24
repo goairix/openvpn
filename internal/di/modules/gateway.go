@@ -3,6 +3,7 @@ package modules
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/google/wire"
 
@@ -88,6 +89,7 @@ func ProvideReconcileCollaborators(
 	ovpn *netapp.OpenVPNConfigService,
 	grants *accessapp.GrantService,
 	accessReqs *accessapp.AccessRequestService,
+	reviews *accessapp.ReviewService,
 	devices *credential.Service,
 	alerts *obsapp.AlertService,
 ) gwapp.ReconcileCollaborators {
@@ -110,6 +112,9 @@ func ProvideReconcileCollaborators(
 		SyncOpenVPNConfig:        ovpn.SyncFromRuntime,
 		ExpireGrants:             grants.Expire,
 		ExpirePendingRequests:    accessReqs.ExpirePending,
+		ProcessReviewSchedule: func(ctx context.Context, now time.Time) (int, error) {
+			return reviews.ProcessSchedule(ctx, now, false)
+		},
 		SyncDynamicPolicy: func(ctx context.Context) (bool, uint64, error) {
 			return mgmt.SyncDynamicPolicy(ctx, "system", "reconcile")
 		},

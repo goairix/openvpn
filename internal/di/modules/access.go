@@ -77,6 +77,24 @@ func ProvideAccessRequestService(
 	return accessapp.NewAccessRequestService(requests, catalog, governance, policyUOW, storeAuditRecorder{db: db}, alerts, ids, clock)
 }
 
+// ProvideReviewRepository constructs the periodic access recertification SQL repository.
+func ProvideReviewRepository(db *store.Store) accessrepoContract.ReviewRepository {
+	return accessrepo.NewReviewRepository(db)
+}
+
+// ProvideReviewService constructs the periodic access recertification service.
+func ProvideReviewService(
+	reviews accessrepoContract.ReviewRepository,
+	catalog accessrepoContract.RequestCatalogRepository,
+	grants *accessapp.GrantService,
+	db *store.Store,
+	alerts *obsapp.AlertService,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *accessapp.ReviewService {
+	return accessapp.NewReviewService(reviews, catalog, grants, storeAuditRecorder{db: db}, alerts, ids, clock)
+}
+
 // ProvideGeoIPService constructs the lock-free offline GeoIP matcher service.
 func ProvideGeoIPService(
 	repo accessrepoContract.GeoIPRepository,
@@ -116,6 +134,7 @@ var AccessModuleSet = wire.NewSet(
 	ProvideGeoIPRepository,
 	ProvideAccessRequestRepository,
 	ProvideRequestCatalogRepository,
+	ProvideReviewRepository,
 	ProvidePortalViewRepository,
 	accessapp.NewResourceService,
 	accesshandler.NewResourceHandler,
@@ -125,6 +144,8 @@ var AccessModuleSet = wire.NewSet(
 	accesshandler.NewGeoIPHandler,
 	ProvideAccessRequestService,
 	accesshandler.NewAccessRequestHandler,
+	ProvideReviewService,
+	accesshandler.NewReviewHandler,
 	accessapp.NewGrantService,
 	accesshandler.NewGrantHandler,
 	ProvideSimulateService,
