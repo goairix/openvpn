@@ -57,7 +57,8 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
     <div className="simulator-panel">
       <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
         <Typography.Text type="secondary">
-          输入目标用户、目标 IPv4 以及可选的协议与端口，即时模拟网关防火墙的放行结论与命中授权路径。
+          输入目标用户、目标 IPv4 或 IPv6
+          地址以及可选的协议与端口，即时模拟网关防火墙的放行结论与命中授权路径。
         </Typography.Text>
         {error && <Alert type="error" showIcon title={error} />}
         <Form
@@ -74,8 +75,8 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
               options={userOptions}
             />
           </Form.Item>
-          <Form.Item name="TargetIP" label="目标 IPv4" rules={required}>
-            <Input placeholder="例如 10.0.0.13" style={{ width: 170 }} />
+          <Form.Item name="TargetIP" label="目标 IP（v4/v6）" rules={required}>
+            <Input placeholder="10.0.0.13 或 fd10:20::1" style={{ width: 200 }} />
           </Form.Item>
           <Form.Item name="Protocol" label="协议">
             <Select

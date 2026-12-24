@@ -35,6 +35,7 @@ func (h *FQDNHandler) SaveConfig(w http.ResponseWriter, r *http.Request, actorID
 		DNSServers             []string
 		RefreshIntervalSeconds int
 		GraceSeconds           int
+		EnableIPv6             bool
 	}
 	if !decodeStrictJSON(w, r, &input) {
 		return
@@ -48,6 +49,7 @@ func (h *FQDNHandler) SaveConfig(w http.ResponseWriter, r *http.Request, actorID
 		DNSServers:             servers,
 		RefreshIntervalSeconds: input.RefreshIntervalSeconds,
 		GraceSeconds:           input.GraceSeconds,
+		EnableIPv6:             input.EnableIPv6,
 	})
 	if err != nil {
 		api.WriteError(w, err)

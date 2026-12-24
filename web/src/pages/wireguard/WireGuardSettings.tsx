@@ -9,6 +9,7 @@ type WireGuardAPIConfig = {
   Port: number
   PublicHost: string
   TunnelNetwork: string
+  TunnelNetworkV6?: string
   MTU: number
   SplitDNS?: string[] | null
   SplitDNSDomains?: string[] | null
@@ -20,6 +21,7 @@ type FormValues = {
   Port: number
   PublicHost: string
   TunnelNetwork: string
+  TunnelNetworkV6?: string
   MTU: number
   SplitDNSText?: string
   SplitDNSDomainsText?: string
@@ -30,6 +32,7 @@ const defaults: FormValues = {
   Port: 51820,
   PublicHost: '',
   TunnelNetwork: '',
+  TunnelNetworkV6: '',
   MTU: 1420,
   MappingPorts: { Start: 52000, End: 52199 },
   SplitDNSText: '',
@@ -67,6 +70,7 @@ export function WireGuardSettings({
               Port: c.Port,
               PublicHost: c.PublicHost,
               TunnelNetwork: c.TunnelNetwork,
+              TunnelNetworkV6: c.TunnelNetworkV6 || '',
               MTU: c.MTU,
               MappingPorts: c.MappingPorts || defaults.MappingPorts,
               SplitDNSText: (c.SplitDNS || []).join('\n'),
@@ -112,6 +116,9 @@ export function WireGuardSettings({
                 Port: values.Port,
                 PublicHost: values.PublicHost,
                 TunnelNetwork: values.TunnelNetwork,
+                ...(values.TunnelNetworkV6?.trim()
+                  ? { TunnelNetworkV6: values.TunnelNetworkV6.trim() }
+                  : {}),
                 MTU: values.MTU,
                 MappingPorts: values.MappingPorts,
                 SplitDNS: splitDNS.length > 0 ? splitDNS : [],
@@ -157,6 +164,13 @@ export function WireGuardSettings({
             extra="部署前核对网络占用；已有未吊销凭证时不能更换地址池。"
           >
             <Input placeholder="选择未占用的 IPv4 CIDR" />
+          </Form.Item>
+          <Form.Item
+            name="TunnelNetworkV6"
+            label="隧道 IPv6 地址池（可选，双栈）"
+            extra="留空保持纯 IPv4；填写规范 IPv6 单播网段（/48–/96，如 fd00:9::/64），须与 OpenVPN IPv6 地址池错开。开启后设备自动按确定性偏移分配 IPv6 隧道地址。"
+          >
+            <Input placeholder="留空关闭，例如 fd00:9::/64" />
           </Form.Item>
           <Form.Item
             label="映射节点 UDP 端口范围"

@@ -24,6 +24,7 @@ const defaults: Config = {
   ListenIP: '0.0.0.0',
   Port: 1194,
   TunnelNetwork: '10.8.0.0/24',
+  TunnelNetworkV6: '',
   Routes: [],
   DNS: [],
   Protocol: 'udp',
@@ -43,9 +44,10 @@ const defaults: Config = {
 const names: Record<keyof Config, string> = {
   ListenIP: '监听 IPv4',
   Port: '监听端口',
-  TunnelNetwork: '隧道网段',
-  Routes: '业务路由',
-  DNS: 'DNS 服务器',
+  TunnelNetwork: 'IPv4 隧道网段',
+  TunnelNetworkV6: 'IPv6 隧道网段（可选）',
+  Routes: '业务路由（IPv4/IPv6）',
+  DNS: 'DNS 服务器（IPv4/IPv6）',
   Protocol: '传输协议',
   PublicHost: '客户端连接地址',
   Forwarding: '转发模式',
@@ -63,7 +65,7 @@ const names: Record<keyof Config, string> = {
 type Section = 'listener' | 'routes' | 'dns' | 'security'
 const sections: Record<Section, (keyof Config)[]> = {
   listener: ['PublicHost', 'ListenIP', 'Protocol', 'Port', 'ExtraRemotes'],
-  routes: ['TunnelNetwork', 'Forwarding', 'Routes'],
+  routes: ['TunnelNetwork', 'TunnelNetworkV6', 'Forwarding', 'Routes'],
   dns: ['DNS', 'DNSSearch'],
   security: [
     'TLSMinimum',
@@ -131,7 +133,11 @@ export function VPNSettings({
     setPublished(false)
     try {
       const values = form.getFieldsValue(true)
-      setPreview(await (await send('config/preview', 'POST', values)).json())
+      const payload: Config = {
+        ...values,
+        TunnelNetworkV6: values.TunnelNetworkV6?.trim() || undefined,
+      }
+      setPreview(await (await send('config/preview', 'POST', payload)).json())
     } catch (error) {
       handleError(error)
     } finally {
@@ -294,11 +300,12 @@ export function VPNSettings({
                     </div>
                     <div className="settings-grid">
                       {input('TunnelNetwork')}
+                      {input('TunnelNetworkV6', '留空关闭，如 fd00:8::/64（/48–/96）')}
                       {select('Forwarding', [
                         { value: 'route', label: '路由转发' },
                         { value: 'nat', label: '源地址转换（NAT）' },
                       ])}
-                      {list('Routes', '输入 IPv4 CIDR 后按 Enter')}
+                      {list('Routes', '输入 IPv4 或 IPv6 CIDR 后按 Enter')}
                     </div>
                     <Alert
                       type="info"
@@ -321,7 +328,7 @@ export function VPNSettings({
                       <p>向客户端下发内部 DNS 服务器与域名。DNS 服务器需要对应的路由与资源授权。</p>
                     </div>
                     <div className="settings-grid">
-                      {list('DNS', '输入 IPv4 后按 Enter')}
+                      {list('DNS', '输入 IPv4 或 IPv6 后按 Enter')}
                       {list('DNSSearch', '输入域名后按 Enter')}
                     </div>
                   </>

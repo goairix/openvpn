@@ -379,10 +379,15 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
               icon: <Icon name="settings" />,
               children: (
                 <div className="guide-section">
-                  <Title level={4}>IPv4 资源与 L4 端口/协议规则</Title>
+                  <Title level={4}>IPv4 / IPv6 双栈资源与 L4 端口/协议规则</Title>
                   <Paragraph>
-                    平台支持精确到 <strong>IPv4 / CIDR + 可选 TCP/UDP 端口及端口段</strong>{' '}
-                    的访问控制：
+                    平台支持精确到{' '}
+                    <strong>IPv4 / IPv6 地址及 CIDR + 可选 TCP/UDP 端口及端口段</strong>{' '}
+                    的访问控制；当 OpenVPN 或 WireGuard 配置了可选 IPv6 隧道地址池（如{' '}
+                    <Text code>fd00:8::/64</Text>、<Text code>fd00:9::/64</Text>
+                    ）后，系统自动为每个设备按确定性偏移派生 <Text code>TunnelIPv6</Text>，并在{' '}
+                    <Text code>table inet openvpn_management</Text>、<Text code>tc</Text> 下行限速与
+                    NFLOG 审计中同步执行双栈策略。
                   </Paragraph>
                   <ul className="guide-list">
                     <li>

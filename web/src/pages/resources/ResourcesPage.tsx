@@ -9,6 +9,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Switch,
   Tabs,
   Tag,
   Typography,
@@ -88,6 +89,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
         DNSServers: cfg.DNSServers || [],
         RefreshIntervalSeconds: cfg.RefreshIntervalSeconds || 60,
         GraceSeconds: cfg.GraceSeconds ?? 300,
+        EnableIPv6: Boolean(cfg.EnableIPv6),
       })
       setFqdnCfgOpen(true)
     })
@@ -98,6 +100,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
         DNSServers: values.DNSServers || [],
         RefreshIntervalSeconds: values.RefreshIntervalSeconds || 60,
         GraceSeconds: values.GraceSeconds ?? 300,
+        EnableIPv6: Boolean(values.EnableIPv6),
       })
       setFqdnCfgOpen(false)
       setFqdnNotice('域名解析策略已保存')
@@ -276,7 +279,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
         description={
           <ol style={{ paddingLeft: 18, margin: '6px 0 0' }}>
             <li>
-              <strong>添加资源</strong>：支持静态 IPv4/CIDR 与内网域名（FQDN）。目标与当前 VPN
+              <strong>添加资源</strong>：支持静态 IPv4/IPv6 CIDR 与内网域名（FQDN）。目标与当前 VPN
               服务器在同一内网 / VPC 时关联<strong>「公网网关（直接可达）」</strong>
               ；仅当目标位于远端隔离内网时关联接入节点。
             </li>
@@ -313,7 +316,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                     />
                   </div>
                   <GridTable
-                    headings={['资源名称', '关联节点', 'IPv4 地址 / 域名', '操作']}
+                    headings={['资源名称', '关联节点', 'IP 地址 / 域名', '操作']}
                     rows={rows}
                   />
                 </>
@@ -414,6 +417,14 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
             extra="DNS 轮换后保留旧 IP 的时间窗口，避免已有长连接闪断（默认 300 秒，0 表示立即淘汰）。"
           >
             <InputNumber min={0} max={3600} precision={0} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item
+            name="EnableIPv6"
+            label="启用 IPv6（AAAA）记录解析"
+            valuePropName="checked"
+            extra="开启后同时解析 A 与 AAAA 记录，并自动拒绝 ::1、fe80::/10、ff00::/8 及已配置 IPv6 隧道地址池（需同时启用 VPN IPv6 隧道地址池才会下发 IPv6 规则）。"
+          >
+            <Switch checkedChildren="开启" unCheckedChildren="关闭" />
           </Form.Item>
         </Form>
       </Modal>

@@ -29,6 +29,7 @@ export type FQDNConfig = {
   DNSServers?: string[] | null
   RefreshIntervalSeconds: number
   GraceSeconds: number
+  EnableIPv6?: boolean
 }
 
 export type FQDNResolution = {
@@ -666,6 +667,7 @@ export type Config = {
   ListenIP: string
   Port: number
   TunnelNetwork: string
+  TunnelNetworkV6?: string
   Routes: string[] | null
   DNS: string[] | null
   Protocol: string
