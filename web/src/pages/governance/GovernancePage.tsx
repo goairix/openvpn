@@ -5,11 +5,13 @@ import { useAdminData } from '@/layout/useAdminState'
 import { Icon } from '@/components/ui'
 import { AccessTemplatesPanel } from '@/pages/governance/AccessTemplatesPanel'
 import { ApprovalQueuePanel } from '@/pages/governance/ApprovalQueuePanel'
+import { ReviewCampaignsPanel } from '@/pages/governance/ReviewCampaignsPanel'
 
 export function GovernancePage({ page }: { page: PageInfo }) {
   const { data, mutate, refresh } = useAdminData()
   const [tab, setTab] = useState('approvals')
   const [createTemplateOpen, setCreateTemplateOpen] = useState(false)
+  const [createReviewOpen, setCreateReviewOpen] = useState(false)
 
   return (
     <AdminPage
@@ -23,6 +25,14 @@ export function GovernancePage({ page }: { page: PageInfo }) {
           >
             新建访问模板
           </Button>
+        ) : tab === 'reviews' ? (
+          <Button
+            type="primary"
+            icon={<Icon name="plus" />}
+            onClick={() => setCreateReviewOpen(true)}
+          >
+            发起权限复核
+          </Button>
         ) : undefined
       }
     >
@@ -35,6 +45,18 @@ export function GovernancePage({ page }: { page: PageInfo }) {
               key: 'approvals',
               label: 'JIT 审批队列',
               children: <ApprovalQueuePanel onDecided={refresh} />,
+            },
+            {
+              key: 'reviews',
+              label: '定期权限复核',
+              children: (
+                <ReviewCampaignsPanel
+                  data={data?.Data}
+                  openCreate={createReviewOpen}
+                  onCloseCreate={() => setCreateReviewOpen(false)}
+                  onPolicyChanged={refresh}
+                />
+              ),
             },
             {
               key: 'templates',

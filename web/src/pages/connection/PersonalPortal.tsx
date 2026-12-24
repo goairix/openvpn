@@ -1,6 +1,8 @@
 import { Alert, Button, Card, Empty, Space, Tag } from 'antd'
 import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
+import { OwnerReviewPanel } from '@/pages/connection/OwnerReviewPanel'
+import { StepUpBanner } from '@/pages/connection/StepUpBanner'
 import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { Icon } from '@/components/ui'
@@ -88,6 +90,7 @@ export function PersonalPortal({
         </header>
         {notice && <Alert type="success" showIcon title={notice} />}
         {error && <Alert type="error" showIcon title={error} />}
+        <StepUpBanner userSource={me.User.Source} onOpenMFA={onOpenMFA} />
         <Card className="portal-card">
           <div className="portal-section-title">
             <span className="portal-step">01</span>
@@ -190,6 +193,7 @@ export function PersonalPortal({
           )}
         </Card>
         <AccessRequestPanel />
+        <OwnerReviewPanel />
         <footer className="portal-footer">
           <Icon name="shield" />
           <p>配置文件仅供本人使用，请勿转发给他人。设备丢失或怀疑凭证泄露时，请联系管理员处理。</p>

@@ -137,6 +137,63 @@ export type RequestableItem = {
   CurrentExpiresAt?: string
 }
 
+export type StepUpStatus = {
+  Required: boolean
+  GlobalRequired: boolean
+  ProtectedResourceCount: number
+  Active: boolean
+  ExpiresAt?: string
+  MFAEnabled: boolean
+  RequireMFA: boolean
+  TTLHours: number
+}
+
+export type ReviewScopeKind = 'all_permanent' | 'all' | 'resource' | 'group' | 'department'
+export type ReviewCampaignStatus = 'open' | 'completed' | 'cancelled'
+export type ReviewDecision = 'pending' | 'keep' | 'revoke' | 'set_ttl'
+
+export type ReviewCampaign = {
+  ID: string
+  Name: string
+  ScopeKind: ReviewScopeKind
+  ScopeID?: string
+  Status: ReviewCampaignStatus
+  DueAt: string
+  AutoRevokeOnOverdue: boolean
+  CreatedBy: string
+  CreatedAt: string
+  CompletedAt?: string
+  TotalItems: number
+  PendingItems: number
+  KeptItems: number
+  RevokedItems: number
+  SetTTLItems: number
+}
+
+export type ReviewItem = {
+  ID: string
+  CampaignID: string
+  SubjectKind: 'user' | 'department' | 'group'
+  SubjectID: string
+  SubjectName: string
+  TargetKind: TargetKind
+  TargetID: string
+  TargetName: string
+  OriginalExpiresAt?: string
+  ReviewerID?: string
+  Decision: ReviewDecision
+  NewExpiresAt?: string
+  Comment?: string
+  DecidedBy?: string
+  DecidedAt?: string
+  AppliedAt?: string
+}
+
+export type ReviewCampaignDetail = {
+  Campaign: ReviewCampaign
+  Items: ReviewItem[]
+}
+
 export type AccessTemplate = {
   ID: string
   Name: string
@@ -195,6 +252,8 @@ export type MatchedGrant = {
   SiteReady: boolean
   ConditionMatched?: boolean
   ConditionReason?: string
+  StepUpRequired?: boolean
+  StepUpActive?: boolean
 }
 
 export type RoutePathInfo = {

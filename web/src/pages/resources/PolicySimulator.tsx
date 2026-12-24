@@ -275,6 +275,11 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
                           ) : (
                             <Tag color="green">条件满足</Tag>
                           )}
+                          {g.StepUpRequired && (
+                            <Tag color={g.StepUpActive ? 'green' : 'volcano'}>
+                              {g.StepUpActive ? 'Step-Up 已激活' : '缺少 Step-Up 重认证'}
+                            </Tag>
+                          )}
                         </Space>
                       ),
                     },

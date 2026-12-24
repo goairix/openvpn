@@ -9,6 +9,8 @@ import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
 import { MFASettingsModal } from '@/pages/connection/MFASettingsModal'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
+import { OwnerReviewPanel } from '@/pages/connection/OwnerReviewPanel'
+import { StepUpBanner } from '@/pages/connection/StepUpBanner'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { WireGuardQRModal } from '@/pages/wireguard/WireGuardQRModal'
 import { useConnectionActions } from '@/pages/connection/useConnectionActions'
@@ -56,6 +58,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
     >
       {notice && <Alert type="success" showIcon title={notice} />}
       {error && <Alert type="error" showIcon title={error} />}
+      <StepUpBanner userSource={me.User.Source} onOpenMFA={() => setMfaOpen(true)} />
       <WireGuardDownload
         me={me}
         busy={busy}
@@ -99,6 +102,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
         )}
       </Card>
       <AccessRequestPanel cardClassName="connection-card" />
+      <OwnerReviewPanel cardClassName="connection-card" />
       <Card
         className="table-card"
         title="可访问的资源"

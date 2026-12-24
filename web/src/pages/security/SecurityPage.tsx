@@ -27,7 +27,12 @@ import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
 type SecurityPolicyResponse = {
-  Policy: { RequireAdminMFA: boolean }
+  Policy: {
+    RequireAdminMFA: boolean
+    DataPlaneReAuthHours?: number
+    StepUpTTLHours?: number
+    StepUpRequireMFA?: boolean
+  }
   MaxDevicesPerProtocol: number
   EncryptionConfigured: boolean
   SelfMFAEnabled: boolean
@@ -90,6 +95,9 @@ export function SecurityPage({ page }: { page: PageInfo }) {
   const [activeTab, setActiveTab] = useState('policy')
   const [policyData, setPolicyData] = useState<SecurityPolicyResponse>()
   const [maxDevices, setMaxDevices] = useState<number>(3)
+  const [reAuthHours, setReAuthHours] = useState<number>(0)
+  const [stepUpTTLHours, setStepUpTTLHours] = useState<number>(8)
+  const [stepUpRequireMFA, setStepUpRequireMFA] = useState<boolean>(false)
   const [oidcData, setOidcData] = useState<OIDCResponse>()
   const [alerts, setAlerts] = useState<AlertWebhook[]>([])
   const [alertsEnc, setAlertsEnc] = useState(false)
@@ -132,6 +140,9 @@ export function SecurityPage({ page }: { page: PageInfo }) {
       if (controller.signal.aborted) return
       setPolicyData(pRes)
       setMaxDevices(pRes.MaxDevicesPerProtocol || 3)
+      setReAuthHours(pRes.Policy.DataPlaneReAuthHours || 0)
+      setStepUpTTLHours(pRes.Policy.StepUpTTLHours || 8)
+      setStepUpRequireMFA(Boolean(pRes.Policy.StepUpRequireMFA))
       setOidcData(oRes)
       setAlerts(aRes.Alerts || [])
       setAlertsEnc(aRes.EncryptionConfigured)
@@ -167,20 +178,23 @@ export function SecurityPage({ page }: { page: PageInfo }) {
     }
   }, [editingWebhook, webhookForm])
 
-  const savePolicy = (requireAdminMFA: boolean, nextMaxDevices?: number) =>
+  const savePolicy = (patch: {
+    RequireAdminMFA?: boolean
+    MaxDevicesPerProtocol?: number
+    DataPlaneReAuthHours?: number
+    StepUpTTLHours?: number
+    StepUpRequireMFA?: boolean
+  }) =>
     void act(async () => {
       setNotice('')
-      const payload: { RequireAdminMFA: boolean; MaxDevicesPerProtocol?: number } = {
-        RequireAdminMFA: requireAdminMFA,
-      }
-      if (typeof nextMaxDevices === 'number') {
-        payload.MaxDevicesPerProtocol = nextMaxDevices
-      }
       const next: SecurityPolicyResponse = await (
-        await request('security/policy', 'PUT', payload)
+        await request('security/policy', 'PUT', patch)
       ).json()
       setPolicyData(next)
       setMaxDevices(next.MaxDevicesPerProtocol || 3)
+      setReAuthHours(next.Policy.DataPlaneReAuthHours || 0)
+      setStepUpTTLHours(next.Policy.StepUpTTLHours || 8)
+      setStepUpRequireMFA(Boolean(next.Policy.StepUpRequireMFA))
       setNotice('全局安全策略已更新')
     })
 
@@ -335,7 +349,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                                 !policyData?.EncryptionConfigured ||
                                 (!policyData?.Policy.RequireAdminMFA && !policyData?.SelfMFAEnabled)
                               }
-                              onChange={(checked) => savePolicy(checked)}
+                              onChange={(checked) => savePolicy({ RequireAdminMFA: checked })}
                             />
                             <span>
                               {policyData?.Policy.RequireAdminMFA ? '已开启强制策略' : '当前为可选'}
@@ -377,12 +391,78 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                               type="primary"
                               loading={busy}
                               onClick={() =>
-                                savePolicy(Boolean(policyData?.Policy.RequireAdminMFA), maxDevices)
+                                savePolicy({
+                                  RequireAdminMFA: Boolean(policyData?.Policy.RequireAdminMFA),
+                                  MaxDevicesPerProtocol: maxDevices,
+                                })
                               }
                             >
                               保存设备上限
                             </Button>
                           </Space>
+                        </Space>
+                      </Card>
+                      <Card
+                        className="security-subcard"
+                        size="small"
+                        title="VPN 数据面会话重认证（Step-Up Re-Auth）"
+                      >
+                        <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+                          <Typography.Text type="secondary">
+                            即使客户端证书或 WireGuard
+                            私钥已下发，也可要求用户每隔一定周期在门户完成一次重认证，到期后由网关防火墙自动拦截内网转发。
+                          </Typography.Text>
+                          <Space wrap>
+                            <span>全局强制重认证周期（0=仅高敏资源启用，1–168 小时）：</span>
+                            <InputNumber
+                              min={0}
+                              max={168}
+                              precision={0}
+                              value={reAuthHours}
+                              onChange={(v) => {
+                                if (typeof v === 'number') setReAuthHours(v)
+                              }}
+                              disabled={busy}
+                            />
+                            <span>小时</span>
+                          </Space>
+                          <Space wrap>
+                            <span>单次重认证通行证有效时长（1–72 小时）：</span>
+                            <InputNumber
+                              min={1}
+                              max={72}
+                              precision={0}
+                              value={stepUpTTLHours}
+                              onChange={(v) => {
+                                if (typeof v === 'number') setStepUpTTLHours(v)
+                              }}
+                              disabled={busy}
+                            />
+                            <span>小时</span>
+                          </Space>
+                          <Space>
+                            <Switch
+                              checked={stepUpRequireMFA}
+                              onChange={setStepUpRequireMFA}
+                              disabled={busy}
+                            />
+                            <span>激活重认证强制要求已绑定 TOTP 2FA（禁用本地密码兜底）</span>
+                          </Space>
+                          <div>
+                            <Button
+                              type="primary"
+                              loading={busy}
+                              onClick={() =>
+                                savePolicy({
+                                  DataPlaneReAuthHours: reAuthHours,
+                                  StepUpTTLHours: stepUpTTLHours,
+                                  StepUpRequireMFA: stepUpRequireMFA,
+                                })
+                              }
+                            >
+                              保存重认证策略并同步网关
+                            </Button>
+                          </div>
                         </Space>
                       </Card>
                     </Space>
