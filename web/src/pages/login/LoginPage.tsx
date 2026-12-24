@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Divider, Form, Input, Radio, Space, Typography } from 'antd'
 import { Icon } from '@/components/ui'
 import { required } from '@/shared/formRules'
+import { base64URLToBytes, bytesToBase64URL, isWebAuthnSupported } from '@/shared/webauthn'
 import type { SessionRealm } from '@/api/client'
 
 import type { LoginValues } from '@/auth/types'
@@ -31,6 +32,79 @@ export function LoginPage({
 }) {
   const adminEntry = realm === 'admin'
   const [providers, setProviders] = useState<AuthProviders>()
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
+  const [passkeyError, setPasskeyError] = useState('')
+  const [form] = Form.useForm<LoginValues>()
+  const passkeySupported = isWebAuthnSupported()
+
+  const loginWithPasskey = async () => {
+    setPasskeyBusy(true)
+    setPasskeyError('')
+    try {
+      const username = (form.getFieldValue('Username') || '').trim()
+      const beginRes = await fetch('/api/auth/webauthn/login/begin', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Realm': realm,
+        },
+        body: JSON.stringify({ Username: username }),
+      })
+      if (!beginRes.ok) {
+        const body = await beginRes.json().catch(() => ({}))
+        throw new Error(body.Error || '无法发起通行密钥登录')
+      }
+      const opts = await beginRes.json()
+      const publicKey: PublicKeyCredentialRequestOptions = {
+        challenge: base64URLToBytes(opts.challenge),
+        rpId: opts.rpId,
+        timeout: opts.timeout || 300000,
+        userVerification: opts.userVerification || 'preferred',
+        ...(opts.allowCredentials
+          ? {
+              allowCredentials: opts.allowCredentials.map(
+                (c: { type: PublicKeyCredentialType; id: string }) => ({
+                  type: c.type,
+                  id: base64URLToBytes(c.id),
+                }),
+              ),
+            }
+          : {}),
+      }
+      const assertion = (await navigator.credentials.get({
+        publicKey,
+      })) as PublicKeyCredential | null
+      if (!assertion) {
+        throw new Error('已取消通行密钥验证')
+      }
+      const resp = assertion.response as AuthenticatorAssertionResponse
+      const finishRes = await fetch('/api/auth/webauthn/login/finish', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Realm': realm,
+        },
+        body: JSON.stringify({
+          Challenge: opts.challenge,
+          CredentialID: bytesToBase64URL(assertion.rawId),
+          ClientDataJSON: bytesToBase64URL(resp.clientDataJSON),
+          AuthenticatorData: bytesToBase64URL(resp.authenticatorData),
+          Signature: bytesToBase64URL(resp.signature),
+        }),
+      })
+      if (!finishRes.ok) {
+        const body = await finishRes.json().catch(() => ({}))
+        throw new Error(body.Error || '通行密钥登录失败')
+      }
+      window.location.reload()
+    } catch (err) {
+      setPasskeyError(err instanceof Error ? err.message : '通行密钥登录失败')
+    } finally {
+      setPasskeyBusy(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -122,8 +196,20 @@ export function LoginPage({
               <Typography.Paragraph type="secondary">
                 使用本地账号或企业 LDAP 账号登录
               </Typography.Paragraph>
-              {error && <Alert className="login-error" type="error" showIcon title={error} />}
-              <Form layout="vertical" initialValues={{ Source: 'local' }} onFinish={onLogin}>
+              {(error || passkeyError) && (
+                <Alert
+                  className="login-error"
+                  type="error"
+                  showIcon
+                  title={passkeyError || error}
+                />
+              )}
+              <Form
+                form={form}
+                layout="vertical"
+                initialValues={{ Source: 'local' }}
+                onFinish={onLogin}
+              >
                 <Form.Item name="Username" label="账号名" rules={required}>
                   <Input autoComplete="username" />
                 </Form.Item>
@@ -142,16 +228,30 @@ export function LoginPage({
                   登录
                 </Button>
               </Form>
-              {providers?.OIDCEnabled && (
+              {(providers?.OIDCEnabled || passkeySupported) && (
                 <>
-                  <Divider plain>或使用单点登录</Divider>
-                  <Button
-                    block
-                    disabled={busy}
-                    href={`/api/auth/oidc/start?realm=${encodeURIComponent(realm)}`}
-                  >
-                    {providers.OIDCDisplayName || '企业单点登录（OIDC）'}
-                  </Button>
+                  <Divider plain>或使用无密码 / 单点登录</Divider>
+                  <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+                    {passkeySupported && (
+                      <Button
+                        block
+                        loading={passkeyBusy}
+                        disabled={busy}
+                        onClick={() => void loginWithPasskey()}
+                      >
+                        使用通行密钥 (Passkey / 安全密钥) 登录
+                      </Button>
+                    )}
+                    {providers?.OIDCEnabled && (
+                      <Button
+                        block
+                        disabled={busy || passkeyBusy}
+                        href={`/api/auth/oidc/start?realm=${encodeURIComponent(realm)}`}
+                      >
+                        {providers.OIDCDisplayName || '企业单点登录（OIDC）'}
+                      </Button>
+                    )}
+                  </Space>
                 </>
               )}
             </>

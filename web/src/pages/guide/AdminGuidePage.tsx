@@ -795,6 +795,26 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       可一键核验授权与连通性。
                     </li>
                   </ul>
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    企业身份目录生态与 Passkeys（飞书 / 企微 / 钉钉 · SCIM 2.0 · WebAuthn）
+                  </Title>
+                  <ul className="guide-list">
+                    <li>
+                      <strong>云目录同步</strong>：在「身份集成 → 飞书 / 企微 /
+                      钉钉目录」配置应用凭据（AES-256-GCM
+                      加密落库）后即可按周期同步部门树与员工，离职/停用自动撤权并保护本地账号。
+                    </li>
+                    <li>
+                      <strong>SCIM 2.0 自动供号</strong>：超管在「身份集成 → SCIM 2.0 自动供号」生成
+                      Bearer 密钥并将 <Text code>/scim/v2</Text> 配置到 Okta / Entra ID /
+                      Keycloak，用户停用或移出组后实时发布策略撤权。
+                    </li>
+                    <li>
+                      <strong>Passkeys / FIDO2 硬件密钥</strong>：用户在个人门户点击「通行密钥
+                      (Passkey)」绑定 Touch ID、Windows Hello 或
+                      YubiKey，即可在登录页一键无密码防钓鱼登录。
+                    </li>
+                  </ul>
                 </div>
               ),
             },

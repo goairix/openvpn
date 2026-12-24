@@ -3,6 +3,7 @@ import { Alert, Button, Card, Empty, Space, Tag } from 'antd'
 import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
 import { OwnerReviewPanel } from '@/pages/connection/OwnerReviewPanel'
+import { PasskeysModal } from '@/pages/connection/PasskeysModal'
 import { StepUpBanner } from '@/pages/connection/StepUpBanner'
 import { SyncTokenModal } from '@/pages/connection/SyncTokenModal'
 import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
@@ -53,6 +54,7 @@ export function PersonalPortal({
   onRevokeWireGuard: () => void
 }) {
   const [syncTokensOpen, setSyncTokensOpen] = useState(false)
+  const [passkeysOpen, setPasskeysOpen] = useState(false)
   const resources = me.Resources || []
   const unavailable = !me.VPNConfigured
     ? 'VPN 服务尚未配置，请联系管理员。'
@@ -76,6 +78,9 @@ export function PersonalPortal({
             </div>
           </div>
           <Space wrap>
+            <Button onClick={() => setPasskeysOpen(true)} disabled={busy}>
+              通行密钥 (Passkey)
+            </Button>
             <Button onClick={() => setSyncTokensOpen(true)} disabled={busy}>
               CLI 同步令牌
             </Button>
@@ -206,6 +211,7 @@ export function PersonalPortal({
         </footer>
       </div>
       <SyncTokenModal open={syncTokensOpen} onClose={() => setSyncTokensOpen(false)} />
+      <PasskeysModal open={passkeysOpen} onClose={() => setPasskeysOpen(false)} />
     </main>
   )
 }
