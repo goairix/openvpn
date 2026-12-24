@@ -94,6 +94,12 @@ func TestPKIIssueProfileWithTLSCryptV2AndExtraRemotes(t *testing.T) {
 	if strings.Contains(profile, "\nremote vpn.example.com 1194\ntun-mtu") {
 		t.Fatalf("unexpected top-level remote when ExtraRemotes are configured")
 	}
+	if strings.Index(profile, "</tls-crypt-v2>") > strings.Index(profile, "<connection>") {
+		t.Fatalf("<tls-crypt-v2> must precede <connection> blocks for OpenVPN 2.6 compatibility:\n%s", profile)
+	}
+	if strings.Index(profile, "tun-mtu 1420") > strings.Index(profile, "<connection>") {
+		t.Fatalf("tun-mtu must precede <connection> blocks for OpenVPN 2.6 compatibility:\n%s", profile)
+	}
 
 	// Re-downloading the same device should reuse the exact same tls-crypt-v2 client key.
 	profile2, err := pki.IssueProfileWithOptions("dev-0123456789abcdef0123456789abcdef", "vpn.example.com", 1194, ProfileOptions{

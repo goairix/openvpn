@@ -76,7 +76,9 @@ func BuildTCCommands(ifaces map[domain.VPNProtocol]string, devices []DeviceRate)
 			rate := fmt.Sprintf("%dkbit", d.DownlinkKbps)
 			cmds = append(cmds,
 				Command{Args: []string{"class", "add", "dev", iface, "parent", "1:", "classid", classID, "htb", "rate", rate, "ceil", rate}},
-				Command{Args: []string{"qdisc", "add", "dev", iface, "parent", classID, "handle", handle, "fq_codel"}},
+				// fq_codel is a best-effort bufferbloat AQM leaf; minimal/container kernels without sch_fq_codel
+				// fall back cleanly to HTB's default leaf while preserving exact rate/ceil shaping.
+				Command{Args: []string{"qdisc", "add", "dev", iface, "parent", classID, "handle", handle, "fq_codel"}, IgnoreError: true},
 				Command{Args: []string{"filter", "add", "dev", iface, "protocol", "ip", "parent", "1:", "prio", "1", "u32", "match", "ip", "dst", d.TunnelIP.String() + "/32", "flowid", classID}},
 			)
 		}

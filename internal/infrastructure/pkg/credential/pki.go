@@ -312,6 +312,15 @@ func (p *PKI) IssueProfileWithOptions(name, host string, port uint16, opts Profi
 	if opts.TLSCryptV2 && len(device.TLSCryptV2ClientPEM) > 0 {
 		tlsCryptSection = fmt.Sprintf("<tls-crypt-v2>\n%s</tls-crypt-v2>\n", device.TLSCryptV2ClientPEM)
 	}
+	// When <connection> blocks are present, OpenVPN 2.6 requires connection-scoped directives
+	// (such as tun-mtu and <tls-crypt-v2>) to appear BEFORE the first <connection> block.
+	if len(opts.ExtraRemotes) > 0 {
+		return fmt.Sprintf("client\ndev tun\n%s%s%sremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n",
+			tunnelOption, tlsCryptSection, remoteSection,
+			pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.CA.Cert}),
+			pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: device.Cert}),
+			pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: device.Key})), nil
+	}
 	return fmt.Sprintf("client\ndev tun\n%s%sremote-cert-tls server\nverify-x509-name openvpn name\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n%s",
 		remoteSection, tunnelOption,
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: state.CA.Cert}),

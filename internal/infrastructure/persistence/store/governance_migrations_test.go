@@ -2,9 +2,14 @@ package store
 
 import (
 	"context"
+	"net/netip"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	gwmodel "github.com/goairix/openvpn/internal/domain/gateway/model"
+	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
@@ -86,5 +91,82 @@ func TestStore_AppendDynamicSnapshot(t *testing.T) {
 	audits, _ = db.Audit(ctx)
 	if len(audits) != 2 {
 		t.Fatalf("expected 2 audit events after dynamic append, got %d", len(audits))
+	}
+}
+
+func TestPostgresMigrations004To006Contract(t *testing.T) {
+	dsn := os.Getenv("OPENVPN_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set OPENVPN_TEST_POSTGRES_DSN to run PostgreSQL migration 004–006 contract test")
+	}
+	ctx := context.Background()
+	db, err := OpenPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatalf("first OpenPostgres: %v", err)
+	}
+	_ = db.Close()
+
+	// Re-open must be idempotent across all 001–006 migrations.
+	db, err = OpenPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatalf("second OpenPostgres: %v", err)
+	}
+	defer db.Close()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	// M2: fqdn_resolutions
+	if err := db.UpsertFQDNResolutions(ctx, "pg.corp.internal", []netip.Addr{netip.MustParseAddr("10.40.0.10")}, now, now.Add(5*time.Minute)); err != nil {
+		t.Fatalf("pg UpsertFQDNResolutions: %v", err)
+	}
+	res, err := db.LoadActiveFQDNResolutions(ctx, now)
+	if err != nil || len(res) == 0 {
+		t.Fatalf("pg LoadActiveFQDNResolutions: %+v err=%v", res, err)
+	}
+
+	// M2: flow_logs
+	if err := db.UpsertFlowLogs(ctx, []obsmodel.FlowLogRecord{{
+		GatewayID: "default", BucketStart: now.Truncate(time.Minute), Action: "deny", Protocol: "tcp",
+		SrcTunnelIP: "10.8.0.2", DstIP: "10.40.0.99", DstPort: 5432, UserID: "local:alice", Username: "alice",
+		Hits: 3, FirstSeen: now, LastSeen: now,
+	}}); err != nil {
+		t.Fatalf("pg UpsertFlowLogs: %v", err)
+	}
+	fp, err := db.QueryFlowLogs(ctx, obsmodel.FlowLogFilter{Action: "deny", DstIP: "10.40.0.99"})
+	if err != nil || fp.Total == 0 {
+		t.Fatalf("pg QueryFlowLogs: %+v err=%v", fp, err)
+	}
+
+	// M2: anomaly_events
+	anmID := "anm-pg-" + now.Format("150405")
+	if err := db.InsertAnomaly(ctx, obsmodel.AnomalyEvent{
+		ID: anmID, GatewayID: "default", RuleKind: obsmodel.AnomalyRuleInternalScan, Severity: obsmodel.AnomalySeverityHigh,
+		UserID: "local:alice", Username: "alice", DeviceID: "dev-1", TunnelIP: "10.8.0.2",
+		Summary: "pg scan test", DetailJSON: "{}", AutoIsolated: true, Status: obsmodel.AnomalyStatusOpen, DetectedAt: now,
+	}); err != nil {
+		t.Fatalf("pg InsertAnomaly: %v", err)
+	}
+	if err := db.ResolveAnomaly(ctx, anmID, obsmodel.AnomalyStatusResolved, "admin", "ok", now); err != nil {
+		t.Fatalf("pg ResolveAnomaly: %v", err)
+	}
+
+	// M3: gateways, gateway_groups, gateway_publish_state, backup_records
+	if err := db.EnsureDefaultCluster(ctx, "/run/openvpn/gateway.sock", now); err != nil {
+		t.Fatalf("pg EnsureDefaultCluster: %v", err)
+	}
+	if err := db.UpsertGatewayPublishState(ctx, gwmodel.GatewayPublishState{
+		GatewayID: "default", DesiredVersion: 3, AppliedVersion: 3, AppliedDigest: "deadbeef",
+		State: "applied", IsolatedCount: 0, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("pg UpsertGatewayPublishState: %v", err)
+	}
+	bakID := "bak-pg-" + now.Format("150405")
+	if err := db.InsertBackupRecord(ctx, obsmodel.BackupRecord{
+		ID: bakID, Kind: "manual", Target: "local", Location: "/tmp/test.ovpnbackup",
+		SizeBytes: 1024, SHA256: "abc", PolicyVersion: 3, Status: "completed", CreatedBy: "admin", CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("pg InsertBackupRecord: %v", err)
+	}
+	if err := db.DeleteBackupRecord(ctx, bakID); err != nil {
+		t.Fatalf("pg DeleteBackupRecord: %v", err)
 	}
 }
