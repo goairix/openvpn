@@ -216,14 +216,32 @@ type ResourceGroup struct {
 	GatewayGroupID   string   `json:",omitempty"`
 }
 
+// TimeWindow restricts when an authorization is active in a named IANA timezone.
+type TimeWindow struct {
+	Timezone    string `json:",omitempty"`
+	Weekdays    []int  `json:",omitempty"`
+	StartMinute int    `json:"StartMinute"`
+	EndMinute   int    `json:"EndMinute"`
+}
+
+// AccessCondition attaches dynamic time-window and source network/geography restrictions.
+type AccessCondition struct {
+	TimeWindows        []TimeWindow   `json:",omitempty"`
+	AllowedSourceCIDRs []netip.Prefix `json:",omitempty"`
+	DeniedSourceCIDRs  []netip.Prefix `json:",omitempty"`
+	AllowedCountries   []string       `json:",omitempty"`
+	DeniedCountries    []string       `json:",omitempty"`
+}
+
 // AccessTemplate defines a reusable grant bundle applied to a principal.
 type AccessTemplate struct {
-	ID              string   `json:"ID"`
-	Name            string   `json:"Name"`
-	Description     string   `json:",omitempty"`
-	ResourceIDs     []string `json:",omitempty"`
-	GroupIDs        []string `json:",omitempty"`
-	DefaultTTLHours int      `json:",omitempty"`
+	ID              string           `json:"ID"`
+	Name            string           `json:"Name"`
+	Description     string           `json:",omitempty"`
+	ResourceIDs     []string         `json:",omitempty"`
+	GroupIDs        []string         `json:",omitempty"`
+	DefaultTTLHours int              `json:",omitempty"`
+	Condition       *AccessCondition `json:",omitempty"`
 }
 
 // Grant relates a principal to a resource or resource group by stable IDs.
@@ -233,8 +251,9 @@ type Grant struct {
 	TargetKind TargetKind `json:",omitempty"`
 	ResourceID string
 	// ExpiresAt bounds temporary access in UTC; nil represents a permanent grant.
-	ExpiresAt  *time.Time `json:",omitempty"`
-	TemplateID string     `json:",omitempty"`
+	ExpiresAt  *time.Time       `json:",omitempty"`
+	TemplateID string           `json:",omitempty"`
+	Condition  *AccessCondition `json:",omitempty"`
 }
 
 // SameKey reports whether two grants address the same (Kind, SubjectID, TargetKind, ResourceID) tuple.

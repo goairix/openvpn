@@ -20,6 +20,9 @@ func SimulateAccess(
 	now time.Time,
 	isolated []netip.Addr,
 ) (model.SimulationResult, error) {
+	if req.At != nil && !req.At.IsZero() {
+		now = req.At.UTC()
+	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
@@ -157,12 +160,14 @@ func SimulateAccess(
 	}
 
 	var (
-		l3Open       bool
-		l4Matched    bool
-		allowedPorts []valueobject.PortRule
-		mappedHint   string
-		mappedSite   model.SiteView
-		unreadySite  *model.SiteView
+		l3Open            bool
+		l4Matched         bool
+		allowedPorts      []valueobject.PortRule
+		mappedHint        string
+		mappedSite        model.SiteView
+		unreadySite       *model.SiteView
+		conditionRejected string
+		anyConditionOK    bool
 	)
 
 	for _, g := range simCtx.Grants {
@@ -259,22 +264,25 @@ func SimulateAccess(
 				}
 
 				portMatched := matchPortRules(rules, proto, req.Port)
+				condOK, condReason := EvaluateCondition(g.Condition, now, req.SourceIP, simCtx.CountryLookup)
 				mg := model.MatchedGrant{
-					ResourceID:      resID,
-					ResourceName:    resName,
-					GroupID:         groupID,
-					GroupName:       groupName,
-					SubjectKind:     g.Kind,
-					SubjectID:       g.SubjectID,
-					SubjectLabel:    subjectLabel,
-					DepartmentChain: chain,
-					ExpiresAt:       g.ExpiresAt,
-					Ports:           slices.Clone(rules),
-					AccessPrefix:    access.String(),
-					PortMatched:     portMatched,
-					SiteID:          siteID,
-					SiteName:        site.Name,
-					SiteReady:       siteReady,
+					ResourceID:       resID,
+					ResourceName:     resName,
+					GroupID:          groupID,
+					GroupName:        groupName,
+					SubjectKind:      g.Kind,
+					SubjectID:        g.SubjectID,
+					SubjectLabel:     subjectLabel,
+					DepartmentChain:  chain,
+					ExpiresAt:        g.ExpiresAt,
+					Ports:            slices.Clone(rules),
+					AccessPrefix:     access.String(),
+					PortMatched:      portMatched,
+					SiteID:           siteID,
+					SiteName:         site.Name,
+					SiteReady:        siteReady,
+					ConditionMatched: condOK,
+					ConditionReason:  condReason,
 				}
 				if access != real {
 					mg.RealPrefix = real.String()
@@ -286,6 +294,13 @@ func SimulateAccess(
 					unreadySite = &s
 					continue
 				}
+				if !condOK {
+					if conditionRejected == "" {
+						conditionRejected = condReason
+					}
+					continue
+				}
+				anyConditionOK = true
 				if siteID == "" {
 					result.RoutePath = model.RoutePathInfo{Kind: "direct", SiteReady: true}
 				} else {
@@ -346,6 +361,11 @@ func SimulateAccess(
 			SiteReady:  false,
 		}
 		result.Reason = fmt.Sprintf("拒绝：已命中资源授权，但关联接入节点「%s」未启用或尚未签发激活凭证", unreadySite.Name)
+		return result, nil
+	}
+
+	if !anyConditionOK && conditionRejected != "" {
+		result.Reason = "拒绝：" + conditionRejected
 		return result, nil
 	}
 

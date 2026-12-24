@@ -57,6 +57,7 @@ func (r *GrantRepository) Upsert(ctx context.Context, grant accessmodel.Grant) e
 		ResourceID: grant.ResourceID,
 		ExpiresAt:  grant.ExpiresAt,
 		TemplateID: grant.TemplateID,
+		Condition:  toStatedocCondition(grant.Condition),
 	}
 	if dg.TargetKind == domain.TargetResource {
 		dg.TargetKind = ""
@@ -64,6 +65,7 @@ func (r *GrantRepository) Upsert(ctx context.Context, grant accessmodel.Grant) e
 	if idx := slices.IndexFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(dg) }); idx >= 0 {
 		state.Grants[idx].ExpiresAt = dg.ExpiresAt
 		state.Grants[idx].TemplateID = dg.TemplateID
+		state.Grants[idx].Condition = dg.Condition
 	} else {
 		state.Grants = append(state.Grants, dg)
 	}
@@ -264,6 +266,7 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 			ResourceID: g.ResourceID,
 			ExpiresAt:  g.ExpiresAt,
 			TemplateID: g.TemplateID,
+			Condition:  fromStatedocCondition(g.Condition),
 		}
 	}
 	var ovpnNet netip.Prefix

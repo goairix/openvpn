@@ -27,6 +27,8 @@ const (
 	CodeInvalidAccessTemplate     = "ACCESS_INVALID_ACCESS_TEMPLATE"
 	CodeAccessTemplateNotFound    = "ACCESS_ACCESS_TEMPLATE_NOT_FOUND"
 	CodeDuplicateAccessTemplate   = "ACCESS_DUPLICATE_ACCESS_TEMPLATE"
+	CodeInvalidCondition          = "ACCESS_INVALID_CONDITION"
+	CodeInvalidGeoIP              = "ACCESS_INVALID_GEOIP"
 )
 
 // Access sentinel domain errors.
@@ -53,4 +55,6 @@ var (
 	ErrInvalidAccessTemplate     = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidAccessTemplate, sharederr.KindValidation, "访问模板配置无效", nil)
 	ErrAccessTemplateNotFound    = sharederr.NewDomainError(sharederr.DomainAccess, CodeAccessTemplateNotFound, sharederr.KindNotFound, "访问模板不存在", nil)
 	ErrDuplicateAccessTemplate   = sharederr.NewDomainError(sharederr.DomainAccess, CodeDuplicateAccessTemplate, sharederr.KindConflict, "访问模板名称已存在", nil)
+	ErrInvalidCondition          = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidCondition, sharederr.KindValidation, "条件访问规则无效", nil)
+	ErrInvalidGeoIP              = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidGeoIP, sharederr.KindValidation, "离线地域 IP 数据格式无效", nil)
 )

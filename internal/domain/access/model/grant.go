@@ -29,6 +29,8 @@ type Grant struct {
 	ExpiresAt *time.Time `json:",omitempty"`
 	// TemplateID records the AccessTemplate that originated this grant, when applicable.
 	TemplateID string `json:",omitempty"`
+	// Condition optionally restricts when or from which public network/country the grant takes effect.
+	Condition *AccessCondition `json:",omitempty"`
 }
 
 // SameKey reports whether two grants address the same (Kind, SubjectID, TargetKind, ResourceID) tuple.
@@ -94,5 +96,9 @@ type CompileInput struct {
 	ResourceGroups    map[string]ResourceGroup
 	ResourceMetadata  map[string]ResourceMeta
 	Grants            []Grant
-	NAT               bool
+	// DeviceEndpoints maps active device IDs to their observed public remote IP for source-IP/geo conditions.
+	DeviceEndpoints map[string]netip.Addr
+	// CountryLookup resolves a public IP to its 2-letter uppercase ISO country code.
+	CountryLookup func(netip.Addr) string
+	NAT           bool
 }

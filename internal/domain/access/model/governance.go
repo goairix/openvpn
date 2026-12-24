@@ -155,12 +155,13 @@ func (g ResourceGroup) EffectiveMaxGrantTTLHours() int {
 
 // AccessTemplate is a reusable role blueprint that applies a bundle of resource and group grants in one transaction.
 type AccessTemplate struct {
-	ID              string   `json:"ID"`
-	Name            string   `json:"Name"`
-	Description     string   `json:",omitempty"`
-	ResourceIDs     []string `json:",omitempty"`
-	GroupIDs        []string `json:",omitempty"`
-	DefaultTTLHours int      `json:",omitempty"`
+	ID              string           `json:"ID"`
+	Name            string           `json:"Name"`
+	Description     string           `json:",omitempty"`
+	ResourceIDs     []string         `json:",omitempty"`
+	GroupIDs        []string         `json:",omitempty"`
+	DefaultTTLHours int              `json:",omitempty"`
+	Condition       *AccessCondition `json:",omitempty"`
 }
 
 // NormalizeAndValidate canonicalizes fields and validates AccessTemplate constraints.
@@ -181,6 +182,14 @@ func (t *AccessTemplate) NormalizeAndValidate() error {
 	}
 	if t.DefaultTTLHours < 0 || t.DefaultTTLHours > MaxTemplateTTLHours {
 		return accesserr.ErrInvalidAccessTemplate.WithMessage(fmt.Sprintf("默认有效期须在 0–%d 小时之间", MaxTemplateTTLHours))
+	}
+	if t.Condition != nil {
+		if err := t.Condition.NormalizeAndValidate(); err != nil {
+			return err
+		}
+		if t.Condition.IsEmpty() {
+			t.Condition = nil
+		}
 	}
 	return nil
 }

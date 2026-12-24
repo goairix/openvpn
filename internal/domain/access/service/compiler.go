@@ -131,7 +131,12 @@ func parsePort(raw string) (uint16, error) {
 	return uint16(v), nil
 }
 
-func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
+type grantedResourceEntry struct {
+	resourceID string
+	condition  *model.AccessCondition
+}
+
+func indexGrantEntries(input model.CompileInput) (map[subjectKey][]grantedResourceEntry, error) {
 	for department := range input.DepartmentParents {
 		if err := walkDepartments(input.DepartmentParents, department, func(string) {}); err != nil {
 			return nil, err
@@ -141,7 +146,7 @@ func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	granted := make(map[subjectKey][]string)
+	granted := make(map[subjectKey][]grantedResourceEntry)
 	validateResource := func(resID string) error {
 		addresses, ok := input.Resources[resID]
 		if !ok || len(addresses) == 0 {
@@ -169,7 +174,10 @@ func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
 			if err := validateResource(grant.ResourceID); err != nil {
 				return nil, err
 			}
-			granted[key] = append(granted[key], grant.ResourceID)
+			granted[key] = append(granted[key], grantedResourceEntry{
+				resourceID: grant.ResourceID,
+				condition:  grant.Condition,
+			})
 		case model.TargetGroup:
 			group, ok := input.ResourceGroups[grant.ResourceID]
 			if !ok {
@@ -179,7 +187,10 @@ func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
 				if err := validateResource(resID); err != nil {
 					return nil, err
 				}
-				granted[key] = append(granted[key], resID)
+				granted[key] = append(granted[key], grantedResourceEntry{
+					resourceID: resID,
+					condition:  grant.Condition,
+				})
 			}
 		default:
 			return nil, accesserr.ErrInvalidTargetKind.WithMessage(fmt.Sprintf("invalid target kind %q", grant.TargetKind))
@@ -188,25 +199,89 @@ func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
 	return granted, nil
 }
 
-func resourceIDs(granted map[subjectKey][]string, parents map[string]string, user model.PolicyUser) ([]string, error) {
-	ids := slices.Clone(granted[subjectKey{model.UserSubject, user.ID}])
+func userGrantEntries(granted map[subjectKey][]grantedResourceEntry, parents map[string]string, user model.PolicyUser) ([]grantedResourceEntry, error) {
+	entries := slices.Clone(granted[subjectKey{model.UserSubject, user.ID}])
 	for _, group := range user.Groups {
-		ids = append(ids, granted[subjectKey{model.GroupSubject, group}]...)
+		entries = append(entries, granted[subjectKey{model.GroupSubject, group}]...)
 	}
 	for _, department := range user.Departments {
 		if err := walkDepartments(parents, department, func(id string) {
-			ids = append(ids, granted[subjectKey{model.DepartmentSubject, id}]...)
+			entries = append(entries, granted[subjectKey{model.DepartmentSubject, id}]...)
 		}); err != nil {
 			return nil, err
 		}
 	}
-	slices.Sort(ids)
-	return slices.Compact(ids), nil
+	return entries, nil
 }
 
-// BuildSnapshot evaluates direct and inherited grants for every enabled credential,
+func distinctResourceIDs(entries []grantedResourceEntry) []string {
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		ids = append(ids, e.resourceID)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+func compileResourceIDsForPolicy(
+	ids []string,
+	input model.CompileInput,
+	activeSites map[string]model.SitePolicy,
+) ([]netip.Prefix, []valueobject.PortDestination, []netip.Prefix, error) {
+	destinations := make([]netip.Prefix, 0, len(ids))
+	var portRules []valueobject.PortDestination
+	allPrefixes := make([]netip.Prefix, 0, len(ids))
+	for _, id := range ids {
+		if owner := input.ResourceSites[id]; owner != "" {
+			site := input.Sites[owner]
+			if _, ready := activeSites[owner]; !site.Enabled || site.Deleted || !ready {
+				continue
+			}
+		}
+		rules := input.ResourcePorts[id]
+		for _, rule := range rules {
+			if err := rule.Validate(); err != nil {
+				return nil, nil, nil, accesserr.ErrInvalidPortRule.WithMessageWrap(err.Error(), err)
+			}
+		}
+		for _, real := range input.Resources[id] {
+			access, err := input.Sites[input.ResourceSites[id]].AccessPrefix(real)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			allPrefixes = append(allPrefixes, access)
+			if len(rules) == 0 {
+				destinations = append(destinations, access)
+				continue
+			}
+			for _, rule := range rules {
+				portRules = append(portRules, valueobject.PortDestination{
+					Prefix:   access,
+					Protocol: rule.Protocol,
+					From:     rule.From,
+					To:       rule.To,
+				})
+			}
+		}
+	}
+	compactedL3 := compactPrefixes(destinations)
+	filteredL4 := make([]valueobject.PortDestination, 0, len(portRules))
+	for _, rule := range portRules {
+		if prefixCoveredByAny(rule.Prefix, compactedL3) {
+			continue
+		}
+		filteredL4 = append(filteredL4, rule)
+	}
+	return compactedL3, compactPortDestinations(filteredL4), compactPrefixes(allPrefixes), nil
+}
+
+// BuildSnapshot evaluates direct and inherited grants (including dynamic conditions) for every enabled credential,
 // returning a pure domain PolicySnapshot with zero gateway transport dependency.
 func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapshot, error) {
+	now := input.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	activeSites := make(map[string]model.SitePolicy)
 	protocolEnabled := func(d model.PolicyDevice) bool {
 		return d.Protocol.Effective() == valueobject.ProtocolOpenVPN ||
@@ -234,69 +309,63 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			}
 		}
 	}
-	granted, err := indexGrants(input)
+	granted, err := indexGrantEntries(input)
 	if err != nil {
 		return model.PolicySnapshot{}, err
 	}
-	userAccess := make(map[string][]netip.Prefix)
-	userPorts := make(map[string][]valueobject.PortDestination)
-	userRoutes := make(map[string][]netip.Prefix)
+
+	type compiledAccess struct {
+		l3     []netip.Prefix
+		l4     []valueobject.PortDestination
+		routes []netip.Prefix
+	}
+	userEntries := make(map[string][]grantedResourceEntry, len(input.Users))
+	userBaseAccess := make(map[string]compiledAccess, len(input.Users))
+	userHasSourceCond := make(map[string]bool, len(input.Users))
 	for _, user := range input.Users {
 		if !user.Enabled {
 			continue
 		}
-		ids, err := resourceIDs(granted, input.DepartmentParents, user)
+		entries, err := userGrantEntries(granted, input.DepartmentParents, user)
 		if err != nil {
 			return model.PolicySnapshot{}, err
 		}
-		destinations := make([]netip.Prefix, 0, len(ids))
-		var portRules []valueobject.PortDestination
-		allPrefixes := make([]netip.Prefix, 0, len(ids))
-		for _, id := range ids {
-			if owner := input.ResourceSites[id]; owner != "" {
-				site := input.Sites[owner]
-				if _, ready := activeSites[owner]; !site.Enabled || site.Deleted || !ready {
-					continue
-				}
-			}
-			rules := input.ResourcePorts[id]
-			for _, rule := range rules {
-				if err := rule.Validate(); err != nil {
-					return model.PolicySnapshot{}, accesserr.ErrInvalidPortRule.WithMessageWrap(err.Error(), err)
-				}
-			}
-			for _, real := range input.Resources[id] {
-				access, err := input.Sites[input.ResourceSites[id]].AccessPrefix(real)
-				if err != nil {
-					return model.PolicySnapshot{}, err
-				}
-				allPrefixes = append(allPrefixes, access)
-				if len(rules) == 0 {
-					destinations = append(destinations, access)
-					continue
-				}
-				for _, rule := range rules {
-					portRules = append(portRules, valueobject.PortDestination{
-						Prefix:   access,
-						Protocol: rule.Protocol,
-						From:     rule.From,
-						To:       rule.To,
-					})
-				}
+		userEntries[user.ID] = entries
+
+		// Routes stay stable across temporary conditions so clients do not churn routes;
+		// nftables DevicePolicy enforces the active condition set packet-by-packet.
+		_, _, allRoutes, err := compileResourceIDsForPolicy(distinctResourceIDs(entries), input, activeSites)
+		if err != nil {
+			return model.PolicySnapshot{}, err
+		}
+
+		needsPerDevice := false
+		for _, e := range entries {
+			if e.condition != nil && e.condition.RequiresSourceIP() {
+				needsPerDevice = true
+				break
 			}
 		}
-		compactedL3 := compactPrefixes(destinations)
-		filteredL4 := make([]valueobject.PortDestination, 0, len(portRules))
-		for _, rule := range portRules {
-			if prefixCoveredByAny(rule.Prefix, compactedL3) {
-				continue
+		userHasSourceCond[user.ID] = needsPerDevice
+		if !needsPerDevice {
+			activeIDs := make([]string, 0, len(entries))
+			for _, e := range entries {
+				if ok, _ := EvaluateCondition(e.condition, now, netip.Addr{}, input.CountryLookup); ok {
+					activeIDs = append(activeIDs, e.resourceID)
+				}
 			}
-			filteredL4 = append(filteredL4, rule)
+			slices.Sort(activeIDs)
+			activeIDs = slices.Compact(activeIDs)
+			l3, l4, _, err := compileResourceIDsForPolicy(activeIDs, input, activeSites)
+			if err != nil {
+				return model.PolicySnapshot{}, err
+			}
+			userBaseAccess[user.ID] = compiledAccess{l3: l3, l4: l4, routes: allRoutes}
+		} else {
+			userBaseAccess[user.ID] = compiledAccess{routes: allRoutes}
 		}
-		userAccess[user.ID] = compactedL3
-		userPorts[user.ID] = compactPortDestinations(filteredL4)
-		userRoutes[user.ID] = compactPrefixes(allPrefixes)
 	}
+
 	snapshot := model.PolicySnapshot{
 		Version: version,
 		NAT:     input.NAT,
@@ -309,15 +378,34 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 	}
 	slices.SortFunc(snapshot.Sites, func(a, b model.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
 	for _, device := range input.Devices {
-		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" &&
-			device.Enabled && !device.Pending && !device.Revoked && protocolEnabled(device) && enabled {
-			snapshot.Devices = append(snapshot.Devices, model.DevicePolicy{
-				Protocol:     device.Protocol,
-				TunnelIP:     device.TunnelIP,
-				Destinations: destinations,
-				PortRules:    userPorts[device.UserID],
-			})
+		base, enabled := userBaseAccess[device.UserID]
+		if device.SiteID != "" || !device.Enabled || device.Pending || device.Revoked || !protocolEnabled(device) || !enabled {
+			continue
 		}
+		l3, l4 := base.l3, base.l4
+		if userHasSourceCond[device.UserID] {
+			endpoint := input.DeviceEndpoints[device.ID]
+			entries := userEntries[device.UserID]
+			activeIDs := make([]string, 0, len(entries))
+			for _, e := range entries {
+				if ok, _ := EvaluateCondition(e.condition, now, endpoint, input.CountryLookup); ok {
+					activeIDs = append(activeIDs, e.resourceID)
+				}
+			}
+			slices.Sort(activeIDs)
+			activeIDs = slices.Compact(activeIDs)
+			var err error
+			l3, l4, _, err = compileResourceIDsForPolicy(activeIDs, input, activeSites)
+			if err != nil {
+				return model.PolicySnapshot{}, err
+			}
+		}
+		snapshot.Devices = append(snapshot.Devices, model.DevicePolicy{
+			Protocol:     device.Protocol,
+			TunnelIP:     device.TunnelIP,
+			Destinations: l3,
+			PortRules:    l4,
+		})
 	}
 	if snapshot.WireGuard != nil && snapshot.WireGuard.Config.Enabled {
 		for _, d := range input.Devices {
@@ -336,10 +424,11 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 				peer.AccessMode = site.AccessMode
 				peer.SitePrefixes = site.Prefixes
 			} else {
-				peer.Destinations = slices.Clone(userRoutes[d.UserID])
-				if _, enabled := userAccess[d.UserID]; !enabled {
+				base, enabled := userBaseAccess[d.UserID]
+				if !enabled {
 					continue
 				}
+				peer.Destinations = slices.Clone(base.routes)
 			}
 			snapshot.WireGuard.Peers = append(snapshot.WireGuard.Peers, peer)
 		}
@@ -354,7 +443,7 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 	if !user.Enabled || user.SourceDisabled || user.Deleted {
 		return resources, nil
 	}
-	grants, err := indexGrants(model.CompileInput{
+	grants, err := indexGrantEntries(model.CompileInput{
 		Now:               now,
 		DepartmentParents: simCtx.DepartmentParents,
 		Resources:         simCtx.Resources,
@@ -364,7 +453,7 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 	if err != nil {
 		return nil, err
 	}
-	ids, err := resourceIDs(grants, simCtx.DepartmentParents, model.PolicyUser{
+	entries, err := userGrantEntries(grants, simCtx.DepartmentParents, model.PolicyUser{
 		ID:          user.ID,
 		Departments: user.Departments,
 		Groups:      user.Groups,
@@ -372,6 +461,7 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 	if err != nil {
 		return nil, err
 	}
+	ids := distinctResourceIDs(entries)
 	for _, id := range ids {
 		if owner := simCtx.ResourceSites[id]; owner != "" {
 			site := simCtx.Sites[owner]

@@ -86,6 +86,7 @@ type SimulationContext struct {
 	ResourceGroups       map[string]ResourceGroup
 	ResourceMetadata     map[string]ResourceMeta
 	Grants               []Grant
+	CountryLookup        func(netip.Addr) string
 }
 
 // SimulationRequest describes a read-only access check for one user and IPv4 target.
@@ -94,6 +95,8 @@ type SimulationRequest struct {
 	TargetIP netip.Addr
 	Protocol string
 	Port     uint16
+	At       *time.Time `json:",omitempty"`
+	SourceIP netip.Addr `json:",omitempty"`
 }
 
 // SimulationUserStatus exposes account lifecycle flags to authorized callers.
@@ -109,22 +112,24 @@ type SimulationUserStatus struct {
 
 // MatchedGrant describes one non-expired authorization path matching the simulated target.
 type MatchedGrant struct {
-	ResourceID      string
-	ResourceName    string
-	GroupID         string `json:",omitempty"`
-	GroupName       string `json:",omitempty"`
-	SubjectKind     SubjectKind
-	SubjectID       string
-	SubjectLabel    string
-	DepartmentChain []string               `json:",omitempty"`
-	ExpiresAt       *time.Time             `json:",omitempty"`
-	Ports           []valueobject.PortRule `json:",omitempty"`
-	AccessPrefix    string
-	RealPrefix      string `json:",omitempty"`
-	PortMatched     bool
-	SiteID          string `json:",omitempty"`
-	SiteName        string `json:",omitempty"`
-	SiteReady       bool
+	ResourceID       string
+	ResourceName     string
+	GroupID          string `json:",omitempty"`
+	GroupName        string `json:",omitempty"`
+	SubjectKind      SubjectKind
+	SubjectID        string
+	SubjectLabel     string
+	DepartmentChain  []string               `json:",omitempty"`
+	ExpiresAt        *time.Time             `json:",omitempty"`
+	Ports            []valueobject.PortRule `json:",omitempty"`
+	AccessPrefix     string
+	RealPrefix       string `json:",omitempty"`
+	PortMatched      bool
+	SiteID           string `json:",omitempty"`
+	SiteName         string `json:",omitempty"`
+	SiteReady        bool
+	ConditionMatched bool
+	ConditionReason  string `json:",omitempty"`
 }
 
 // RoutePathInfo explains how traffic to TargetIP exits the gateway.

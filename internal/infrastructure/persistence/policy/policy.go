@@ -46,6 +46,8 @@ type State struct {
 	ResourceGroups    map[string]domain.ResourceGroup
 	ResourceMetadata  map[string]domain.ResourceMeta
 	Grants            []Grant
+	DeviceEndpoints   map[string]netip.Addr
+	CountryLookup     func(netip.Addr) string
 }
 
 // Resource carries the identity and display name of an authorized network resource.
@@ -222,6 +224,7 @@ func toCompileInput(state State) accessmodel.CompileInput {
 			ResourceID: g.ResourceID,
 			ExpiresAt:  g.ExpiresAt,
 			TemplateID: g.TemplateID,
+			Condition:  toModelCondition(g.Condition),
 		}
 	}
 	return accessmodel.CompileInput{
@@ -237,6 +240,8 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		ResourceGroups:    groups,
 		ResourceMetadata:  metadata,
 		Grants:            grants,
+		DeviceEndpoints:   state.DeviceEndpoints,
+		CountryLookup:     state.CountryLookup,
 	}
 }
 
@@ -288,6 +293,7 @@ func stateToSimulationContext(state domain.State) accessmodel.SimulationContext 
 			ResourceID: g.ResourceID,
 			ExpiresAt:  g.ExpiresAt,
 			TemplateID: g.TemplateID,
+			Condition:  toModelCondition(g.Condition),
 		}
 	}
 	var ovpnNet netip.Prefix
@@ -312,6 +318,30 @@ func stateToSimulationContext(state domain.State) accessmodel.SimulationContext 
 		ResourceMetadata:     metadata,
 		Grants:               grants,
 	}
+}
+
+func toModelCondition(c *domain.AccessCondition) *accessmodel.AccessCondition {
+	if c == nil {
+		return nil
+	}
+	out := &accessmodel.AccessCondition{
+		AllowedSourceCIDRs: c.AllowedSourceCIDRs,
+		DeniedSourceCIDRs:  c.DeniedSourceCIDRs,
+		AllowedCountries:   c.AllowedCountries,
+		DeniedCountries:    c.DeniedCountries,
+	}
+	if len(c.TimeWindows) > 0 {
+		out.TimeWindows = make([]accessmodel.TimeWindow, len(c.TimeWindows))
+		for i, w := range c.TimeWindows {
+			out.TimeWindows[i] = accessmodel.TimeWindow{
+				Timezone:    w.Timezone,
+				Weekdays:    w.Weekdays,
+				StartMinute: w.StartMinute,
+				EndMinute:   w.EndMinute,
+			}
+		}
+	}
+	return out
 }
 
 func toModelResourceGroups(src map[string]domain.ResourceGroup) map[string]accessmodel.ResourceGroup {

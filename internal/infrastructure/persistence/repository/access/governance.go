@@ -141,6 +141,7 @@ func (r *GovernanceRepository) SaveAccessTemplate(ctx context.Context, tmpl acce
 		ResourceIDs:     slices.Clone(tmpl.ResourceIDs),
 		GroupIDs:        slices.Clone(tmpl.GroupIDs),
 		DefaultTTLHours: tmpl.DefaultTTLHours,
+		Condition:       toStatedocCondition(tmpl.Condition),
 	}
 	return nil
 }
@@ -166,6 +167,7 @@ func (r *GovernanceRepository) UpsertGrantKeepLonger(ctx context.Context, grant 
 		ResourceID: grant.ResourceID,
 		ExpiresAt:  grant.ExpiresAt,
 		TemplateID: grant.TemplateID,
+		Condition:  toStatedocCondition(grant.Condition),
 	}
 	if dg.TargetKind == domain.TargetResource {
 		dg.TargetKind = ""
@@ -183,6 +185,9 @@ func (r *GovernanceRepository) UpsertGrantKeepLonger(ctx context.Context, grant 
 		}
 		state.Grants[idx].ExpiresAt = dg.ExpiresAt
 		state.Grants[idx].TemplateID = dg.TemplateID
+		if dg.Condition != nil {
+			state.Grants[idx].Condition = dg.Condition
+		}
 		return nil
 	}
 	state.Grants = append(state.Grants, dg)
@@ -212,5 +217,54 @@ func toDomainAccessTemplate(t domain.AccessTemplate) accessmodel.AccessTemplate 
 		ResourceIDs:     slices.Clone(t.ResourceIDs),
 		GroupIDs:        slices.Clone(t.GroupIDs),
 		DefaultTTLHours: t.DefaultTTLHours,
+		Condition:       fromStatedocCondition(t.Condition),
 	}
+}
+
+func toStatedocCondition(c *accessmodel.AccessCondition) *domain.AccessCondition {
+	if c == nil || c.IsEmpty() {
+		return nil
+	}
+	out := &domain.AccessCondition{
+		AllowedSourceCIDRs: slices.Clone(c.AllowedSourceCIDRs),
+		DeniedSourceCIDRs:  slices.Clone(c.DeniedSourceCIDRs),
+		AllowedCountries:   slices.Clone(c.AllowedCountries),
+		DeniedCountries:    slices.Clone(c.DeniedCountries),
+	}
+	if len(c.TimeWindows) > 0 {
+		out.TimeWindows = make([]domain.TimeWindow, len(c.TimeWindows))
+		for i, w := range c.TimeWindows {
+			out.TimeWindows[i] = domain.TimeWindow{
+				Timezone:    w.Timezone,
+				Weekdays:    slices.Clone(w.Weekdays),
+				StartMinute: w.StartMinute,
+				EndMinute:   w.EndMinute,
+			}
+		}
+	}
+	return out
+}
+
+func fromStatedocCondition(c *domain.AccessCondition) *accessmodel.AccessCondition {
+	if c == nil {
+		return nil
+	}
+	out := &accessmodel.AccessCondition{
+		AllowedSourceCIDRs: slices.Clone(c.AllowedSourceCIDRs),
+		DeniedSourceCIDRs:  slices.Clone(c.DeniedSourceCIDRs),
+		AllowedCountries:   slices.Clone(c.AllowedCountries),
+		DeniedCountries:    slices.Clone(c.DeniedCountries),
+	}
+	if len(c.TimeWindows) > 0 {
+		out.TimeWindows = make([]accessmodel.TimeWindow, len(c.TimeWindows))
+		for i, w := range c.TimeWindows {
+			out.TimeWindows[i] = accessmodel.TimeWindow{
+				Timezone:    w.Timezone,
+				Weekdays:    slices.Clone(w.Weekdays),
+				StartMinute: w.StartMinute,
+				EndMinute:   w.EndMinute,
+			}
+		}
+	}
+	return out
 }
