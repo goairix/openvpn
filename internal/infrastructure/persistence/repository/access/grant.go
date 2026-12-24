@@ -1,0 +1,251 @@
+package access
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/goairix/openvpn/internal/domain"
+	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
+	accessrepo "github.com/goairix/openvpn/internal/domain/access/repository"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+)
+
+// GrantRepository implements domain/access/repository.GrantRepository over PolicyCommitter.
+type GrantRepository struct {
+	committer *uow.PolicyCommitter
+}
+
+var _ accessrepo.GrantRepository = (*GrantRepository)(nil)
+
+// NewGrantRepository creates a GrantRepository backed by committer.
+func NewGrantRepository(committer *uow.PolicyCommitter) *GrantRepository {
+	return &GrantRepository{committer: committer}
+}
+
+func (r *GrantRepository) SubjectExists(ctx context.Context, kind accessmodel.SubjectKind, subjectID string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	switch kind {
+	case accessmodel.UserSubject:
+		return slices.ContainsFunc(state.Users, func(u domain.User) bool { return u.ID == subjectID && !u.Deleted }), nil
+	case accessmodel.DepartmentSubject:
+		_, ok := state.DepartmentParents[subjectID]
+		return ok, nil
+	case accessmodel.GroupSubject:
+		_, ok := state.Groups[subjectID]
+		return ok, nil
+	default:
+		return false, nil
+	}
+}
+
+func (r *GrantRepository) Upsert(ctx context.Context, grant accessmodel.Grant) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("GrantRepository.Upsert must be called inside WithinPolicyTx")
+	}
+	dg := domain.Grant{
+		Kind:       domain.SubjectKind(grant.Kind),
+		SubjectID:  grant.SubjectID,
+		ResourceID: grant.ResourceID,
+		ExpiresAt:  grant.ExpiresAt,
+	}
+	if idx := slices.IndexFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(dg) }); idx >= 0 {
+		state.Grants[idx].ExpiresAt = dg.ExpiresAt
+	} else {
+		state.Grants = append(state.Grants, dg)
+	}
+	return nil
+}
+
+func (r *GrantRepository) Remove(ctx context.Context, grant accessmodel.Grant) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("GrantRepository.Remove must be called inside WithinPolicyTx")
+	}
+	dg := domain.Grant{
+		Kind:       domain.SubjectKind(grant.Kind),
+		SubjectID:  grant.SubjectID,
+		ResourceID: grant.ResourceID,
+	}
+	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(dg) })
+	return nil
+}
+
+func (r *GrantRepository) RemoveByResource(ctx context.Context, resourceID string) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("GrantRepository.RemoveByResource must be called inside WithinPolicyTx")
+	}
+	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool { return g.ResourceID == resourceID })
+	return nil
+}
+
+func (r *GrantRepository) ReplaceUserGrants(ctx context.Context, userID string, resourceIDs []string, now time.Time) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("GrantRepository.ReplaceUserGrants must be called inside WithinPolicyTx")
+	}
+	existingExpiry := make(map[string]*time.Time)
+	for _, g := range state.Grants {
+		if g.Kind == domain.UserSubject && g.SubjectID == userID && !g.IsExpired(now) && g.ExpiresAt != nil {
+			t := g.ExpiresAt.UTC()
+			existingExpiry[g.ResourceID] = &t
+		}
+	}
+	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool {
+		return g.Kind == domain.UserSubject && g.SubjectID == userID
+	})
+	for _, resID := range resourceIDs {
+		grant := domain.Grant{
+			Kind:       domain.UserSubject,
+			SubjectID:  userID,
+			ResourceID: resID,
+			ExpiresAt:  existingExpiry[resID],
+		}
+		if !slices.ContainsFunc(state.Grants, func(existing domain.Grant) bool { return existing.SameKey(grant) }) {
+			state.Grants = append(state.Grants, grant)
+		}
+	}
+	return nil
+}
+
+func (r *GrantRepository) CountExpiredBefore(ctx context.Context, now time.Time) (int, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, g := range state.Grants {
+		if g.IsExpired(now) {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (r *GrantRepository) ExpireBefore(ctx context.Context, now time.Time) (int, error) {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return 0, errors.New("GrantRepository.ExpireBefore must be called inside WithinPolicyTx")
+	}
+	removed := 0
+	kept := state.Grants[:0]
+	for _, g := range state.Grants {
+		if g.IsExpired(now) {
+			removed++
+			continue
+		}
+		kept = append(kept, g)
+	}
+	state.Grants = kept
+	return removed, nil
+}
+
+func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmodel.SimulationContext, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return accessmodel.SimulationContext{}, err
+	}
+	var wg *accessmodel.WireGuardSettings
+	if state.WireGuard != nil {
+		var mp *valueobject.UDPPortRange
+		if state.WireGuard.MappingPorts != nil {
+			rng := valueobject.UDPPortRange{Start: state.WireGuard.MappingPorts.Start, End: state.WireGuard.MappingPorts.End}
+			mp = &rng
+		}
+		w := accessmodel.WireGuardSettings{
+			MappingPorts:    mp,
+			Enabled:         state.WireGuard.Enabled,
+			Port:            state.WireGuard.Port,
+			PublicHost:      state.WireGuard.PublicHost,
+			TunnelNetwork:   state.WireGuard.TunnelNetwork,
+			MTU:             state.WireGuard.MTU,
+			SplitDNS:        state.WireGuard.SplitDNS,
+			SplitDNSDomains: state.WireGuard.SplitDNSDomains,
+		}
+		wg = &w
+	}
+	sites := make(map[string]accessmodel.SiteView, len(state.Sites))
+	for id, s := range state.Sites {
+		sites[id] = toSiteView(s)
+	}
+	users := make([]accessmodel.SimulationUser, len(state.Users))
+	for i, u := range state.Users {
+		m := state.Memberships[u.ID]
+		users[i] = accessmodel.SimulationUser{
+			ID:             u.ID,
+			Username:       u.Username,
+			DisplayName:    u.DisplayName,
+			Enabled:        u.Enabled,
+			SourceDisabled: u.SourceDisabled,
+			NeedsReview:    u.NeedsReview,
+			Deleted:        u.Deleted,
+			Departments:    m.Departments,
+			Groups:         m.Groups,
+		}
+	}
+	devices := make([]accessmodel.PolicyDevice, len(state.Devices))
+	for i, d := range state.Devices {
+		devices[i] = accessmodel.PolicyDevice{
+			ID:             d.ID,
+			Name:           d.Name,
+			UserID:         d.UserID,
+			SiteID:         d.SiteID,
+			Protocol:       valueobject.VPNProtocol(d.Protocol),
+			PublicKey:      d.PublicKey,
+			TunnelIP:       d.TunnelIP,
+			ExportedRoutes: d.ExportedRoutes,
+			Enabled:        d.Enabled,
+			Pending:        d.Pending,
+			Revoked:        d.Revoked,
+		}
+	}
+	resources := make(map[string]valueobject.ResourceAddresses, len(state.Resources))
+	for id, addrs := range state.Resources {
+		resources[id] = valueobject.ResourceAddresses(addrs)
+	}
+	ports := make(map[string][]valueobject.PortRule, len(state.ResourcePorts))
+	for id, rules := range state.ResourcePorts {
+		converted := make([]valueobject.PortRule, len(rules))
+		for i, pr := range rules {
+			converted[i] = valueobject.PortRule{Protocol: pr.Protocol, From: pr.From, To: pr.To}
+		}
+		ports[id] = converted
+	}
+	grants := make([]accessmodel.Grant, len(state.Grants))
+	for i, g := range state.Grants {
+		grants[i] = accessmodel.Grant{
+			Kind:       accessmodel.SubjectKind(g.Kind),
+			SubjectID:  g.SubjectID,
+			ResourceID: g.ResourceID,
+			ExpiresAt:  g.ExpiresAt,
+		}
+	}
+	var ovpnNet netip.Prefix
+	if state.Instance != nil {
+		ovpnNet = state.Instance.TunnelNetwork
+	}
+	return accessmodel.SimulationContext{
+		OpenVPNTunnelNetwork: ovpnNet,
+		OpenVPNConfigured:    state.Instance != nil,
+		WireGuard:            wg,
+		Sites:                sites,
+		ResourceSites:        state.ResourceSites,
+		Users:                users,
+		Devices:              devices,
+		DepartmentParents:    state.DepartmentParents,
+		DepartmentNames:      state.DepartmentNames,
+		Groups:               state.Groups,
+		Resources:            resources,
+		ResourceNames:        state.ResourceNames,
+		ResourcePorts:        ports,
+		Grants:               grants,
+	}, nil
+}

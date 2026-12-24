@@ -13,7 +13,8 @@ type GrantRepository interface {
 	Upsert(ctx context.Context, grant model.Grant) error
 	Remove(ctx context.Context, grant model.Grant) error
 	RemoveByResource(ctx context.Context, resourceID string) error
-	ReplaceUserGrants(ctx context.Context, userID string, resourceIDs []string) error
+	ReplaceUserGrants(ctx context.Context, userID string, resourceIDs []string, now time.Time) error
+	CountExpiredBefore(ctx context.Context, now time.Time) (int, error)
 	ExpireBefore(ctx context.Context, now time.Time) (int, error)
 	LoadSimulationContext(ctx context.Context) (model.SimulationContext, error)
 }

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/application"
+	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/auth"
@@ -35,14 +36,15 @@ import (
 	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
+	accessrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/access"
 	authrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/auth"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/instance"
+	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 	"github.com/goairix/openvpn/internal/notify"
-	"github.com/goairix/openvpn/internal/policy"
 	"github.com/goairix/openvpn/internal/publish"
 	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
 	"github.com/goairix/openvpn/internal/runtime/vpn"
@@ -116,6 +118,9 @@ type app struct {
 	mfaService            *authapp.MFAService
 	mfaHandler            *authhandler.MFAHandler
 	oidcHandler           *authhandler.OIDCHandler
+	resourceHandler       *accesshandler.ResourceHandler
+	grantHandler          *accesshandler.GrantHandler
+	simulateHandler       *accesshandler.SimulateHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
@@ -188,18 +193,31 @@ func New(options Options) *app {
 		clock,
 	)
 
+	resRepo := accessrepo.NewResourceRepository(committer)
+	grantRepo := accessrepo.NewGrantRepository(committer)
+	resSvc := accessapp.NewResourceService(resRepo, grantRepo, committer, ids)
+	grantSvc := accessapp.NewGrantService(resRepo, grantRepo, committer, clock)
+	var isoReader accessapp.GatewayIsolationReader
+	if options.Publisher != nil {
+		isoReader = publisherIsolationReader{publisher: options.Publisher}
+	}
+	simSvc := accessapp.NewSimulateService(grantRepo, isoReader, clock)
+
 	a := &app{
-		options:        options,
-		mux:            http.NewServeMux(),
-		sessionService: sessSvc,
-		mfaService:     mfaSvc,
-		mfaHandler:     mfaHandler,
-		oidcHandler:    oidcHandler,
-		auditHandler:   obshandler.NewAuditHandler(auditSvc),
-		alertService:   alertSvc,
-		alertHandler:   obshandler.NewAlertHandler(alertSvc),
-		notifier:       notifier,
-		limiter:        limiter,
+		options:         options,
+		mux:             http.NewServeMux(),
+		sessionService:  sessSvc,
+		mfaService:      mfaSvc,
+		mfaHandler:      mfaHandler,
+		oidcHandler:     oidcHandler,
+		resourceHandler: accesshandler.NewResourceHandler(resSvc),
+		grantHandler:    accesshandler.NewGrantHandler(grantSvc),
+		simulateHandler: accesshandler.NewSimulateHandler(simSvc),
+		auditHandler:    obshandler.NewAuditHandler(auditSvc),
+		alertService:    alertSvc,
+		alertHandler:    obshandler.NewAlertHandler(alertSvc),
+		notifier:        notifier,
+		limiter:         limiter,
 	}
 	var histRepo *obsrepo.SessionHistoryRepository
 	if historyStore != nil {
@@ -625,152 +643,27 @@ func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Name, Address, SiteID string
-		Addresses             []string
-		Ports                 []string
+	if a.resourceHandler.Save(w, r, principal(r).ID) {
+		a.publish(w, r)
 	}
-	if !decode(w, r, &input) {
-		return
-	}
-	input.Name = strings.TrimSpace(input.Name)
-	if len(input.Addresses) == 0 && input.Address != "" {
-		input.Addresses = []string{input.Address}
-	}
-	addresses, err := policy.NormalizeResources(input.Addresses)
-	if (err != nil && !(len(input.Addresses) == 0 && input.SiteID != "")) || input.Name == "" || len(input.Name) > 120 {
-		fail(w, 400, errors.New("请输入资源名称和有效 IPv4 地址或网段"))
-		return
-	}
-	ports, err := policy.ParsePortRules(input.Ports)
-	if err != nil {
-		fail(w, 400, errors.New("端口规则无效，请使用 tcp:5432、tcp:8000-8080 或 udp:53 格式"))
-		return
-	}
-	id := r.PathValue("id")
-	if id == "" {
-		id, err = identifier()
-	}
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	a.change(w, r, fmt.Sprintf("resource.save %s name=%q", id, input.Name), func(state *domain.State) error {
-		if input.SiteID != "" {
-			node, ok := state.Sites[input.SiteID]
-			if !ok || node.Deleted {
-				return errors.New("接入节点不存在")
-			}
-			if node.AccessMode == domain.SiteAccessTunnel {
-				target := netip.PrefixFrom(node.TunnelAddress, 32)
-				if len(addresses) > 0 && (len(addresses) != 1 || addresses[0] != target) {
-					return errors.New("隧道资源地址必须为所选节点的固定 /32")
-				}
-				addresses = domain.ResourceAddresses{target}
-			}
-		}
-		if len(addresses) == 0 {
-			return errors.New("请填写内网资源地址")
-		}
-		if r.Method == http.MethodPut {
-			if _, ok := state.Resources[id]; !ok {
-				return errors.New("资源不存在")
-			}
-		}
-		if state.Resources == nil {
-			state.Resources = make(map[string]domain.ResourceAddresses)
-			state.ResourceNames = make(map[string]string)
-		}
-		if state.ResourceNames == nil {
-			state.ResourceNames = make(map[string]string)
-		}
-		state.Resources[id], state.ResourceNames[id] = addresses, input.Name
-		if state.ResourceSites == nil {
-			state.ResourceSites = make(map[string]string)
-		}
-		if input.SiteID == "" {
-			delete(state.ResourceSites, id)
-		} else {
-			state.ResourceSites[id] = input.SiteID
-		}
-		if len(ports) == 0 {
-			delete(state.ResourcePorts, id)
-		} else {
-			if state.ResourcePorts == nil {
-				state.ResourcePorts = make(map[string][]domain.PortRule)
-			}
-			state.ResourcePorts[id] = ports
-		}
-		return nil
-	})
 }
 
 func (a *app) removeResource(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	a.change(w, r, "resource.remove "+id, func(state *domain.State) error {
-		delete(state.Resources, id)
-		delete(state.ResourceNames, id)
-		delete(state.ResourceSites, id)
-		delete(state.ResourcePorts, id)
-		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant.ResourceID == id })
-		return nil
-	})
+	if a.resourceHandler.Remove(w, r, principal(r).ID) {
+		a.publish(w, r)
+	}
 }
 
 func (a *app) grant(w http.ResponseWriter, r *http.Request) {
-	var input policy.Grant
-	if !decode(w, r, &input) {
-		return
+	if a.grantHandler.Add(w, r, principal(r).ID) {
+		a.publish(w, r)
 	}
-	now := time.Now().UTC()
-	action := fmt.Sprintf("grant.add %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID)
-	if input.ExpiresAt != nil {
-		exp := input.ExpiresAt.UTC()
-		if !exp.After(now) {
-			fail(w, 400, errors.New("有效期必须晚于当前时间"))
-			return
-		}
-		if exp.After(now.Add(365 * 24 * time.Hour)) {
-			fail(w, 400, errors.New("限时授权有效期不能超过 365 天"))
-			return
-		}
-		input.ExpiresAt = &exp
-		action += " expires=" + exp.Format(time.RFC3339)
-	}
-	a.change(w, r, action, func(state *domain.State) error {
-		if _, ok := state.Resources[input.ResourceID]; !ok {
-			return errors.New("资源不存在")
-		}
-		known := false
-		switch input.Kind {
-		case policy.UserSubject:
-			known = slices.ContainsFunc(state.Users, func(user domain.User) bool { return user.ID == input.SubjectID && !user.Deleted })
-		case policy.DepartmentSubject:
-			_, known = state.DepartmentParents[input.SubjectID]
-		case policy.GroupSubject:
-			_, known = state.Groups[input.SubjectID]
-		}
-		if !known {
-			return errors.New("授权对象不存在")
-		}
-		if idx := slices.IndexFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(input) }); idx >= 0 {
-			state.Grants[idx].ExpiresAt = input.ExpiresAt
-		} else {
-			state.Grants = append(state.Grants, input)
-		}
-		return nil
-	})
 }
 
 func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
-	var input policy.Grant
-	if !decode(w, r, &input) {
-		return
+	if a.grantHandler.Revoke(w, r, principal(r).ID) {
+		a.publish(w, r)
 	}
-	a.change(w, r, fmt.Sprintf("grant.remove %s kind=%s subject=%q", input.ResourceID, input.Kind, input.SubjectID), func(state *domain.State) error {
-		state.Grants = slices.DeleteFunc(state.Grants, func(grant policy.Grant) bool { return grant.SameKey(input) })
-		return nil
-	})
 }
 
 func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {

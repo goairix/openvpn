@@ -1,0 +1,131 @@
+// Package service orchestrates resource, grant, and policy simulation use cases.
+package service
+
+import (
+	"context"
+	stderrors "errors"
+	"fmt"
+	"net/netip"
+	"strings"
+
+	"github.com/goairix/openvpn/internal/application/access/dto/command"
+	accesserr "github.com/goairix/openvpn/internal/domain/access/errors"
+	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
+	accessrepo "github.com/goairix/openvpn/internal/domain/access/repository"
+	accesssvc "github.com/goairix/openvpn/internal/domain/access/service"
+	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
+	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+)
+
+func wrapPolicyTxError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var de *sharederr.DomainError
+	if stderrors.As(err, &de) {
+		return err
+	}
+	return sharederr.ErrValidation.WithMessageWrap(err.Error(), err)
+}
+
+// ResourceService coordinates resource creation, updates, and cascading deletion.
+type ResourceService struct {
+	resources accessrepo.ResourceRepository
+	grants    accessrepo.GrantRepository
+	uow       sharedport.PolicyUnitOfWork
+	ids       sharedport.IDGenerator
+}
+
+// NewResourceService constructs a ResourceService.
+func NewResourceService(
+	resources accessrepo.ResourceRepository,
+	grants accessrepo.GrantRepository,
+	uow sharedport.PolicyUnitOfWork,
+	ids sharedport.IDGenerator,
+) *ResourceService {
+	return &ResourceService{
+		resources: resources,
+		grants:    grants,
+		uow:       uow,
+		ids:       ids,
+	}
+}
+
+// Save validates addresses, L4 port rules, and optional site ownership, then persists the resource atomically.
+func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.SaveResourceCommand) (string, error) {
+	name := strings.TrimSpace(cmd.Name)
+	rawAddresses := cmd.Addresses
+	if len(rawAddresses) == 0 && cmd.Address != "" {
+		rawAddresses = []string{cmd.Address}
+	}
+	addresses, addrErr := accesssvc.NormalizeResources(rawAddresses)
+	if (addrErr != nil && !(len(rawAddresses) == 0 && cmd.SiteID != "")) || name == "" || len(name) > 120 {
+		return "", accesserr.ErrInvalidResource
+	}
+	ports, err := accesssvc.ParsePortRules(cmd.Ports)
+	if err != nil {
+		return "", accesserr.ErrInvalidPortRule
+	}
+
+	id := strings.TrimSpace(cmd.ID)
+	if id == "" {
+		id, err = s.ids.NewHex(16)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	err = s.uow.WithinPolicyTx(ctx, actorID, fmt.Sprintf("resource.save %s name=%q", id, name), func(txCtx context.Context) error {
+		resolvedAddresses := addresses
+		if cmd.SiteID != "" {
+			node, ok, err := s.resources.FindSite(txCtx, cmd.SiteID)
+			if err != nil {
+				return err
+			}
+			if !ok || node.Deleted {
+				return accesserr.ErrSiteNotFound
+			}
+			if node.AccessMode == accessmodel.SiteAccessTunnel {
+				target := netip.PrefixFrom(node.TunnelAddress, 32)
+				if len(resolvedAddresses) > 0 && (len(resolvedAddresses) != 1 || resolvedAddresses[0] != target) {
+					return accesserr.ErrTunnelResourceMismatch
+				}
+				resolvedAddresses = valueobject.ResourceAddresses{target}
+			}
+		}
+		if len(resolvedAddresses) == 0 {
+			return accesserr.ErrInvalidResource.WithMessage("请填写内网资源地址")
+		}
+		if cmd.UpdateExisting {
+			exists, err := s.resources.Exists(txCtx, id)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return accesserr.ErrResourceNotFound
+			}
+		}
+		return s.resources.Save(txCtx, accessmodel.Resource{
+			ID:        id,
+			Name:      name,
+			Addresses: resolvedAddresses,
+			SiteID:    cmd.SiteID,
+			Ports:     ports,
+		})
+	})
+	if err != nil {
+		return "", wrapPolicyTxError(err)
+	}
+	return id, nil
+}
+
+// Remove deletes a resource and cascades deletion of all grants referencing it in one policy transaction.
+func (s *ResourceService) Remove(ctx context.Context, actorID, id string) error {
+	return wrapPolicyTxError(s.uow.WithinPolicyTx(ctx, actorID, "resource.remove "+id, func(txCtx context.Context) error {
+		if err := s.resources.Delete(txCtx, id); err != nil {
+			return err
+		}
+		return s.grants.RemoveByResource(txCtx, id)
+	}))
+}
