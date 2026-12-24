@@ -4,6 +4,7 @@ import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
 import { OwnerReviewPanel } from '@/pages/connection/OwnerReviewPanel'
 import { PasskeysModal } from '@/pages/connection/PasskeysModal'
+import { PersonalZTNACard } from '@/pages/connection/PersonalZTNACard'
 import { StepUpBanner } from '@/pages/connection/StepUpBanner'
 import { SyncTokenModal } from '@/pages/connection/SyncTokenModal'
 import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
@@ -156,6 +157,7 @@ export function PersonalPortal({
           onRevokeDevice={onRevokeDevice}
           onRevokeAll={onRevokeWireGuard}
         />
+        <PersonalZTNACard username={me.User.Username} />
         <Card className="portal-card">
           <div className="portal-section-title">
             <span className="portal-resource-icon">

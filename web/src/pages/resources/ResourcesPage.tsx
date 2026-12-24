@@ -27,6 +27,7 @@ import { GrantsTable } from '@/pages/resources/GrantsTable'
 import { PolicySimulator } from '@/pages/resources/PolicySimulator'
 import { ResourceForm, type ResourceDraft } from '@/pages/resources/ResourceForm'
 import { ResourceGroupsPanel } from '@/pages/resources/ResourceGroupsPanel'
+import { ZTNAAppsPanel } from '@/pages/resources/ZTNAAppsPanel'
 
 const formatPortRule = (rule: PortRule) =>
   rule.From === rule.To
@@ -234,7 +235,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     <AdminPage
       page={page}
       actions={
-        tab !== 'simulate' ? (
+        tab !== 'simulate' && tab !== 'ztna' ? (
           <Space>
             {resourcesTab && (
               <>
@@ -357,6 +358,11 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
               key: 'simulate',
               label: '权限模拟',
               children: <PolicySimulator data={state} />,
+            },
+            {
+              key: 'ztna',
+              label: '无客户端 ZTNA 应用',
+              children: <ZTNAAppsPanel data={state} />,
             },
           ]}
         />

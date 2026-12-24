@@ -3,6 +3,7 @@ import { useAdminData } from '@/layout/useAdminState'
 import { useSession } from '@/auth/sessionContext'
 import { VPNSettings } from '@/pages/openvpn/OpenVPNSettings'
 import { QoSSettings } from '@/pages/openvpn/QoSSettings'
+import { IPsecSettings } from '@/pages/openvpn/IPsecSettings'
 
 export function OpenVPNPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
@@ -18,6 +19,7 @@ export function OpenVPNPage({ page }: { page: PageInfo }) {
             onStatusChange={refresh}
           />
           <QoSSettings users={data.Data.Users} onSaved={refresh} />
+          <IPsecSettings send={request} onSaved={refresh} />
         </>
       )}
     </AdminPage>

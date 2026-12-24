@@ -294,6 +294,46 @@ export type SiteRoute = {
   Description?: string
 }
 
+export type ZTNAApp = {
+  ID: string
+  Name: string
+  ResourceID: string
+  UpstreamURL: string
+  AllowWebSocket: boolean
+  InsecureSkipVerify: boolean
+  StripPrefix: boolean
+  InjectIdentityHeaders: boolean
+  Enabled: boolean
+  Description?: string
+}
+
+export type PersonalZTNAApp = {
+  ID: string
+  Name: string
+  ResourceID: string
+  ResourceName?: string
+  LaunchPath: string
+  AllowWebSocket: boolean
+  StepUpRequired: boolean
+  StepUpActive: boolean
+  Description?: string
+}
+
+export type IPsecConfig = {
+  Enabled: boolean
+  PublicHost: string
+  ServerID?: string
+  IKEPort: number
+  NATTPort: number
+  TunnelNetwork: string
+  TunnelNetworkV6?: string
+  InterfaceName: string
+  XFRMInterfaceID: number
+  MTU: number
+  DNS?: string[]
+  DNSDomains?: string[]
+}
+
 export type SimulationRequest = {
   UserID: string
   TargetIP: string
