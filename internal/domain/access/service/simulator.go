@@ -202,88 +202,115 @@ func SimulateAccess(
 			continue
 		}
 
-		addrs := simCtx.Resources[g.ResourceID]
-		if len(addrs) == 0 {
+		var (
+			targetResourceIDs []string
+			groupID           string
+			groupName         string
+		)
+		switch g.TargetKind.Effective() {
+		case model.TargetResource:
+			targetResourceIDs = []string{g.ResourceID}
+		case model.TargetGroup:
+			grp, ok := simCtx.ResourceGroups[g.ResourceID]
+			if !ok {
+				continue
+			}
+			groupID = grp.ID
+			groupName = grp.Name
+			if groupName == "" {
+				groupName = grp.ID
+			}
+			targetResourceIDs = grp.ResourceIDs
+		default:
 			continue
 		}
-		resName := simCtx.ResourceNames[g.ResourceID]
-		if resName == "" {
-			resName = g.ResourceID
-		}
-		siteID := simCtx.ResourceSites[g.ResourceID]
-		site := simCtx.Sites[siteID]
-		siteReady := siteID == "" || readySites[siteID]
-		rules := simCtx.ResourcePorts[g.ResourceID]
 
-		for _, real := range addrs {
-			access := real
-			if siteID != "" {
-				var err error
-				access, err = site.AccessPrefix(real)
-				if err != nil {
+		for _, resID := range targetResourceIDs {
+			addrs := simCtx.Resources[resID]
+			if len(addrs) == 0 {
+				continue
+			}
+			resName := simCtx.ResourceNames[resID]
+			if resName == "" {
+				resName = resID
+			}
+			siteID := simCtx.ResourceSites[resID]
+			site := simCtx.Sites[siteID]
+			siteReady := siteID == "" || readySites[siteID]
+			rules := simCtx.ResourcePorts[resID]
+
+			for _, real := range addrs {
+				access := real
+				if siteID != "" {
+					var err error
+					access, err = site.AccessPrefix(real)
+					if err != nil {
+						continue
+					}
+				}
+				if !access.Contains(req.TargetIP) {
+					if siteID != "" && len(site.Mappings) > 0 && real.Contains(req.TargetIP) && mappedHint == "" {
+						if translated, ok := site.TranslateMappedIP(req.TargetIP); ok {
+							mappedHint = translated.String()
+							mappedSite = site
+						}
+					}
 					continue
 				}
-			}
-			if !access.Contains(req.TargetIP) {
-				if siteID != "" && len(site.Mappings) > 0 && real.Contains(req.TargetIP) && mappedHint == "" {
-					if translated, ok := site.TranslateMappedIP(req.TargetIP); ok {
-						mappedHint = translated.String()
-						mappedSite = site
+
+				portMatched := matchPortRules(rules, proto, req.Port)
+				mg := model.MatchedGrant{
+					ResourceID:      resID,
+					ResourceName:    resName,
+					GroupID:         groupID,
+					GroupName:       groupName,
+					SubjectKind:     g.Kind,
+					SubjectID:       g.SubjectID,
+					SubjectLabel:    subjectLabel,
+					DepartmentChain: chain,
+					ExpiresAt:       g.ExpiresAt,
+					Ports:           slices.Clone(rules),
+					AccessPrefix:    access.String(),
+					PortMatched:     portMatched,
+					SiteID:          siteID,
+					SiteName:        site.Name,
+					SiteReady:       siteReady,
+				}
+				if access != real {
+					mg.RealPrefix = real.String()
+				}
+				result.MatchedGrants = append(result.MatchedGrants, mg)
+
+				if !siteReady {
+					s := site
+					unreadySite = &s
+					continue
+				}
+				if siteID == "" {
+					result.RoutePath = model.RoutePathInfo{Kind: "direct", SiteReady: true}
+				} else {
+					result.RoutePath = model.RoutePathInfo{
+						Kind:       "site",
+						SiteID:     siteID,
+						SiteName:   site.Name,
+						Protocol:   site.Protocol.Effective(),
+						AccessMode: site.AccessMode.Effective(),
+						Mapped:     len(site.Mappings) > 0,
+						SiteReady:  true,
 					}
 				}
-				continue
-			}
 
-			portMatched := matchPortRules(rules, proto, req.Port)
-			mg := model.MatchedGrant{
-				ResourceID:      g.ResourceID,
-				ResourceName:    resName,
-				SubjectKind:     g.Kind,
-				SubjectID:       g.SubjectID,
-				SubjectLabel:    subjectLabel,
-				DepartmentChain: chain,
-				ExpiresAt:       g.ExpiresAt,
-				Ports:           slices.Clone(rules),
-				AccessPrefix:    access.String(),
-				PortMatched:     portMatched,
-				SiteID:          siteID,
-				SiteName:        site.Name,
-				SiteReady:       siteReady,
-			}
-			if access != real {
-				mg.RealPrefix = real.String()
-			}
-			result.MatchedGrants = append(result.MatchedGrants, mg)
-
-			if !siteReady {
-				s := site
-				unreadySite = &s
-				continue
-			}
-			if siteID == "" {
-				result.RoutePath = model.RoutePathInfo{Kind: "direct", SiteReady: true}
-			} else {
-				result.RoutePath = model.RoutePathInfo{
-					Kind:       "site",
-					SiteID:     siteID,
-					SiteName:   site.Name,
-					Protocol:   site.Protocol.Effective(),
-					AccessMode: site.AccessMode.Effective(),
-					Mapped:     len(site.Mappings) > 0,
-					SiteReady:  true,
-				}
-			}
-
-			if len(rules) == 0 {
-				l3Open = true
-			} else {
-				for _, r := range rules {
-					if !slices.Contains(allowedPorts, r) {
-						allowedPorts = append(allowedPorts, r)
+				if len(rules) == 0 {
+					l3Open = true
+				} else {
+					for _, r := range rules {
+						if !slices.Contains(allowedPorts, r) {
+							allowedPorts = append(allowedPorts, r)
+						}
 					}
-				}
-				if portMatched {
-					l4Matched = true
+					if portMatched {
+						l4Matched = true
+					}
 				}
 			}
 		}

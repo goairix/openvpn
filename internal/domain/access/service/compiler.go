@@ -142,18 +142,21 @@ func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
 		now = time.Now().UTC()
 	}
 	granted := make(map[subjectKey][]string)
-	for _, grant := range input.Grants {
-		if grant.IsExpired(now) {
-			continue
-		}
-		addresses, ok := input.Resources[grant.ResourceID]
+	validateResource := func(resID string) error {
+		addresses, ok := input.Resources[resID]
 		if !ok || len(addresses) == 0 {
-			return nil, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", grant.ResourceID))
+			return accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", resID))
 		}
 		for _, prefix := range addresses {
 			if !prefix.IsValid() || !prefix.Addr().Is4() {
-				return nil, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", grant.ResourceID))
+				return accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", resID))
 			}
+		}
+		return nil
+	}
+	for _, grant := range input.Grants {
+		if grant.IsExpired(now) {
+			continue
 		}
 		switch grant.Kind {
 		case model.UserSubject, model.DepartmentSubject, model.GroupSubject:
@@ -161,7 +164,26 @@ func indexGrants(input model.CompileInput) (map[subjectKey][]string, error) {
 			return nil, accesserr.ErrInvalidSubjectKind.WithMessage(fmt.Sprintf("invalid subject kind %q", grant.Kind))
 		}
 		key := subjectKey{kind: grant.Kind, id: grant.SubjectID}
-		granted[key] = append(granted[key], grant.ResourceID)
+		switch grant.TargetKind.Effective() {
+		case model.TargetResource:
+			if err := validateResource(grant.ResourceID); err != nil {
+				return nil, err
+			}
+			granted[key] = append(granted[key], grant.ResourceID)
+		case model.TargetGroup:
+			group, ok := input.ResourceGroups[grant.ResourceID]
+			if !ok {
+				return nil, accesserr.ErrResourceGroupNotFound.WithMessage(fmt.Sprintf("invalid resource group %q", grant.ResourceID))
+			}
+			for _, resID := range group.ResourceIDs {
+				if err := validateResource(resID); err != nil {
+					return nil, err
+				}
+				granted[key] = append(granted[key], resID)
+			}
+		default:
+			return nil, accesserr.ErrInvalidTargetKind.WithMessage(fmt.Sprintf("invalid target kind %q", grant.TargetKind))
+		}
 	}
 	return granted, nil
 }
@@ -336,6 +358,7 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 		Now:               now,
 		DepartmentParents: simCtx.DepartmentParents,
 		Resources:         simCtx.Resources,
+		ResourceGroups:    simCtx.ResourceGroups,
 		Grants:            simCtx.Grants,
 	})
 	if err != nil {

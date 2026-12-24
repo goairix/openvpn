@@ -48,7 +48,10 @@ type State struct {
 	Groups            map[string]string
 	Memberships       map[string]Membership
 	Resources         map[string]ResourceAddresses
-	ResourcePorts     map[string][]PortRule `json:",omitempty"`
+	ResourcePorts     map[string][]PortRule     `json:",omitempty"`
+	ResourceMetadata  map[string]ResourceMeta   `json:",omitempty"`
+	ResourceGroups    map[string]ResourceGroup  `json:",omitempty"`
+	AccessTemplates   map[string]AccessTemplate `json:",omitempty"`
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
@@ -172,18 +175,74 @@ const (
 	GroupSubject SubjectKind = "group"
 )
 
-// Grant relates a principal to a resource by stable IDs.
+// TargetKind identifies whether a grant addresses a single resource or a resource group.
+type TargetKind string
+
+const (
+	TargetResource TargetKind = "resource"
+	TargetGroup    TargetKind = "group"
+)
+
+// Effective treats empty legacy TargetKind values as TargetResource.
+func (k TargetKind) Effective() TargetKind {
+	if k == "" {
+		return TargetResource
+	}
+	return k
+}
+
+// ResourceMeta attaches zero-trust governance metadata to one resource.
+type ResourceMeta struct {
+	Description      string   `json:",omitempty"`
+	Tags             []string `json:",omitempty"`
+	OwnerIDs         []string `json:",omitempty"`
+	Requestable      bool     `json:",omitempty"`
+	MaxGrantTTLHours int      `json:",omitempty"`
+	RequireStepUp    bool     `json:",omitempty"`
+	GatewayGroupID   string   `json:",omitempty"`
+}
+
+// ResourceGroup groups multiple resources into one flat authorizable unit.
+type ResourceGroup struct {
+	ID               string   `json:"ID"`
+	Name             string   `json:"Name"`
+	Description      string   `json:",omitempty"`
+	ResourceIDs      []string `json:",omitempty"`
+	Tags             []string `json:",omitempty"`
+	OwnerIDs         []string `json:",omitempty"`
+	Requestable      bool     `json:",omitempty"`
+	MaxGrantTTLHours int      `json:",omitempty"`
+	RequireStepUp    bool     `json:",omitempty"`
+	GatewayGroupID   string   `json:",omitempty"`
+}
+
+// AccessTemplate defines a reusable grant bundle applied to a principal.
+type AccessTemplate struct {
+	ID              string   `json:"ID"`
+	Name            string   `json:"Name"`
+	Description     string   `json:",omitempty"`
+	ResourceIDs     []string `json:",omitempty"`
+	GroupIDs        []string `json:",omitempty"`
+	DefaultTTLHours int      `json:",omitempty"`
+}
+
+// Grant relates a principal to a resource or resource group by stable IDs.
 type Grant struct {
 	Kind       SubjectKind
 	SubjectID  string
+	TargetKind TargetKind `json:",omitempty"`
 	ResourceID string
 	// ExpiresAt bounds temporary access in UTC; nil represents a permanent grant.
-	ExpiresAt *time.Time `json:",omitempty"`
+	ExpiresAt  *time.Time `json:",omitempty"`
+	TemplateID string     `json:",omitempty"`
 }
 
-// SameKey reports whether two grants address the same (Kind, SubjectID, ResourceID) tuple.
+// SameKey reports whether two grants address the same (Kind, SubjectID, TargetKind, ResourceID) tuple.
 func (g Grant) SameKey(other Grant) bool {
-	return g.Kind == other.Kind && g.SubjectID == other.SubjectID && g.ResourceID == other.ResourceID
+	return g.Kind == other.Kind &&
+		g.SubjectID == other.SubjectID &&
+		g.TargetKind.Effective() == other.TargetKind.Effective() &&
+		g.ResourceID == other.ResourceID
 }
 
 // IsExpired reports whether the grant has reached or passed its expiration timestamp.

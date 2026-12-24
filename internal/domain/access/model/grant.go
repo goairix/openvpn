@@ -19,18 +19,24 @@ const (
 	GroupSubject SubjectKind = "group"
 )
 
-// Grant relates a principal to a resource by stable internal IDs with optional UTC expiration.
+// Grant relates a principal to a resource or resource group by stable internal IDs with optional UTC expiration.
 type Grant struct {
 	Kind       SubjectKind
 	SubjectID  string
+	TargetKind TargetKind `json:",omitempty"`
 	ResourceID string
 	// ExpiresAt bounds temporary access in UTC; nil represents a permanent grant.
 	ExpiresAt *time.Time `json:",omitempty"`
+	// TemplateID records the AccessTemplate that originated this grant, when applicable.
+	TemplateID string `json:",omitempty"`
 }
 
-// SameKey reports whether two grants address the same (Kind, SubjectID, ResourceID) tuple.
+// SameKey reports whether two grants address the same (Kind, SubjectID, TargetKind, ResourceID) tuple.
 func (g Grant) SameKey(other Grant) bool {
-	return g.Kind == other.Kind && g.SubjectID == other.SubjectID && g.ResourceID == other.ResourceID
+	return g.Kind == other.Kind &&
+		g.SubjectID == other.SubjectID &&
+		g.TargetKind.Effective() == other.TargetKind.Effective() &&
+		g.ResourceID == other.ResourceID
 }
 
 // IsExpired reports whether the grant has reached or passed its expiration timestamp.
@@ -85,6 +91,8 @@ type CompileInput struct {
 	DepartmentParents map[string]string
 	Resources         map[string]valueobject.ResourceAddresses
 	ResourcePorts     map[string][]valueobject.PortRule
+	ResourceGroups    map[string]ResourceGroup
+	ResourceMetadata  map[string]ResourceMeta
 	Grants            []Grant
 	NAT               bool
 }

@@ -34,6 +34,7 @@ type Resource struct {
 	Addresses valueobject.ResourceAddresses
 	SiteID    string
 	Ports     []valueobject.PortRule
+	Meta      ResourceMeta
 }
 
 // AuthorizedResource carries the user-visible view of an authorized resource including translated access addresses.

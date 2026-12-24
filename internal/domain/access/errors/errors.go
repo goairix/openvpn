@@ -19,6 +19,14 @@ const (
 	CodeAccountNotFound           = "ACCESS_ACCOUNT_NOT_FOUND"
 	CodeMappingOutOfRange         = "ACCESS_MAPPING_OUT_OF_RANGE"
 	CodeUnknownProtocol           = "ACCESS_UNKNOWN_PROTOCOL"
+	CodeInvalidTargetKind         = "ACCESS_INVALID_TARGET_KIND"
+	CodeInvalidResourceMeta       = "ACCESS_INVALID_RESOURCE_META"
+	CodeInvalidResourceGroup      = "ACCESS_INVALID_RESOURCE_GROUP"
+	CodeResourceGroupNotFound     = "ACCESS_RESOURCE_GROUP_NOT_FOUND"
+	CodeDuplicateResourceGroup    = "ACCESS_DUPLICATE_RESOURCE_GROUP"
+	CodeInvalidAccessTemplate     = "ACCESS_INVALID_ACCESS_TEMPLATE"
+	CodeAccessTemplateNotFound    = "ACCESS_ACCESS_TEMPLATE_NOT_FOUND"
+	CodeDuplicateAccessTemplate   = "ACCESS_DUPLICATE_ACCESS_TEMPLATE"
 )
 
 // Access sentinel domain errors.
@@ -37,4 +45,12 @@ var (
 	ErrAccountNotFound           = sharederr.NewDomainError(sharederr.DomainAccess, CodeAccountNotFound, sharederr.KindValidation, "账号不存在", nil)
 	ErrMappingOutOfRange         = sharederr.NewDomainError(sharederr.DomainAccess, CodeMappingOutOfRange, sharederr.KindValidation, "资源不属于节点映射范围", nil)
 	ErrUnknownProtocol           = sharederr.NewDomainError(sharederr.DomainAccess, CodeUnknownProtocol, sharederr.KindValidation, "unknown VPN protocol", nil)
+	ErrInvalidTargetKind         = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidTargetKind, sharederr.KindValidation, "无效的授权目标类型（仅支持 resource 或 group）", nil)
+	ErrInvalidResourceMeta       = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidResourceMeta, sharederr.KindValidation, "资源元数据无效", nil)
+	ErrInvalidResourceGroup      = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidResourceGroup, sharederr.KindValidation, "资源组配置无效", nil)
+	ErrResourceGroupNotFound     = sharederr.NewDomainError(sharederr.DomainAccess, CodeResourceGroupNotFound, sharederr.KindNotFound, "资源组不存在", nil)
+	ErrDuplicateResourceGroup    = sharederr.NewDomainError(sharederr.DomainAccess, CodeDuplicateResourceGroup, sharederr.KindConflict, "资源组名称已存在", nil)
+	ErrInvalidAccessTemplate     = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidAccessTemplate, sharederr.KindValidation, "访问模板配置无效", nil)
+	ErrAccessTemplateNotFound    = sharederr.NewDomainError(sharederr.DomainAccess, CodeAccessTemplateNotFound, sharederr.KindNotFound, "访问模板不存在", nil)
+	ErrDuplicateAccessTemplate   = sharederr.NewDomainError(sharederr.DomainAccess, CodeDuplicateAccessTemplate, sharederr.KindConflict, "访问模板名称已存在", nil)
 )

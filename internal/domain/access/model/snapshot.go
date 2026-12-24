@@ -83,6 +83,8 @@ type SimulationContext struct {
 	Resources            map[string]valueobject.ResourceAddresses
 	ResourceNames        map[string]string
 	ResourcePorts        map[string][]valueobject.PortRule
+	ResourceGroups       map[string]ResourceGroup
+	ResourceMetadata     map[string]ResourceMeta
 	Grants               []Grant
 }
 
@@ -109,6 +111,8 @@ type SimulationUserStatus struct {
 type MatchedGrant struct {
 	ResourceID      string
 	ResourceName    string
+	GroupID         string `json:",omitempty"`
+	GroupName       string `json:",omitempty"`
 	SubjectKind     SubjectKind
 	SubjectID       string
 	SubjectLabel    string

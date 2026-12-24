@@ -43,6 +43,8 @@ type State struct {
 	DepartmentParents map[string]string
 	Resources         map[string]domain.ResourceAddresses
 	ResourcePorts     map[string][]domain.PortRule
+	ResourceGroups    map[string]domain.ResourceGroup
+	ResourceMetadata  map[string]domain.ResourceMeta
 	Grants            []Grant
 }
 
@@ -209,13 +211,17 @@ func toCompileInput(state State) accessmodel.CompileInput {
 	for id, rules := range state.ResourcePorts {
 		ports[id] = toVOPortRules(rules)
 	}
+	groups := toModelResourceGroups(state.ResourceGroups)
+	metadata := toModelResourceMetadata(state.ResourceMetadata)
 	grants := make([]accessmodel.Grant, len(state.Grants))
 	for i, g := range state.Grants {
 		grants[i] = accessmodel.Grant{
 			Kind:       accessmodel.SubjectKind(g.Kind),
 			SubjectID:  g.SubjectID,
+			TargetKind: accessmodel.TargetKind(g.TargetKind),
 			ResourceID: g.ResourceID,
 			ExpiresAt:  g.ExpiresAt,
+			TemplateID: g.TemplateID,
 		}
 	}
 	return accessmodel.CompileInput{
@@ -228,6 +234,8 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		DepartmentParents: state.DepartmentParents,
 		Resources:         resources,
 		ResourcePorts:     ports,
+		ResourceGroups:    groups,
+		ResourceMetadata:  metadata,
 		Grants:            grants,
 	}
 }
@@ -269,13 +277,17 @@ func stateToSimulationContext(state domain.State) accessmodel.SimulationContext 
 	for id, rules := range state.ResourcePorts {
 		ports[id] = toVOPortRules(rules)
 	}
+	groups := toModelResourceGroups(state.ResourceGroups)
+	metadata := toModelResourceMetadata(state.ResourceMetadata)
 	grants := make([]accessmodel.Grant, len(state.Grants))
 	for i, g := range state.Grants {
 		grants[i] = accessmodel.Grant{
 			Kind:       accessmodel.SubjectKind(g.Kind),
 			SubjectID:  g.SubjectID,
+			TargetKind: accessmodel.TargetKind(g.TargetKind),
 			ResourceID: g.ResourceID,
 			ExpiresAt:  g.ExpiresAt,
+			TemplateID: g.TemplateID,
 		}
 	}
 	var ovpnNet netip.Prefix
@@ -296,8 +308,51 @@ func stateToSimulationContext(state domain.State) accessmodel.SimulationContext 
 		Resources:            resources,
 		ResourceNames:        state.ResourceNames,
 		ResourcePorts:        ports,
+		ResourceGroups:       groups,
+		ResourceMetadata:     metadata,
 		Grants:               grants,
 	}
+}
+
+func toModelResourceGroups(src map[string]domain.ResourceGroup) map[string]accessmodel.ResourceGroup {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]accessmodel.ResourceGroup, len(src))
+	for id, g := range src {
+		out[id] = accessmodel.ResourceGroup{
+			ID:               g.ID,
+			Name:             g.Name,
+			Description:      g.Description,
+			ResourceIDs:      g.ResourceIDs,
+			Tags:             g.Tags,
+			OwnerIDs:         g.OwnerIDs,
+			Requestable:      g.Requestable,
+			MaxGrantTTLHours: g.MaxGrantTTLHours,
+			RequireStepUp:    g.RequireStepUp,
+			GatewayGroupID:   g.GatewayGroupID,
+		}
+	}
+	return out
+}
+
+func toModelResourceMetadata(src map[string]domain.ResourceMeta) map[string]accessmodel.ResourceMeta {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]accessmodel.ResourceMeta, len(src))
+	for id, m := range src {
+		out[id] = accessmodel.ResourceMeta{
+			Description:      m.Description,
+			Tags:             m.Tags,
+			OwnerIDs:         m.OwnerIDs,
+			Requestable:      m.Requestable,
+			MaxGrantTTLHours: m.MaxGrantTTLHours,
+			RequireStepUp:    m.RequireStepUp,
+			GatewayGroupID:   m.GatewayGroupID,
+		}
+	}
+	return out
 }
 
 func toWireGuardSettings(c domain.WireGuardConfig) accessmodel.WireGuardSettings {
