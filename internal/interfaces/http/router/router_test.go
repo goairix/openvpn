@@ -292,3 +292,14 @@ func TestStateEndpointScopedByGrantedModules(t *testing.T) {
 		t.Fatalf("expected 403 on unauthorized GET /api/audit, got %d", auditRec.Code)
 	}
 }
+
+func TestLocalLoginCaseInsensitiveUsername(t *testing.T) {
+	h, _ := buildTestRouter(t)
+	body, _ := json.Marshal(map[string]string{"Username": "  ResAdmin  ", "Password": "res-password-123"})
+	req := httptest.NewRequest(http.MethodPost, "/api/session", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected mixed-case local login to succeed, got %d %s", rec.Code, rec.Body.String())
+	}
+}

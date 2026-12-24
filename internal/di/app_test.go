@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,9 +18,10 @@ func TestInitAdminAppRollsBackResourcesOnMetricsBindFailure(t *testing.T) {
 	}
 	defer occupied.Close()
 
+	dbPath := filepath.Join(t.TempDir(), "rollback.db")
 	cfg := AdminConfig{
 		ListenAddr:           "127.0.0.1:0",
-		DatabasePath:         filepath.Join(t.TempDir(), "rollback.db"),
+		DatabasePath:         dbPath,
 		Driver:               "sqlite",
 		GatewaySocket:        filepath.Join(t.TempDir(), "missing.sock"),
 		PasswordOverride:     "admin-password-1",
@@ -35,6 +37,39 @@ func TestInitAdminAppRollsBackResourcesOnMetricsBindFailure(t *testing.T) {
 	if app != nil {
 		t.Fatalf("expected nil app on startup error")
 	}
+	if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected fail-fast metrics bind before creating SQLite file, statErr=%v", statErr)
+	}
+}
+
+func TestInitAdminAppReleasesMetricsListenerOnStoreFailure(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("probe free port: %v", err)
+	}
+	metricsAddr := probe.Addr().String()
+	_ = probe.Close()
+
+	cfg := AdminConfig{
+		ListenAddr:           "127.0.0.1:0",
+		Driver:               "unsupported-driver",
+		GatewaySocket:        filepath.Join(t.TempDir(), "missing.sock"),
+		PasswordOverride:     "admin-password-1",
+		MetricsAddr:          metricsAddr,
+		HistoryRetentionDays: 30,
+	}
+
+	app, err := InitAdminApp(context.Background(), cfg)
+	if err == nil {
+		_ = app.Close()
+		t.Fatalf("expected InitAdminApp to fail for unsupported DB driver")
+	}
+	// The bound metrics port must have been rolled back immediately.
+	rebound, rebindErr := net.Listen("tcp", metricsAddr)
+	if rebindErr != nil {
+		t.Fatalf("expected metrics port %s to be released on startup rollback: %v", metricsAddr, rebindErr)
+	}
+	_ = rebound.Close()
 }
 
 func TestAdminAppGracefulShutdownOrder(t *testing.T) {

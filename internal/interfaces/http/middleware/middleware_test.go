@@ -14,11 +14,25 @@ import (
 )
 
 type stubAuthenticator struct {
-	sessions map[string]authapp.AuthenticatedSession
+	sessions     map[string]authapp.AuthenticatedSession
+	resolveCalls int
 }
 
-func (s *stubAuthenticator) AuthenticateSession(_ context.Context, realm authmodel.SessionRealm, token string) (authapp.AuthenticatedSession, bool, error) {
+func (s *stubAuthenticator) LookupSession(_ context.Context, realm authmodel.SessionRealm, token string) (authmodel.SessionRecord, bool) {
 	sess, ok := s.sessions[string(realm)+":"+token]
+	if !ok {
+		return authmodel.SessionRecord{}, false
+	}
+	return authmodel.SessionRecord{
+		Realm:  sess.Realm,
+		UserID: sess.User.ID,
+		CSRF:   sess.CSRF,
+	}, true
+}
+
+func (s *stubAuthenticator) ResolvePrincipal(_ context.Context, rec authmodel.SessionRecord, token string) (authapp.AuthenticatedSession, bool, error) {
+	s.resolveCalls++
+	sess, ok := s.sessions[string(rec.Realm)+":"+token]
 	return sess, ok, nil
 }
 
@@ -64,7 +78,7 @@ func TestMiddlewareRealmIsolationAndCSRF(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	// Personal realm token must not access admin route even if user is super admin.
+	// Personal realm token must not access admin route even if user is super admin, and must fail before ResolvePrincipal.
 	req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
 	req.Header.Set("X-Session-Realm", "personal")
 	req.AddCookie(&http.Cookie{Name: authmodel.RealmPersonal.CookieName(), Value: "ptok"})
@@ -74,7 +88,7 @@ func TestMiddlewareRealmIsolationAndCSRF(t *testing.T) {
 		t.Fatalf("expected 403 for personal cookie on /api/state, got %d", rec.Code)
 	}
 
-	// Non-GET without valid CSRF header must return 403.
+	// Non-GET without valid CSRF header must return 403 before ResolvePrincipal.
 	req2 := httptest.NewRequest(http.MethodPost, "/api/publish", nil)
 	req2.AddCookie(&http.Cookie{Name: authmodel.RealmAdmin.CookieName(), Value: "atok"})
 	rec2 := httptest.NewRecorder()
@@ -82,8 +96,11 @@ func TestMiddlewareRealmIsolationAndCSRF(t *testing.T) {
 	if rec2.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when CSRF header missing, got %d", rec2.Code)
 	}
+	if auth.resolveCalls != 0 {
+		t.Fatalf("expected ResolvePrincipal not called before realm/CSRF pass, got %d", auth.resolveCalls)
+	}
 
-	// Valid admin cookie + CSRF header succeeds.
+	// Valid admin cookie + CSRF header succeeds with exactly 1 ResolvePrincipal call.
 	req3 := httptest.NewRequest(http.MethodPost, "/api/publish", nil)
 	req3.AddCookie(&http.Cookie{Name: authmodel.RealmAdmin.CookieName(), Value: "atok"})
 	req3.Header.Set("X-CSRF-Token", "acsrf")
@@ -91,6 +108,9 @@ func TestMiddlewareRealmIsolationAndCSRF(t *testing.T) {
 	publishHandler(rec3, req3)
 	if rec3.Code != http.StatusOK {
 		t.Fatalf("expected 200 with valid admin session and CSRF, got %d", rec3.Code)
+	}
+	if auth.resolveCalls != 1 {
+		t.Fatalf("expected exactly 1 ResolvePrincipal call on valid mutating request, got %d", auth.resolveCalls)
 	}
 }
 

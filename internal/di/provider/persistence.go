@@ -8,10 +8,22 @@ import (
 	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/secretbox"
 )
 
 // ProvideStore opens the configured SQLite or PostgreSQL database and binds its Close to owner.
-func ProvideStore(ctx context.Context, cfg AdminConfig, owner *Lifetime) (*store.Store, error) {
+// Requiring validated startup config and the optional metrics listener guarantees fail-fast
+// validation before creating or mutating any database state.
+func ProvideStore(
+	ctx context.Context,
+	cfg AdminConfig,
+	owner *Lifetime,
+	_ SecureCookieFlag,
+	_ TrustedProxies,
+	_ InitialAdminPassword,
+	_ *secretbox.Box,
+	_ MetricsListener,
+) (*store.Store, error) {
 	var (
 		db  *store.Store
 		err error

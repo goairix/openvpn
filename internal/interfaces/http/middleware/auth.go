@@ -14,18 +14,20 @@ import (
 
 type sessionContextKey struct{}
 
-// SessionAuthenticator validates an opaque session token for a given portal realm.
+// SessionAuthenticator separates lightweight session lookup (pre-CSRF/pre-lock) from live principal
+// resolution (post-CSRF/under mutation lock), avoiding premature state reads or side effects.
 type SessionAuthenticator interface {
-	AuthenticateSession(ctx context.Context, realm authmodel.SessionRealm, token string) (authapp.AuthenticatedSession, bool, error)
+	LookupSession(ctx context.Context, realm authmodel.SessionRealm, token string) (authmodel.SessionRecord, bool)
+	ResolvePrincipal(ctx context.Context, rec authmodel.SessionRecord, token string) (authapp.AuthenticatedSession, bool, error)
 }
 
-// SessionContext retrieves the authenticated session attached by SessionGuard.
+// SessionContext retrieves the authenticated session attached by Guard.
 func SessionContext(r *http.Request) authapp.AuthenticatedSession {
 	sess, _ := r.Context().Value(sessionContextKey{}).(authapp.AuthenticatedSession)
 	return sess
 }
 
-// Principal retrieves the authenticated user attached by SessionGuard.
+// Principal retrieves the authenticated user attached by Guard.
 func Principal(r *http.Request) idmodel.User {
 	return SessionContext(r).User
 }
@@ -43,8 +45,9 @@ func RealmGuard(next http.Handler) http.Handler {
 	})
 }
 
-// Guard wraps an authenticated route pattern with session, CSRF, realm, mutation-lock,
-// password-change, MFA-enrollment, and default-deny RBAC checks.
+// Guard wraps an authenticated route pattern with session lookup, CSRF, realm isolation,
+// mutation-lock serialization, live principal/password-hash verification, password-change and
+// MFA-enrollment gates, and default-deny module RBAC.
 func Guard(
 	authenticator SessionAuthenticator,
 	mutationMu *sync.Mutex,
@@ -59,42 +62,32 @@ func Guard(
 			api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("需要登录"))
 			return
 		}
-		// Validate session before taking mutation lock so unauthenticated/CSRF-invalid calls fail fast.
-		// We re-verify live user status under the mutation lock when mutating.
-		sess, ok, authErr := authenticator.AuthenticateSession(r.Context(), realm, cookie.Value)
+		rec, ok := authenticator.LookupSession(r.Context(), realm, cookie.Value)
+		if !ok || rec.CSRF == "" {
+			api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("需要登录"))
+			return
+		}
+		if r.Method != http.MethodGet && !ValidateCSRF(rec.CSRF, r.Header.Get("X-CSRF-Token")) {
+			api.WriteError(w, sharederr.ErrForbidden.WithMessage("请求校验失败"))
+			return
+		}
+		if rec.Realm == authmodel.RealmPersonal && !PersonalRoute(pattern) {
+			api.WriteError(w, sharederr.ErrForbidden)
+			return
+		}
+		if mutationMu != nil && r.Method != http.MethodGet && r.URL.Path != "/api/session" && !MutationLockExempt(pattern) {
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
+		}
+		sess, valid, authErr := authenticator.ResolvePrincipal(r.Context(), rec, cookie.Value)
 		if authErr != nil {
 			api.WriteError(w, authErr)
 			return
 		}
-		if !ok || sess.CSRF == "" {
-			api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("需要登录"))
+		if !valid {
+			api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("会话已失效"))
 			return
 		}
-		if r.Method != http.MethodGet && !ValidateCSRF(sess.CSRF, r.Header.Get("X-CSRF-Token")) {
-			api.WriteError(w, sharederr.ErrForbidden.WithMessage("请求校验失败"))
-			return
-		}
-		if sess.Realm == authmodel.RealmPersonal && !PersonalRoute(pattern) {
-			api.WriteError(w, sharederr.ErrForbidden)
-			return
-		}
-		locked := false
-		if mutationMu != nil && r.Method != http.MethodGet && r.URL.Path != "/api/session" && !MutationLockExempt(pattern) {
-			mutationMu.Lock()
-			locked = true
-			defer mutationMu.Unlock()
-			// Re-check live principal after acquiring the mutation lock.
-			sess, ok, authErr = authenticator.AuthenticateSession(r.Context(), realm, cookie.Value)
-			if authErr != nil {
-				api.WriteError(w, authErr)
-				return
-			}
-			if !ok {
-				api.WriteError(w, sharederr.ErrUnauthorized.WithMessage("会话已失效"))
-				return
-			}
-		}
-		_ = locked
 		if sess.MustChangePassword && !PasswordChangeExempt(pattern) {
 			api.WriteJSON(w, http.StatusForbidden, map[string]string{
 				"Error": "请先修改初始密码",

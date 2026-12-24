@@ -7,7 +7,9 @@ import (
 	"sync"
 
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
+	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	"github.com/goairix/openvpn/internal/interfaces/http/dto/response/api"
 	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	credhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/credential"
@@ -58,7 +60,9 @@ func New(d Deps) http.Handler {
 	publishAfter := func(w http.ResponseWriter, r *http.Request) {
 		if d.PublishHandler != nil {
 			d.PublishHandler.Publish(w, r)
+			return
 		}
+		api.WriteJSON(w, http.StatusOK, struct{}{})
 	}
 
 	// Unauthenticated / pre-session endpoints.
@@ -263,7 +267,13 @@ func New(d Deps) http.Handler {
 	})
 
 	// Policy publish route.
-	route("POST /api/publish", publishAfter)
+	route("POST /api/publish", func(w http.ResponseWriter, r *http.Request) {
+		if d.PublishHandler == nil {
+			api.WriteError(w, sharederr.ErrUnavailable.WithMessage("网关策略发布服务未配置"))
+			return
+		}
+		d.PublishHandler.Publish(w, r)
+	})
 
 	// Static SPA fallback.
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))

@@ -28,11 +28,31 @@ import (
 // Injectors from wire.go:
 
 func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime) (*AdminApp, error) {
-	store, err := provider.ProvideStore(ctx, cfg, owner)
+	secureCookieFlag, err := provider.ProvideListenerValidation(cfg)
+	if err != nil {
+		return nil, err
+	}
+	trustedProxies, err := provider.ProvideTrustedProxies(cfg)
 	if err != nil {
 		return nil, err
 	}
 	initialAdminPassword, err := provider.ProvideInitialAdminPassword(cfg)
+	if err != nil {
+		return nil, err
+	}
+	box, err := provider.ProvideSecretBox(cfg)
+	if err != nil {
+		return nil, err
+	}
+	metricsToken, err := provider.ProvideMetricsToken(cfg)
+	if err != nil {
+		return nil, err
+	}
+	metricsListener, err := provider.ProvideMetricsListener(cfg, metricsToken, owner)
+	if err != nil {
+		return nil, err
+	}
+	store, err := provider.ProvideStore(ctx, cfg, owner, secureCookieFlag, trustedProxies, initialAdminPassword, box, metricsListener)
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +73,6 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	totpProvider := modules.ProvideTOTPProvider()
 	mfaPolicyService := modules.ProvideMFAPolicyService()
 	loginGuard := provider.ProvideLoginGuard()
-	box, err := provider.ProvideSecretBox(cfg)
-	if err != nil {
-		return nil, err
-	}
 	secretCipher := provider.ProvideSecretCipher(box)
 	mfaService := service.NewMFAService(mfaRepository, authSettingsRepository, policyUnitOfWork, totpProvider, mfaPolicyService, loginGuard, sessionService, secretCipher, idGenerator, clock)
 	passwordPolicyService := provider.ProvidePasswordPolicy()
@@ -82,14 +98,6 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	directoryService := modules.ProvideDirectoryService(directoryRepository, userRepository, policyUnitOfWork, directorySyncPlanner, ldapSource, secretCipher, clock, sessionService, mfaService, publishCoordinator, credentialService, alertService, mutex)
 	authFlowService := modules.ProvideAuthFlowService(userRepository, authSettingsRepository, policyUnitOfWork, sessionService, mfaService, loginGuard, passwordPolicyService, passwordHasher, directoryService, idGenerator, clock)
 	sessionAuthenticator := modules.ProvideSessionAuthenticator(authFlowService)
-	trustedProxies, err := provider.ProvideTrustedProxies(cfg)
-	if err != nil {
-		return nil, err
-	}
-	secureCookieFlag, err := provider.ProvideListenerValidation(cfg)
-	if err != nil {
-		return nil, err
-	}
 	mfaHandler := modules.ProvideMFAHandler(mfaService, secureCookieFlag)
 	sessionHandler := modules.ProvideSessionHandler(authFlowService, mfaHandler, secureCookieFlag, trustedProxies)
 	oidcClient := provider.ProvideOIDCClient()
@@ -145,14 +153,6 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, grantHandler, simulateHandler, openVPNHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, handler)
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
-	metricsToken, err := provider.ProvideMetricsToken(cfg)
-	if err != nil {
-		return nil, err
-	}
-	metricsListener, err := provider.ProvideMetricsListener(cfg, metricsToken, owner)
-	if err != nil {
-		return nil, err
-	}
 	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, dispatcher, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }

@@ -104,7 +104,7 @@ tar -C release -czf "${RELEASE_DIR}.tar.gz" "$(basename "$RELEASE_DIR")"
 跨平台编译成功不等于目标服务器验收通过。涉及并发实现时补跑受影响包的 `go test -race`；网关变更还需在隔离 Linux 环境执行：
 
 ```bash
-OPENVPN_INTEGRATION=1 go test -count=1 -v ./internal/gateway
+OPENVPN_INTEGRATION=1 WIREGUARD_INTEGRATION=1 go test -count=1 -v ./internal/infrastructure/runtime/firewall ./internal/infrastructure/runtime/wireguard
 ```
 
 该测试需要 OpenVPN、nftables、iproute2、OpenSSL、Python 3、TUN 和网络命名空间权限，不能直接在生产网关上运行。PostgreSQL 契约测试使用专用空测试库，通过 `OPENVPN_TEST_POSTGRES_DSN` 配置，不得指向生产库。

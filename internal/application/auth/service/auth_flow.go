@@ -92,19 +92,24 @@ func NewAuthFlowService(
 	}
 }
 
-// AuthenticateSession validates token in realm against live user status and password hash.
-func (s *AuthFlowService) AuthenticateSession(
+// LookupSession validates the opaque session token against the session store without reading business state.
+func (s *AuthFlowService) LookupSession(
 	ctx context.Context,
 	realm authmodel.SessionRealm,
 	token string,
-) (AuthenticatedSession, bool, error) {
+) (authmodel.SessionRecord, bool) {
 	if token == "" {
-		return AuthenticatedSession{}, false, nil
+		return authmodel.SessionRecord{}, false
 	}
-	rec, ok := s.sessions.Validate(ctx, realm, token)
-	if !ok {
-		return AuthenticatedSession{}, false, nil
-	}
+	return s.sessions.Validate(ctx, realm, token)
+}
+
+// ResolvePrincipal verifies live user status, password hash consistency, and MFA requirements for a looked-up session.
+func (s *AuthFlowService) ResolvePrincipal(
+	ctx context.Context,
+	rec authmodel.SessionRecord,
+	token string,
+) (AuthenticatedSession, bool, error) {
 	user, found, err := s.users.FindByID(ctx, rec.UserID)
 	if err != nil {
 		return AuthenticatedSession{}, false, err
@@ -185,10 +190,10 @@ func (s *AuthFlowService) Login(
 			}
 		}
 	} else {
-		trimmed := strings.TrimSpace(username)
+		targetID := "local:" + strings.ToLower(strings.TrimSpace(username))
 		checked := false
 		for _, u := range users {
-			if u.Source == "" && !u.Deleted && u.Enabled && !u.SourceDisabled && u.Username == trimmed {
+			if u.ID == targetID && u.Source == "" && !u.Deleted && u.Enabled && !u.SourceDisabled {
 				hash, hErr := s.users.PasswordHash(ctx, u.ID)
 				checked = true
 				if hErr == nil && hash != "" && s.hasher.Verify(hash, password) {
