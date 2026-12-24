@@ -4,6 +4,7 @@ package router
 import (
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
@@ -46,6 +47,7 @@ type Deps struct {
 	ReviewHandler         *accesshandler.ReviewHandler
 	GrantHandler          *accesshandler.GrantHandler
 	SimulateHandler       *accesshandler.SimulateHandler
+	ZTNAHandler           *accesshandler.ZTNAHandler
 	OpenVPNHandler        *nethandler.OpenVPNHandler
 	QoSHandler            *nethandler.QoSHandler
 	WireGuardHandler      *nethandler.WireGuardHandler
@@ -544,6 +546,21 @@ func New(d Deps) http.Handler {
 		caller := middleware.Principal(r)
 		d.SimulateHandler.Simulate(w, r, caller.IsSuperAdmin(), caller.Can(idmodel.ModuleAccounts))
 	})
+	if d.ZTNAHandler != nil {
+		route("GET /api/me/ztna/apps", func(w http.ResponseWriter, r *http.Request) {
+			d.ZTNAHandler.ListMyApps(w, r, middleware.Principal(r).ID, clientIP(r))
+		})
+		route("GET /api/ztna/apps", d.ZTNAHandler.ListApps)
+		route("POST /api/ztna/apps", func(w http.ResponseWriter, r *http.Request) {
+			d.ZTNAHandler.SaveApp(w, r, middleware.Principal(r).ID)
+		})
+		route("PUT /api/ztna/apps/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ZTNAHandler.SaveApp(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/ztna/apps/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ZTNAHandler.DeleteApp(w, r, middleware.Principal(r).ID)
+		})
+	}
 
 	// Directory routes.
 	route("GET /api/directory", d.DirectoryHandler.Read)
@@ -648,5 +665,23 @@ func New(d Deps) http.Handler {
 	// Static SPA fallback.
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))
 
-	return middleware.RealmGuard(mux)
+	var root http.Handler = mux
+	if d.ZTNAHandler != nil {
+		ztnaMux := http.NewServeMux()
+		ztnaMux.HandleFunc("/ztna/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ZTNAHandler.Proxy(w, r, d.Authenticator, d.TrustedProxies)
+		})
+		ztnaMux.HandleFunc("/ztna/{id}/{rest...}", func(w http.ResponseWriter, r *http.Request) {
+			d.ZTNAHandler.Proxy(w, r, d.Authenticator, d.TrustedProxies)
+		})
+		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/ztna/") {
+				ztnaMux.ServeHTTP(w, r)
+				return
+			}
+			mux.ServeHTTP(w, r)
+		})
+	}
+
+	return middleware.RealmGuard(root)
 }

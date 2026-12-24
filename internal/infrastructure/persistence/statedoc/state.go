@@ -90,6 +90,8 @@ type State struct {
 	ExitNode *ExitNodeConfig `json:",omitempty"`
 	// SiteRoutes holds optional explicit Site-to-Site forwarding policies between dedicated access nodes.
 	SiteRoutes []SiteRoute `json:",omitempty"`
+	// ZTNAApps holds optional clientless browser ZTNA reverse proxy application registrations.
+	ZTNAApps []ZTNAApp `json:",omitempty"`
 }
 
 const (
@@ -479,6 +481,20 @@ type SiteRoutePolicy struct {
 	DestSiteID    string     `json:",omitempty"`
 	Ports         []PortRule `json:",omitempty"`
 	Bidirectional bool       `json:",omitempty"`
+}
+
+// ZTNAApp stores one clientless browser reverse-proxy application bound to an existing resource.
+type ZTNAApp struct {
+	ID                    string `json:",omitempty"`
+	Name                  string `json:",omitempty"`
+	ResourceID            string `json:",omitempty"`
+	UpstreamURL           string `json:",omitempty"`
+	AllowWebSocket        bool   `json:",omitempty"`
+	InsecureSkipVerify    bool   `json:",omitempty"`
+	StripPrefix           bool   `json:",omitempty"`
+	InjectIdentityHeaders bool   `json:",omitempty"`
+	Enabled               bool   `json:",omitempty"`
+	Description           string `json:",omitempty"`
 }
 
 // DNSProxyConfig stores administrator-configured gateway private DNS proxy settings.

@@ -146,6 +146,24 @@ func ProvideSimulateService(
 	return accessapp.NewSimulateService(grants, coordinator, clock, geoip, stepup, fqdn)
 }
 
+// ProvideZTNARepository constructs the Clientless ZTNA app repository over PolicyCommitter.
+func ProvideZTNARepository(committer *uow.PolicyCommitter) accessrepoContract.ZTNARepository {
+	return accessrepo.NewZTNARepository(committer)
+}
+
+// ProvideZTNAService constructs the Clientless ZTNA management and authorization service.
+func ProvideZTNAService(
+	repo accessrepoContract.ZTNARepository,
+	grants accessrepoContract.GrantRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+	geoip *accessapp.GeoIPService,
+	stepup *authapp.StepUpService,
+) *accessapp.ZTNAService {
+	return accessapp.NewZTNAService(repo, grants, policyUOW, ids, clock, geoip, stepup)
+}
+
 // ProvidePortalViewService constructs the module-scoped management/personal/user view service.
 func ProvidePortalViewService(
 	repo accessrepoContract.PortalViewRepository,
@@ -184,6 +202,9 @@ var AccessModuleSet = wire.NewSet(
 	accesshandler.NewGrantHandler,
 	ProvideSimulateService,
 	accesshandler.NewSimulateHandler,
+	ProvideZTNARepository,
+	ProvideZTNAService,
+	accesshandler.NewZTNAHandler,
 	ProvidePortalViewService,
 	statehandler.NewHandler,
 )

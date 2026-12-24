@@ -8,7 +8,7 @@ import (
 func PersonalRoute(pattern string) bool {
 	switch pattern {
 	case "GET /api/session", "DELETE /api/session",
-		"GET /api/me", "GET /api/me/gateways", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
+		"GET /api/me", "GET /api/me/gateways", "GET /api/me/ztna/apps", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
 		"GET /api/me/requestable", "GET /api/me/access-requests", "POST /api/me/access-requests", "POST /api/me/access-requests/{id}/cancel",
 		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
 		"GET /api/me/reviews", "POST /api/me/reviews/{itemId}/decide",
@@ -97,7 +97,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/access-requests", "POST /api/access-requests/{id}/decide",
 		"GET /api/reviews/campaigns", "POST /api/reviews/campaigns", "GET /api/reviews/campaigns/{id}",
 		"POST /api/reviews/campaigns/{id}/cancel", "POST /api/reviews/items/{itemId}/decide",
-		"POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate":
+		"POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate",
+		"GET /api/ztna/apps", "POST /api/ztna/apps", "PUT /api/ztna/apps/{id}", "DELETE /api/ztna/apps/{id}":
 		return user.Can(idmodel.ModuleResources)
 	case "GET /api/reviews/campaigns/{id}/export":
 		return user.Can(idmodel.ModuleResources) || user.Can(idmodel.ModuleAudit)
