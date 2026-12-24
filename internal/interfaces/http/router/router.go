@@ -89,6 +89,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/session/totp", d.SessionHandler.VerifyTOTP)
 
 	// Session & self-service account/VPN routes.
+	route("GET /api/openapi.json", statehandler.OpenAPISpec)
 	route("GET /api/session", d.SessionHandler.GetSession)
 	route("DELETE /api/session", d.SessionHandler.Logout)
 	route("PUT /api/me/password", d.SessionHandler.ChangeOwnPassword)
