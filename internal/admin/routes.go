@@ -131,6 +131,8 @@ type app struct {
 	simulateHandler       *accesshandler.SimulateHandler
 	accountService        *idapp.AccountService
 	accountHandler        *idhandler.AccountHandler
+	directoryService      *idapp.DirectoryService
+	directoryHandler      *idhandler.DirectoryHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
@@ -139,8 +141,6 @@ type app struct {
 	notifier              *notify.Dispatcher
 	last                  publish.Result
 	limiter               *loginLimiter
-	syncMu                sync.Mutex
-	syncStatus            DirectorySyncStatus
 }
 
 // New constructs the protected API and static asset handler.
@@ -234,8 +234,9 @@ func New(options Options) *app {
 	if options.Devices != nil {
 		devRevoker = options.Devices
 	}
+	userRepo := idrepo.NewUserRepository(committer)
 	a.accountService = idapp.NewAccountService(
-		idrepo.NewUserRepository(committer),
+		userRepo,
 		committer,
 		idsvc.NewAccessControlService(),
 		idsvc.NewPasswordPolicyService(),
@@ -247,6 +248,22 @@ func New(options Options) *app {
 		adminRoleAlertBridge{alerts: alertSvc},
 	)
 	a.accountHandler = idhandler.NewAccountHandler(a.accountService)
+	a.directoryService = idapp.NewDirectoryService(
+		idrepo.NewDirectoryRepository(committer, options.Directory),
+		userRepo,
+		committer,
+		idsvc.NewDirectorySyncPlanner(),
+		idadapter.NewLDAPAdapter(),
+		cipher,
+		clock,
+		sessSvc,
+		mfaSvc,
+		adminPublishBridge{app: a},
+		devRevoker,
+		adminDirAlertBridge{alerts: alertSvc},
+		&a.mutation,
+	)
+	a.directoryHandler = idhandler.NewDirectoryHandler(a.directoryService)
 	var histRepo *obsrepo.SessionHistoryRepository
 	if historyStore != nil {
 		histRepo = obsrepo.NewSessionHistoryRepository(historyStore)
@@ -689,18 +706,24 @@ func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, delivery.Profile)
 }
 
-func (a *app) sync(w http.ResponseWriter, r *http.Request) {
-	err := a.runDirectorySync(r.Context(), principal(r).ID, "manual")
-	if err != nil {
-		switch {
-		case errors.Is(err, errSyncInProgress) || err.Error() == "未配置企业目录":
-			fail(w, http.StatusConflict, err)
-		default:
-			fail(w, 502, err)
-		}
+type adminDirAlertBridge struct {
+	alerts *obsapp.AlertService
+}
+
+func (b adminDirAlertBridge) NotifyDirectorySyncFailed(ctx context.Context, trigger string, err error) {
+	if b.alerts == nil {
 		return
 	}
-	write(w, 200, a.currentDirectorySyncStatus())
+	b.alerts.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertLDAPSyncFailed,
+		Title:       "LDAP 目录同步失败",
+		Body:        fmt.Sprintf("触发方式：%s；错误：%v", trigger, err),
+		Fingerprint: "ldap-sync",
+	})
+}
+
+func (a *app) sync(w http.ResponseWriter, r *http.Request) {
+	a.directoryHandler.Sync(w, r, principal(r).ID)
 }
 
 func (a *app) change(w http.ResponseWriter, r *http.Request, action string, change func(*domain.State) error) {
