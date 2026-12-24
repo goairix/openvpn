@@ -35,6 +35,7 @@ type Deps struct {
 	OIDCHandler           *authhandler.OIDCHandler
 	AccountHandler        *idhandler.AccountHandler
 	DirectoryHandler      *idhandler.DirectoryHandler
+	CloudDirectoryHandler *idhandler.CloudDirectoryHandler
 	ResourceHandler       *accesshandler.ResourceHandler
 	FQDNHandler           *accesshandler.FQDNHandler
 	GovernanceHandler     *accesshandler.GovernanceHandler
@@ -499,6 +500,16 @@ func New(d Deps) http.Handler {
 	route("POST /api/directory/sync", func(w http.ResponseWriter, r *http.Request) {
 		d.DirectoryHandler.Sync(w, r, middleware.Principal(r).ID)
 	})
+	if d.CloudDirectoryHandler != nil {
+		route("GET /api/directory/cloud", d.CloudDirectoryHandler.List)
+		route("PUT /api/directory/cloud", func(w http.ResponseWriter, r *http.Request) {
+			d.CloudDirectoryHandler.Save(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/directory/cloud/test", d.CloudDirectoryHandler.Test)
+		route("POST /api/directory/cloud/{id}/sync", func(w http.ResponseWriter, r *http.Request) {
+			d.CloudDirectoryHandler.Sync(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+	}
 
 	// Policy publish route.
 	route("POST /api/publish", func(w http.ResponseWriter, r *http.Request) {

@@ -49,6 +49,35 @@ func ProvideLDAPSource() idport.LDAPSource {
 	return idadapter.NewLDAPAdapter()
 }
 
+// ProvideCloudDirectoryRepository constructs the Feishu/WeCom/DingTalk directory config repository.
+func ProvideCloudDirectoryRepository(committer *uow.PolicyCommitter) idrepoContract.CloudDirectoryRepository {
+	return idrepo.NewCloudDirectoryRepository(committer)
+}
+
+// ProvideCloudDirectorySource constructs the SSRF-guarded Feishu/WeCom/DingTalk connector adapter.
+func ProvideCloudDirectorySource() idport.CloudDirectorySource {
+	return idadapter.NewCloudDirectoryAdapter()
+}
+
+// ProvideCloudDirectoryService wires the cloud enterprise directory sync service.
+func ProvideCloudDirectoryService(
+	cloudRepo idrepoContract.CloudDirectoryRepository,
+	dirRepo idrepoContract.DirectoryRepository,
+	uow sharedport.PolicyUnitOfWork,
+	planner *idsvc.DirectorySyncPlanner,
+	source idport.CloudDirectorySource,
+	cipher sharedport.SecretCipher,
+	clock sharedport.Clock,
+	sessions *authapp.SessionService,
+	mfa *authapp.MFAService,
+	publisher *gwapp.PublishCoordinator,
+	devices *credential.Service,
+	alerts *obsapp.AlertService,
+	mutationMu *sync.Mutex,
+) *idapp.CloudDirectoryService {
+	return idapp.NewCloudDirectoryService(cloudRepo, dirRepo, uow, planner, source, cipher, clock, sessions, mfa, publisher, devices, alerts, mutationMu)
+}
+
 // ProvideAccountService wires the account lifecycle & RBAC application service.
 func ProvideAccountService(
 	users idrepoContract.UserRepository,
@@ -84,15 +113,19 @@ func ProvideDirectoryService(
 	return idapp.NewDirectoryService(dirRepo, users, uow, planner, source, cipher, clock, sessions, mfa, publisher, devices, alerts, mutationMu)
 }
 
-// IdentityModuleSet wires user accounts, RBAC, and LDAP directory sync services and HTTP handlers.
+// IdentityModuleSet wires user accounts, RBAC, LDAP, and cloud directory sync services and HTTP handlers.
 var IdentityModuleSet = wire.NewSet(
 	ProvideUserRepository,
 	ProvideDirectoryRepository,
+	ProvideCloudDirectoryRepository,
 	ProvideAccessControlService,
 	ProvideDirectorySyncPlanner,
 	ProvideLDAPSource,
+	ProvideCloudDirectorySource,
 	ProvideAccountService,
 	idhandler.NewAccountHandler,
 	ProvideDirectoryService,
 	idhandler.NewDirectoryHandler,
+	ProvideCloudDirectoryService,
+	idhandler.NewCloudDirectoryHandler,
 )

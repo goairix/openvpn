@@ -33,6 +33,7 @@ type AdminApp struct {
 	Store                 *store.Store
 	Runtime               *gwapp.RuntimeService
 	Directory             *idapp.DirectoryService
+	CloudDirectory        *idapp.CloudDirectoryService
 	FQDNResolver          *accessapp.FQDNResolverService
 	FlowLogs              *obsapp.FlowLogService
 	Anomalies             *obsapp.AnomalyService
@@ -56,6 +57,7 @@ func NewAdminApp(
 	db *store.Store,
 	runtime *gwapp.RuntimeService,
 	directory *idapp.DirectoryService,
+	cloudDirectory *idapp.CloudDirectoryService,
 	fqdnResolver *accessapp.FQDNResolverService,
 	flowLogs *obsapp.FlowLogService,
 	anomalies *obsapp.AnomalyService,
@@ -77,6 +79,7 @@ func NewAdminApp(
 		Store:                 db,
 		Runtime:               runtime,
 		Directory:             directory,
+		CloudDirectory:        cloudDirectory,
 		FQDNResolver:          fqdnResolver,
 		FlowLogs:              flowLogs,
 		Anomalies:             anomalies,
@@ -138,6 +141,12 @@ func (a *AdminApp) Run(ctx context.Context) error {
 	go func() {
 		defer close(syncDone)
 		a.Directory.RunScheduledSync(runCtx)
+	}()
+
+	cloudSyncDone := make(chan struct{})
+	go func() {
+		defer close(cloudSyncDone)
+		a.CloudDirectory.RunScheduledSync(runCtx)
 	}()
 
 	fqdnDone := make(chan struct{})
@@ -205,6 +214,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		cancel()
 		<-reconcileDone
 		<-syncDone
+		<-cloudSyncDone
 		<-fqdnDone
 		<-flowDone
 		<-anomalyDone

@@ -60,6 +60,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/backups/{id}/download", "DELETE /api/backups/{id}",
 		"GET /api/tokens", "POST /api/tokens", "POST /api/tokens/{id}/rotate", "DELETE /api/tokens/{id}",
 		"GET /api/syslog", "PUT /api/syslog", "POST /api/syslog/test",
+		"GET /api/scim/config", "PUT /api/scim/config", "POST /api/scim/token/rotate",
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
@@ -95,7 +96,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleResources)
 	case "GET /api/reviews/campaigns/{id}/export":
 		return user.Can(idmodel.ModuleResources) || user.Can(idmodel.ModuleAudit)
-	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":
+	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync",
+		"GET /api/directory/cloud", "PUT /api/directory/cloud", "POST /api/directory/cloud/test", "POST /api/directory/cloud/{id}/sync":
 		return user.Can(idmodel.ModuleDirectory)
 	case "GET /api/audit", "GET /api/audit/export":
 		return user.Can(idmodel.ModuleAudit)
@@ -115,6 +117,8 @@ func MutationLockExempt(pattern string) bool {
 	switch pattern {
 	case "POST /api/directory/sync",
 		"POST /api/directory/test",
+		"POST /api/directory/cloud/test",
+		"POST /api/directory/cloud/{id}/sync",
 		"POST /api/auth/oidc/test",
 		"POST /api/alerts/test",
 		"POST /api/policy/simulate",

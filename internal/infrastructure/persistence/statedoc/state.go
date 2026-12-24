@@ -80,6 +80,10 @@ type State struct {
 	Backup *BackupConfig `json:",omitempty"`
 	// Syslog holds optional RFC 5424 SIEM/SOC real-time log forwarding settings.
 	Syslog *SyslogConfig `json:",omitempty"`
+	// CloudDirectories holds optional Feishu / WeCom / DingTalk enterprise directory sync configurations.
+	CloudDirectories []CloudDirectoryConfig `json:",omitempty"`
+	// SCIM holds optional SCIM 2.0 (RFC 7643/7644) provisioning server configuration.
+	SCIM *SCIMConfig `json:",omitempty"`
 }
 
 const (
@@ -182,6 +186,27 @@ type BackupConfig struct {
 	S3AccessKeyID       string `json:",omitempty"`
 	S3EncryptedSecret   string `json:",omitempty"`
 	S3PathStyle         bool   `json:",omitempty"`
+}
+
+// CloudDirectoryConfig configures one Feishu, WeCom, or DingTalk directory synchronization source.
+type CloudDirectoryConfig struct {
+	ID                  string `json:",omitempty"`
+	Provider            string `json:",omitempty"` // "feishu", "wecom", "dingtalk"
+	Name                string `json:",omitempty"`
+	Enabled             bool   `json:",omitempty"`
+	AppID               string `json:",omitempty"`
+	EncryptedAppSecret  string `json:",omitempty"`
+	BaseURL             string `json:",omitempty"`
+	RootDepartmentID    string `json:",omitempty"`
+	SyncIntervalMinutes int    `json:",omitempty"`
+}
+
+// SCIMConfig configures the SCIM 2.0 inbound provisioning endpoint (token stored as SHA-256 hex only).
+type SCIMConfig struct {
+	Enabled     bool   `json:",omitempty"`
+	SourceID    string `json:",omitempty"`
+	TokenPrefix string `json:",omitempty"`
+	TokenHash   string `json:",omitempty"`
 }
 
 // SyslogConfig configures RFC 5424 real-time event forwarding to an external SIEM/SOC collector.
