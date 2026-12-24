@@ -39,6 +39,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/gateways", "POST /api/gateways", "PUT /api/gateways/{id}", "DELETE /api/gateways/{id}",
 		"POST /api/gateways/{id}/bundle", "POST /api/gateways/{id}/test", "POST /api/gateways/{id}/publish",
 		"POST /api/gateway-groups", "PUT /api/gateway-groups/{id}", "DELETE /api/gateway-groups/{id}",
+		"GET /api/backups/config", "PUT /api/backups/config", "GET /api/backups", "POST /api/backups",
+		"GET /api/backups/{id}/download", "DELETE /api/backups/{id}",
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",

@@ -56,6 +56,7 @@ type Deps struct {
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	FlowHandler           *obshandler.FlowHandler
 	AnomalyHandler        *obshandler.AnomalyHandler
+	BackupHandler         *obshandler.BackupHandler
 	StateHandler          *statehandler.Handler
 }
 
@@ -507,6 +508,20 @@ func New(d Deps) http.Handler {
 		})
 		route("POST /api/gateways/{id}/test", d.ClusterHandler.TestGateway)
 		route("POST /api/gateways/{id}/publish", d.ClusterHandler.PublishGateway)
+	}
+	if d.BackupHandler != nil {
+		route("GET /api/backups/config", d.BackupHandler.ReadConfig)
+		route("PUT /api/backups/config", func(w http.ResponseWriter, r *http.Request) {
+			d.BackupHandler.SaveConfig(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/backups", d.BackupHandler.List)
+		route("POST /api/backups", func(w http.ResponseWriter, r *http.Request) {
+			d.BackupHandler.RunNow(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/backups/{id}/download", d.BackupHandler.Download)
+		route("DELETE /api/backups/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.BackupHandler.Delete(w, r, middleware.Principal(r).ID)
+		})
 	}
 
 	// Static SPA fallback.

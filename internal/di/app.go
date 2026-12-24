@@ -35,6 +35,7 @@ type AdminApp struct {
 	FQDNResolver          *accessapp.FQDNResolverService
 	FlowLogs              *obsapp.FlowLogService
 	Anomalies             *obsapp.AnomalyService
+	Backups               *obsapp.BackupService
 	HistoryMetrics        *obsapp.HistoryMetricsService
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	Telemetry             obsapp.LiveTelemetrySource
@@ -54,6 +55,7 @@ func NewAdminApp(
 	fqdnResolver *accessapp.FQDNResolverService,
 	flowLogs *obsapp.FlowLogService,
 	anomalies *obsapp.AnomalyService,
+	backups *obsapp.BackupService,
 	historyMetrics *obsapp.HistoryMetricsService,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	telemetry obsapp.LiveTelemetrySource,
@@ -71,6 +73,7 @@ func NewAdminApp(
 		FQDNResolver:          fqdnResolver,
 		FlowLogs:              flowLogs,
 		Anomalies:             anomalies,
+		Backups:               backups,
 		HistoryMetrics:        historyMetrics,
 		HistoryMetricsHandler: historyMetricsHandler,
 		Telemetry:             telemetry,
@@ -140,6 +143,12 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.Anomalies.RunLoopWith(runCtx, a.Telemetry)
 	}()
 
+	backupDone := make(chan struct{})
+	go func() {
+		defer close(backupDone)
+		a.Backups.RunScheduledLoop(runCtx)
+	}()
+
 	obsDone := make(chan struct{})
 	go func() {
 		defer close(obsDone)
@@ -174,6 +183,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-fqdnDone
 		<-flowDone
 		<-anomalyDone
+		<-backupDone
 		<-obsDone
 		<-metricsDone
 		a.Notifier.Wait()

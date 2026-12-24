@@ -126,6 +126,30 @@ func ProvideAnomalyService(
 	)
 }
 
+// ProvideBackupRepository constructs the encrypted backup & DR repository.
+func ProvideBackupRepository(db *store.Store, committer *uow.PolicyCommitter) obsrepoContract.BackupRepository {
+	return obsrepo.NewBackupRepository(db, committer)
+}
+
+// ProvideBackupEngine adapts pkg/backup and gateway /backup/pki to obsapp.BackupEngine.
+func ProvideBackupEngine(gw *dataplane.Client) obsapp.BackupEngine {
+	return obsadapter.NewBackupEngineAdapter(gw)
+}
+
+// ProvideBackupService constructs the encrypted local/S3 backup & retention service.
+func ProvideBackupService(
+	repo obsrepoContract.BackupRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	cipher sharedport.SecretCipher,
+	engine obsapp.BackupEngine,
+	db *store.Store,
+	alerts *obsapp.AlertService,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *obsapp.BackupService {
+	return obsapp.NewBackupService(repo, policyUOW, cipher, engine, storeAuditRecorder{db: db}, alerts, ids, clock)
+}
+
 // ProvideHistoryMetricsService constructs the HistoryMetricsService (telemetry source is supplied at loop runtime to keep DI acyclic).
 func ProvideHistoryMetricsService(repo obsrepoContract.SessionHistoryRepository) *obsapp.HistoryMetricsService {
 	return obsapp.NewHistoryMetricsService(repo, nil)
@@ -163,5 +187,9 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvideAnomalyRepository,
 	ProvideAnomalyService,
 	obshandler.NewAnomalyHandler,
+	ProvideBackupRepository,
+	ProvideBackupEngine,
+	ProvideBackupService,
+	obshandler.NewBackupHandler,
 	ProvideTelemetryCollector,
 )

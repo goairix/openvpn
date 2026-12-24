@@ -55,6 +55,7 @@ func ProvideRouterDeps(
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	flowHandler *obshandler.FlowHandler,
 	anomalyHandler *obshandler.AnomalyHandler,
+	backupHandler *obshandler.BackupHandler,
 	stateHandler *statehandler.Handler,
 ) router.Deps {
 	return router.Deps{
@@ -91,6 +92,7 @@ func ProvideRouterDeps(
 		HistoryMetricsHandler: historyMetricsHandler,
 		FlowHandler:           flowHandler,
 		AnomalyHandler:        anomalyHandler,
+		BackupHandler:         backupHandler,
 		StateHandler:          stateHandler,
 	}
 }

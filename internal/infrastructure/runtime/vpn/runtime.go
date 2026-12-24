@@ -139,6 +139,19 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 		}
 		_ = json.NewEncoder(w).Encode(response{})
 	})
+	mux.HandleFunc("GET /backup/pki", func(w http.ResponseWriter, _ *http.Request) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		files := make(map[string][]byte)
+		for _, rel := range []string{"pki.json", "tls-crypt-v2.key", "server.conf", filepath.Join("wireguard", "private.key")} {
+			if data, err := os.ReadFile(filepath.Join(r.dir, rel)); err == nil {
+				files[rel] = data
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{"Files": files})
+	})
 	mux.HandleFunc("GET /device/expiry", func(w http.ResponseWriter, request *http.Request) {
 		id := request.URL.Query().Get("id")
 		w.Header().Set("Content-Type", "application/json")

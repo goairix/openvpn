@@ -278,6 +278,20 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 			if params["fingerprint"] != "" {
 				entry.Detail = "证书指纹前缀：" + params["fingerprint"]
 			}
+		case "backup.configure", "backup.run", "backup.delete":
+			entry.Operation = map[string]string{
+				"backup.configure": "更新加密备份与灾备策略",
+				"backup.run":       "执行加密备份",
+				"backup.delete":    "删除备份记录与文件",
+			}[code]
+			entry.Target = "加密灾备"
+			if code == "backup.delete" && id != "" {
+				entry.Target = id
+			} else if code == "backup.configure" && params["schedule"] != "" {
+				entry.Detail = "周期：" + params["schedule"] + "；S3 归档：" + params["s3"] + "；保留：" + params["retention"] + " 份"
+			} else if code == "backup.run" && params["kind"] != "" {
+				entry.Detail = "类型：" + params["kind"] + "；目标数：" + params["targets"] + "；策略版本：v" + params["version"]
+			}
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {
