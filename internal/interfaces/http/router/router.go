@@ -33,6 +33,7 @@ type Deps struct {
 	AccountHandler        *idhandler.AccountHandler
 	DirectoryHandler      *idhandler.DirectoryHandler
 	ResourceHandler       *accesshandler.ResourceHandler
+	GovernanceHandler     *accesshandler.GovernanceHandler
 	GrantHandler          *accesshandler.GrantHandler
 	SimulateHandler       *accesshandler.SimulateHandler
 	OpenVPNHandler        *nethandler.OpenVPNHandler
@@ -225,7 +226,7 @@ func New(d Deps) http.Handler {
 		d.DeviceHandler.RevokeUserDevice(w, r, middleware.Principal(r).ID, r.PathValue("id"), r.PathValue("deviceId"))
 	})
 
-	// Resource, grant & simulation routes.
+	// Resource, group, template, grant & simulation routes.
 	route("POST /api/resources", func(w http.ResponseWriter, r *http.Request) {
 		if d.ResourceHandler.Save(w, r, middleware.Principal(r).ID) {
 			publishAfter(w, r)
@@ -241,6 +242,39 @@ func New(d Deps) http.Handler {
 			publishAfter(w, r)
 		}
 	})
+	if d.GovernanceHandler != nil {
+		route("GET /api/resource-groups", d.GovernanceHandler.ListGroups)
+		route("POST /api/resource-groups", func(w http.ResponseWriter, r *http.Request) {
+			if d.GovernanceHandler.SaveGroup(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("PUT /api/resource-groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.GovernanceHandler.SaveGroup(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("DELETE /api/resource-groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.GovernanceHandler.DeleteGroup(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/access-templates", d.GovernanceHandler.ListTemplates)
+		route("POST /api/access-templates", func(w http.ResponseWriter, r *http.Request) {
+			d.GovernanceHandler.SaveTemplate(w, r, middleware.Principal(r).ID)
+		})
+		route("PUT /api/access-templates/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.GovernanceHandler.SaveTemplate(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/access-templates/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.GovernanceHandler.DeleteTemplate(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/access-templates/{id}/apply", func(w http.ResponseWriter, r *http.Request) {
+			if d.GovernanceHandler.ApplyTemplate(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+	}
 	route("POST /api/grants", func(w http.ResponseWriter, r *http.Request) {
 		if d.GrantHandler.Add(w, r, middleware.Principal(r).ID) {
 			publishAfter(w, r)

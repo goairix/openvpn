@@ -26,6 +26,11 @@ func ProvideGrantRepository(committer *uow.PolicyCommitter) accessrepoContract.G
 	return accessrepo.NewGrantRepository(committer)
 }
 
+// ProvideGovernanceRepository constructs the resource group and access template repository over PolicyCommitter.
+func ProvideGovernanceRepository(committer *uow.PolicyCommitter) accessrepoContract.GovernanceRepository {
+	return accessrepo.NewGovernanceRepository(committer)
+}
+
 // ProvidePortalViewRepository constructs the portal read-model repository over PolicyCommitter.
 func ProvidePortalViewRepository(committer *uow.PolicyCommitter) accessrepoContract.PortalViewRepository {
 	return accessrepo.NewPortalViewRepository(committer)
@@ -55,9 +60,12 @@ func ProvidePortalViewService(
 var AccessModuleSet = wire.NewSet(
 	ProvideResourceRepository,
 	ProvideGrantRepository,
+	ProvideGovernanceRepository,
 	ProvidePortalViewRepository,
 	accessapp.NewResourceService,
 	accesshandler.NewResourceHandler,
+	accessapp.NewGovernanceService,
+	accesshandler.NewGovernanceHandler,
 	accessapp.NewGrantService,
 	accesshandler.NewGrantHandler,
 	ProvideSimulateService,

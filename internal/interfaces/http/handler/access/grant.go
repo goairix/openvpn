@@ -25,6 +25,7 @@ func (h *GrantHandler) Add(w http.ResponseWriter, r *http.Request, actorID strin
 	var input struct {
 		Kind       accessmodel.SubjectKind
 		SubjectID  string
+		TargetKind accessmodel.TargetKind
 		ResourceID string
 		ExpiresAt  *time.Time
 	}
@@ -34,6 +35,7 @@ func (h *GrantHandler) Add(w http.ResponseWriter, r *http.Request, actorID strin
 	if err := h.svc.Add(r.Context(), actorID, command.AddGrantCommand{
 		Kind:       input.Kind,
 		SubjectID:  input.SubjectID,
+		TargetKind: input.TargetKind,
 		ResourceID: input.ResourceID,
 		ExpiresAt:  input.ExpiresAt,
 	}); err != nil {
@@ -48,6 +50,7 @@ func (h *GrantHandler) Revoke(w http.ResponseWriter, r *http.Request, actorID st
 	var input struct {
 		Kind       accessmodel.SubjectKind
 		SubjectID  string
+		TargetKind accessmodel.TargetKind
 		ResourceID string
 		ExpiresAt  *time.Time
 	}
@@ -57,6 +60,7 @@ func (h *GrantHandler) Revoke(w http.ResponseWriter, r *http.Request, actorID st
 	if err := h.svc.Revoke(r.Context(), actorID, command.RevokeGrantCommand{
 		Kind:       input.Kind,
 		SubjectID:  input.SubjectID,
+		TargetKind: input.TargetKind,
 		ResourceID: input.ResourceID,
 	}); err != nil {
 		api.WriteError(w, err)

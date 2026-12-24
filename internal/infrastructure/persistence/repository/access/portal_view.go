@@ -65,6 +65,15 @@ func (r *PortalViewRepository) ManagementData(ctx context.Context, actor idmodel
 		if len(state.ResourcePorts) > 0 {
 			data["ResourcePorts"] = state.ResourcePorts
 		}
+		if len(state.ResourceMetadata) > 0 {
+			data["ResourceMetadata"] = state.ResourceMetadata
+		}
+		if len(state.ResourceGroups) > 0 {
+			data["ResourceGroups"] = state.ResourceGroups
+		}
+		if len(state.AccessTemplates) > 0 {
+			data["AccessTemplates"] = state.AccessTemplates
+		}
 		names := map[string]string{}
 		options := make([]map[string]any, 0)
 		for id, site := range state.Sites {
@@ -187,12 +196,12 @@ func (r *PortalViewRepository) UserDetailView(
 	}
 	direct := make([]string, 0)
 	for _, g := range state.Grants {
-		if g.Kind == domain.UserSubject && g.SubjectID == targetUserID && !g.IsExpired(now) {
+		if g.Kind == domain.UserSubject && g.SubjectID == targetUserID && g.TargetKind.Effective() == domain.TargetResource && !g.IsExpired(now) {
 			direct = append(direct, g.ResourceID)
 		}
 	}
 	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool {
-		return g.Kind == domain.UserSubject && g.SubjectID == targetUserID
+		return g.Kind == domain.UserSubject && g.SubjectID == targetUserID && g.TargetKind.Effective() == domain.TargetResource
 	})
 	inherited, err := policy.UserResourcesAt(state, user, now)
 	if err != nil {

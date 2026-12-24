@@ -53,11 +53,17 @@ func (r *GrantRepository) Upsert(ctx context.Context, grant accessmodel.Grant) e
 	dg := domain.Grant{
 		Kind:       domain.SubjectKind(grant.Kind),
 		SubjectID:  grant.SubjectID,
+		TargetKind: domain.TargetKind(grant.TargetKind),
 		ResourceID: grant.ResourceID,
 		ExpiresAt:  grant.ExpiresAt,
+		TemplateID: grant.TemplateID,
+	}
+	if dg.TargetKind == domain.TargetResource {
+		dg.TargetKind = ""
 	}
 	if idx := slices.IndexFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(dg) }); idx >= 0 {
 		state.Grants[idx].ExpiresAt = dg.ExpiresAt
+		state.Grants[idx].TemplateID = dg.TemplateID
 	} else {
 		state.Grants = append(state.Grants, dg)
 	}
@@ -72,6 +78,7 @@ func (r *GrantRepository) Remove(ctx context.Context, grant accessmodel.Grant) e
 	dg := domain.Grant{
 		Kind:       domain.SubjectKind(grant.Kind),
 		SubjectID:  grant.SubjectID,
+		TargetKind: domain.TargetKind(grant.TargetKind),
 		ResourceID: grant.ResourceID,
 	}
 	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool { return g.SameKey(dg) })
@@ -83,7 +90,9 @@ func (r *GrantRepository) RemoveByResource(ctx context.Context, resourceID strin
 	if !ok {
 		return errors.New("GrantRepository.RemoveByResource must be called inside WithinPolicyTx")
 	}
-	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool { return g.ResourceID == resourceID })
+	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool {
+		return g.TargetKind.Effective() == domain.TargetResource && g.ResourceID == resourceID
+	})
 	return nil
 }
 
@@ -94,13 +103,13 @@ func (r *GrantRepository) ReplaceUserGrants(ctx context.Context, userID string, 
 	}
 	existingExpiry := make(map[string]*time.Time)
 	for _, g := range state.Grants {
-		if g.Kind == domain.UserSubject && g.SubjectID == userID && !g.IsExpired(now) && g.ExpiresAt != nil {
+		if g.Kind == domain.UserSubject && g.SubjectID == userID && g.TargetKind.Effective() == domain.TargetResource && !g.IsExpired(now) && g.ExpiresAt != nil {
 			t := g.ExpiresAt.UTC()
 			existingExpiry[g.ResourceID] = &t
 		}
 	}
 	state.Grants = slices.DeleteFunc(state.Grants, func(g domain.Grant) bool {
-		return g.Kind == domain.UserSubject && g.SubjectID == userID
+		return g.Kind == domain.UserSubject && g.SubjectID == userID && g.TargetKind.Effective() == domain.TargetResource
 	})
 	for _, resID := range resourceIDs {
 		grant := domain.Grant{
@@ -219,13 +228,42 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 		}
 		ports[id] = converted
 	}
+	groups := make(map[string]accessmodel.ResourceGroup, len(state.ResourceGroups))
+	for id, g := range state.ResourceGroups {
+		groups[id] = accessmodel.ResourceGroup{
+			ID:               g.ID,
+			Name:             g.Name,
+			Description:      g.Description,
+			ResourceIDs:      g.ResourceIDs,
+			Tags:             g.Tags,
+			OwnerIDs:         g.OwnerIDs,
+			Requestable:      g.Requestable,
+			MaxGrantTTLHours: g.MaxGrantTTLHours,
+			RequireStepUp:    g.RequireStepUp,
+			GatewayGroupID:   g.GatewayGroupID,
+		}
+	}
+	metadata := make(map[string]accessmodel.ResourceMeta, len(state.ResourceMetadata))
+	for id, m := range state.ResourceMetadata {
+		metadata[id] = accessmodel.ResourceMeta{
+			Description:      m.Description,
+			Tags:             m.Tags,
+			OwnerIDs:         m.OwnerIDs,
+			Requestable:      m.Requestable,
+			MaxGrantTTLHours: m.MaxGrantTTLHours,
+			RequireStepUp:    m.RequireStepUp,
+			GatewayGroupID:   m.GatewayGroupID,
+		}
+	}
 	grants := make([]accessmodel.Grant, len(state.Grants))
 	for i, g := range state.Grants {
 		grants[i] = accessmodel.Grant{
 			Kind:       accessmodel.SubjectKind(g.Kind),
 			SubjectID:  g.SubjectID,
+			TargetKind: accessmodel.TargetKind(g.TargetKind),
 			ResourceID: g.ResourceID,
 			ExpiresAt:  g.ExpiresAt,
+			TemplateID: g.TemplateID,
 		}
 	}
 	var ovpnNet netip.Prefix
@@ -246,6 +284,8 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 		Resources:            resources,
 		ResourceNames:        state.ResourceNames,
 		ResourcePorts:        ports,
+		ResourceGroups:       groups,
+		ResourceMetadata:     metadata,
 		Grants:               grants,
 	}, nil
 }

@@ -212,12 +212,38 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 				"resource.remove": "删除资源",
 			}[code]
 			entry.Target = resourceName(id)
+		case "resource_group.save", "resource_group.delete":
+			entry.Operation = map[string]string{
+				"resource_group.save":   "保存资源组",
+				"resource_group.delete": "删除资源组",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = id
+			}
+		case "access_template.save", "access_template.delete", "access_template.apply":
+			entry.Operation = map[string]string{
+				"access_template.save":   "保存访问模板",
+				"access_template.delete": "删除访问模板",
+				"access_template.apply":  "套用访问模板",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = id
+			}
+			if code == "access_template.apply" && params["subject"] != "" {
+				entry.Detail = "授权对象：" + params["kind"] + "「" + params["subject"] + "」"
+			}
 		case "grant.add", "grant.remove":
 			entry.Operation = map[string]string{
 				"grant.add":    "授予资源访问",
 				"grant.remove": "撤销资源访问",
 			}[code]
-			entry.Target, entry.Detail = resourceName(id), "原记录未保存授权对象"
+			targetName := resourceName(id)
+			if params["target_kind"] == "group" {
+				targetName = "资源组 " + id
+			}
+			entry.Target, entry.Detail = targetName, "原记录未保存授权对象"
 			subject := params["subject"]
 			if subject != "" {
 				switch params["kind"] {

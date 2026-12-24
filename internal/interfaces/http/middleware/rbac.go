@@ -46,6 +46,9 @@ func Permitted(user idmodel.User, pattern string) bool {
 	case "PUT /api/users/{id}/resources":
 		return user.Can(idmodel.ModuleAccounts) && user.Can(idmodel.ModuleResources)
 	case "POST /api/resources", "PUT /api/resources/{id}", "DELETE /api/resources/{id}",
+		"GET /api/resource-groups", "POST /api/resource-groups", "PUT /api/resource-groups/{id}", "DELETE /api/resource-groups/{id}",
+		"GET /api/access-templates", "POST /api/access-templates", "PUT /api/access-templates/{id}", "DELETE /api/access-templates/{id}",
+		"POST /api/access-templates/{id}/apply",
 		"POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate":
 		return user.Can(idmodel.ModuleResources)
 	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":

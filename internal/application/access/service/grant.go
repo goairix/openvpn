@@ -41,8 +41,15 @@ func NewGrantService(
 
 // Add upserts a grant after enforcing target existence and the 365-day TTL ceiling.
 func (s *GrantService) Add(ctx context.Context, actorID string, cmd command.AddGrantCommand) error {
+	if !cmd.TargetKind.Valid() {
+		return accesserr.ErrInvalidTargetKind
+	}
+	targetKind := cmd.TargetKind.Effective()
 	now := s.clock.Now().UTC()
 	action := fmt.Sprintf("grant.add %s kind=%s subject=%q", cmd.ResourceID, cmd.Kind, cmd.SubjectID)
+	if targetKind == accessmodel.TargetGroup {
+		action += " target_kind=group"
+	}
 	var expiresAt *time.Time
 	if cmd.ExpiresAt != nil {
 		exp := cmd.ExpiresAt.UTC()
@@ -56,12 +63,22 @@ func (s *GrantService) Add(ctx context.Context, actorID string, cmd command.AddG
 		action += " expires=" + exp.Format(time.RFC3339)
 	}
 	return wrapPolicyTxError(s.uow.WithinPolicyTx(ctx, actorID, action, func(txCtx context.Context) error {
-		exists, err := s.resources.Exists(txCtx, cmd.ResourceID)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			return accesserr.ErrResourceNotFound
+		if targetKind == accessmodel.TargetGroup {
+			exists, err := s.resources.GroupExists(txCtx, cmd.ResourceID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return accesserr.ErrResourceGroupNotFound
+			}
+		} else {
+			exists, err := s.resources.Exists(txCtx, cmd.ResourceID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return accesserr.ErrResourceNotFound
+			}
 		}
 		known, err := s.grants.SubjectExists(txCtx, cmd.Kind, cmd.SubjectID)
 		if err != nil {
@@ -73,6 +90,7 @@ func (s *GrantService) Add(ctx context.Context, actorID string, cmd command.AddG
 		return s.grants.Upsert(txCtx, accessmodel.Grant{
 			Kind:       cmd.Kind,
 			SubjectID:  cmd.SubjectID,
+			TargetKind: targetKind,
 			ResourceID: cmd.ResourceID,
 			ExpiresAt:  expiresAt,
 		})
@@ -81,11 +99,19 @@ func (s *GrantService) Add(ctx context.Context, actorID string, cmd command.AddG
 
 // Revoke removes one matching grant atomically.
 func (s *GrantService) Revoke(ctx context.Context, actorID string, cmd command.RevokeGrantCommand) error {
+	if !cmd.TargetKind.Valid() {
+		return accesserr.ErrInvalidTargetKind
+	}
+	targetKind := cmd.TargetKind.Effective()
 	action := fmt.Sprintf("grant.remove %s kind=%s subject=%q", cmd.ResourceID, cmd.Kind, cmd.SubjectID)
+	if targetKind == accessmodel.TargetGroup {
+		action += " target_kind=group"
+	}
 	return wrapPolicyTxError(s.uow.WithinPolicyTx(ctx, actorID, action, func(txCtx context.Context) error {
 		return s.grants.Remove(txCtx, accessmodel.Grant{
 			Kind:       cmd.Kind,
 			SubjectID:  cmd.SubjectID,
+			TargetKind: targetKind,
 			ResourceID: cmd.ResourceID,
 		})
 	}))

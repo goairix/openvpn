@@ -68,6 +68,14 @@ func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.
 		return "", accesserr.ErrInvalidPortRule
 	}
 
+	var meta accessmodel.ResourceMeta
+	if cmd.Meta != nil {
+		meta = *cmd.Meta
+		if err := meta.NormalizeAndValidate(); err != nil {
+			return "", err
+		}
+	}
+
 	id := strings.TrimSpace(cmd.ID)
 	if id == "" {
 		id, err = s.ids.NewHex(16)
@@ -77,6 +85,15 @@ func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.
 	}
 
 	err = s.uow.WithinPolicyTx(ctx, actorID, fmt.Sprintf("resource.save %s name=%q", id, name), func(txCtx context.Context) error {
+		for _, ownerID := range meta.OwnerIDs {
+			known, err := s.grants.SubjectExists(txCtx, accessmodel.UserSubject, ownerID)
+			if err != nil {
+				return err
+			}
+			if !known {
+				return accesserr.ErrInvalidResourceMeta.WithMessage(fmt.Sprintf("资源负责人账号不存在：%s", ownerID))
+			}
+		}
 		resolvedAddresses := addresses
 		if cmd.SiteID != "" {
 			node, ok, err := s.resources.FindSite(txCtx, cmd.SiteID)
@@ -112,6 +129,7 @@ func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.
 			Addresses: resolvedAddresses,
 			SiteID:    cmd.SiteID,
 			Ports:     ports,
+			Meta:      meta,
 		})
 	})
 	if err != nil {

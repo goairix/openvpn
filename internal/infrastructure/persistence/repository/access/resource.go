@@ -4,6 +4,7 @@ package access
 import (
 	"context"
 	"errors"
+	"slices"
 
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	accessrepo "github.com/goairix/openvpn/internal/domain/access/repository"
@@ -30,6 +31,15 @@ func (r *ResourceRepository) Exists(ctx context.Context, id string) (bool, error
 		return false, err
 	}
 	_, ok := state.Resources[id]
+	return ok, nil
+}
+
+func (r *ResourceRepository) GroupExists(ctx context.Context, id string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, ok := state.ResourceGroups[id]
 	return ok, nil
 }
 
@@ -78,6 +88,22 @@ func (r *ResourceRepository) Save(ctx context.Context, resource accessmodel.Reso
 		}
 		state.ResourcePorts[resource.ID] = ports
 	}
+	if resource.Meta.IsEmpty() {
+		delete(state.ResourceMetadata, resource.ID)
+	} else {
+		if state.ResourceMetadata == nil {
+			state.ResourceMetadata = make(map[string]domain.ResourceMeta)
+		}
+		state.ResourceMetadata[resource.ID] = domain.ResourceMeta{
+			Description:      resource.Meta.Description,
+			Tags:             resource.Meta.Tags,
+			OwnerIDs:         resource.Meta.OwnerIDs,
+			Requestable:      resource.Meta.Requestable,
+			MaxGrantTTLHours: resource.Meta.MaxGrantTTLHours,
+			RequireStepUp:    resource.Meta.RequireStepUp,
+			GatewayGroupID:   resource.Meta.GatewayGroupID,
+		}
+	}
 	return nil
 }
 
@@ -90,6 +116,19 @@ func (r *ResourceRepository) Delete(ctx context.Context, id string) error {
 	delete(state.ResourceNames, id)
 	delete(state.ResourceSites, id)
 	delete(state.ResourcePorts, id)
+	delete(state.ResourceMetadata, id)
+	for gid, grp := range state.ResourceGroups {
+		if idx := slices.Index(grp.ResourceIDs, id); idx >= 0 {
+			grp.ResourceIDs = slices.Delete(slices.Clone(grp.ResourceIDs), idx, idx+1)
+			state.ResourceGroups[gid] = grp
+		}
+	}
+	for tid, tmpl := range state.AccessTemplates {
+		if idx := slices.Index(tmpl.ResourceIDs, id); idx >= 0 {
+			tmpl.ResourceIDs = slices.Delete(slices.Clone(tmpl.ResourceIDs), idx, idx+1)
+			state.AccessTemplates[tid] = tmpl
+		}
+	}
 	return nil
 }
 

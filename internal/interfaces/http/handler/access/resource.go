@@ -8,6 +8,7 @@ import (
 
 	"github.com/goairix/openvpn/internal/application/access/dto/command"
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
+	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
 	"github.com/goairix/openvpn/internal/interfaces/http/dto/response/api"
 )
@@ -25,14 +26,30 @@ func NewResourceHandler(svc *accessapp.ResourceService) *ResourceHandler {
 // Save parses a resource create/update request and persists it, returning true when publish should follow.
 func (h *ResourceHandler) Save(w http.ResponseWriter, r *http.Request, actorID string) bool {
 	var input struct {
-		Name      string
-		Address   string
-		SiteID    string
-		Addresses []string
-		Ports     []string
+		Name             string
+		Address          string
+		SiteID           string
+		Addresses        []string
+		Ports            []string
+		Description      string
+		Tags             []string
+		OwnerIDs         []string
+		Requestable      bool
+		MaxGrantTTLHours int
+		RequireStepUp    bool
+		GatewayGroupID   string
 	}
 	if !decodeStrictJSON(w, r, &input) {
 		return false
+	}
+	meta := &accessmodel.ResourceMeta{
+		Description:      input.Description,
+		Tags:             input.Tags,
+		OwnerIDs:         input.OwnerIDs,
+		Requestable:      input.Requestable,
+		MaxGrantTTLHours: input.MaxGrantTTLHours,
+		RequireStepUp:    input.RequireStepUp,
+		GatewayGroupID:   input.GatewayGroupID,
 	}
 	_, err := h.svc.Save(r.Context(), actorID, command.SaveResourceCommand{
 		ID:             r.PathValue("id"),
@@ -42,6 +59,7 @@ func (h *ResourceHandler) Save(w http.ResponseWriter, r *http.Request, actorID s
 		Addresses:      input.Addresses,
 		SiteID:         input.SiteID,
 		Ports:          input.Ports,
+		Meta:           meta,
 	})
 	if err != nil {
 		api.WriteError(w, err)

@@ -16,20 +16,23 @@ type SaveResourceCommand struct {
 	Addresses      []string
 	SiteID         string
 	Ports          []string
+	Meta           *accessmodel.ResourceMeta
 }
 
-// AddGrantCommand grants a principal access to a resource, optionally bounded by ExpiresAt.
+// AddGrantCommand grants a principal access to a resource or resource group, optionally bounded by ExpiresAt.
 type AddGrantCommand struct {
 	Kind       accessmodel.SubjectKind
 	SubjectID  string
+	TargetKind accessmodel.TargetKind
 	ResourceID string
 	ExpiresAt  *time.Time
 }
 
-// RevokeGrantCommand revokes one (Kind, SubjectID, ResourceID) grant.
+// RevokeGrantCommand revokes one (Kind, SubjectID, TargetKind, ResourceID) grant.
 type RevokeGrantCommand struct {
 	Kind       accessmodel.SubjectKind
 	SubjectID  string
+	TargetKind accessmodel.TargetKind
 	ResourceID string
 }
 
