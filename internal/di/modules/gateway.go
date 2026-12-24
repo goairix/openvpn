@@ -80,6 +80,8 @@ func ProvideRuntimeReadRepository(
 // ProvideReconcileCollaborators wires periodic maintenance hooks for RuntimeService.Reconcile.
 func ProvideReconcileCollaborators(
 	mutationMu *sync.Mutex,
+	mgmt *legacyapp.Service,
+	geoip *accessapp.GeoIPService,
 	sessions *authapp.SessionService,
 	mfa *authapp.MFAService,
 	ovpn *netapp.OpenVPNConfigService,
@@ -87,14 +89,24 @@ func ProvideReconcileCollaborators(
 	devices *credential.Service,
 	alerts *obsapp.AlertService,
 ) gwapp.ReconcileCollaborators {
+	mgmt.SetDynamicProvider(func(_ context.Context) legacyapp.DynamicPolicyInputs {
+		return legacyapp.DynamicPolicyInputs{
+			CountryLookup: geoip.Lookup,
+		}
+	})
 	return gwapp.ReconcileCollaborators{
-		MutationMu:             mutationMu,
-		PurgeExpiredSessions:   func(ctx context.Context) { _ = sessions.PurgeExpired(ctx) },
-		PurgeExpiredChallenges: mfa.PurgeExpiredChallenges,
-		SyncOpenVPNConfig:      ovpn.SyncFromRuntime,
-		ExpireGrants:           grants.Expire,
-		RevokeDevice:           devices.Revoke,
-		Alerts:                 alerts,
+		MutationMu:               mutationMu,
+		PurgeExpiredSessions:     func(ctx context.Context) { _ = sessions.PurgeExpired(ctx) },
+		PurgeExpiredChallenges:   mfa.PurgeExpiredChallenges,
+		HasSourceConditionGrants: mgmt.HasSourceConditionGrants,
+		UpdateDeviceEndpoints:    mgmt.UpdateDeviceEndpoints,
+		SyncOpenVPNConfig:        ovpn.SyncFromRuntime,
+		ExpireGrants:             grants.Expire,
+		SyncDynamicPolicy: func(ctx context.Context) (bool, uint64, error) {
+			return mgmt.SyncDynamicPolicy(ctx, "system", "reconcile")
+		},
+		RevokeDevice: devices.Revoke,
+		Alerts:       alerts,
 	}
 }
 

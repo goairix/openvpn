@@ -2,6 +2,7 @@ package access
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/goairix/openvpn/internal/application/access/dto/command"
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
@@ -30,6 +31,8 @@ func (h *SimulateHandler) Simulate(
 		TargetIP string
 		Protocol string
 		Port     uint16
+		At       *time.Time
+		SourceIP string
 	}
 	if !decodeStrictJSON(w, r, &input) {
 		return
@@ -39,6 +42,8 @@ func (h *SimulateHandler) Simulate(
 		TargetIP:          input.TargetIP,
 		Protocol:          input.Protocol,
 		Port:              input.Port,
+		At:                input.At,
+		SourceIP:          input.SourceIP,
 		CallerIsSuper:     callerIsSuper,
 		CallerCanAccounts: callerCanAccounts,
 	})

@@ -72,6 +72,7 @@ func (a *RuntimeQueryAdapter) WireGuardPeers(ctx context.Context) ([]gwmodel.Wir
 	for i, p := range peers {
 		out[i] = gwmodel.WireGuardPeer{
 			DeviceID:      p.DeviceID,
+			Endpoint:      p.Endpoint,
 			LastHandshake: p.LastHandshake,
 			ReceiveBytes:  p.ReceiveBytes,
 			TransmitBytes: p.TransmitBytes,

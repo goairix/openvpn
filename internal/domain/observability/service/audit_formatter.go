@@ -147,6 +147,18 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 		case "security.policy":
 			entry.Operation = "更新全局安全策略"
 			entry.Target = "安全策略"
+		case "geoip.import":
+			entry.Operation = "导入离线地域 IP 库"
+			entry.Target = "离线地域 IP 库"
+			if params["count"] != "" {
+				entry.Detail = "导入 " + params["count"] + " 条网段，覆盖 " + params["countries"] + " 个国家/地区"
+			}
+		case "policy.dynamic.sync":
+			entry.Operation = "动态策略状态同步"
+			entry.Target = "网关访问策略"
+			if params["reason"] != "" {
+				entry.Detail = "触发原因：" + params["reason"]
+			}
 		case "oidc.configure":
 			entry.Operation = "更新 OIDC 单点登录配置"
 			entry.Target = "OIDC 登录"

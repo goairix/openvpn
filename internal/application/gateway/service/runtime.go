@@ -4,6 +4,8 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"slices"
 	"sort"
 	"strings"
@@ -24,13 +26,16 @@ type ReconcileAlertEmitter interface {
 
 // ReconcileCollaborators groups optional periodic maintenance collaborators invoked by Reconcile.
 type ReconcileCollaborators struct {
-	MutationMu             *sync.Mutex
-	PurgeExpiredSessions   func(context.Context)
-	PurgeExpiredChallenges func(context.Context)
-	SyncOpenVPNConfig      func(context.Context) error
-	ExpireGrants           func(context.Context, time.Time) (int, error)
-	RevokeDevice           func(ctx context.Context, deviceID, actorID string) error
-	Alerts                 ReconcileAlertEmitter
+	MutationMu               *sync.Mutex
+	PurgeExpiredSessions     func(context.Context)
+	PurgeExpiredChallenges   func(context.Context)
+	HasSourceConditionGrants func(context.Context) (bool, error)
+	UpdateDeviceEndpoints    func(map[string]netip.Addr)
+	SyncOpenVPNConfig        func(context.Context) error
+	ExpireGrants             func(context.Context, time.Time) (int, error)
+	SyncDynamicPolicy        func(context.Context) (bool, uint64, error)
+	RevokeDevice             func(ctx context.Context, deviceID, actorID string) error
+	Alerts                   ReconcileAlertEmitter
 }
 
 // RuntimeService handles live session/peer queries, site status views, session disconnect, diagnostics, and reconciliation.
@@ -296,6 +301,12 @@ func (s *RuntimeService) Reconcile(ctx context.Context) error {
 	if s.reconcile.PurgeExpiredChallenges != nil {
 		s.reconcile.PurgeExpiredChallenges(ctx)
 	}
+	// Collect live device public endpoints OUTSIDE MutationMu so slow gateway RPC never blocks admin writes.
+	if s.reconcile.HasSourceConditionGrants != nil && s.reconcile.UpdateDeviceEndpoints != nil {
+		if needed, checkErr := s.reconcile.HasSourceConditionGrants(ctx); checkErr == nil && needed {
+			s.reconcile.UpdateDeviceEndpoints(s.collectDeviceEndpoints(ctx))
+		}
+	}
 	if s.reconcile.MutationMu != nil {
 		s.reconcile.MutationMu.Lock()
 		defer s.reconcile.MutationMu.Unlock()
@@ -313,6 +324,11 @@ func (s *RuntimeService) Reconcile(ctx context.Context) error {
 	if s.reconcile.ExpireGrants != nil {
 		if _, err := s.reconcile.ExpireGrants(ctx, time.Now().UTC()); err != nil {
 			failures = append(failures, fmt.Errorf("expire grants: %w", err))
+		}
+	}
+	if s.reconcile.SyncDynamicPolicy != nil {
+		if _, _, err := s.reconcile.SyncDynamicPolicy(ctx); err != nil {
+			failures = append(failures, fmt.Errorf("sync dynamic policy: %w", err))
 		}
 	}
 	if s.coordinator != nil {
@@ -357,6 +373,55 @@ func (s *RuntimeService) observeGatewayHealth(ctx context.Context, healthy bool,
 	if !healthy && !prevUnhealthy && s.reconcile.Alerts != nil {
 		s.reconcile.Alerts.NotifyGatewayUnhealthy(ctx, detail)
 	}
+}
+
+func (s *RuntimeService) collectDeviceEndpoints(ctx context.Context) map[string]netip.Addr {
+	endpoints := make(map[string]netip.Addr)
+	if s.runtime == nil {
+		return endpoints
+	}
+	if s.runtime.HasSessions() {
+		if live, err := s.runtime.Sessions(ctx); err == nil {
+			for _, sess := range live {
+				if ip := parseEndpointIP(sess.RemoteAddress); ip.IsValid() {
+					endpoints[sess.CommonName] = ip
+				}
+			}
+		}
+	}
+	if s.runtime.HasWireGuardPeers() {
+		now := time.Now().UTC()
+		if peers, err := s.runtime.WireGuardPeers(ctx); err == nil {
+			for _, peer := range peers {
+				if peer.LastHandshake.IsZero() || now.Sub(peer.LastHandshake) > 180*time.Second {
+					continue
+				}
+				if ip := parseEndpointIP(peer.Endpoint); ip.IsValid() {
+					endpoints[peer.DeviceID] = ip
+				}
+			}
+		}
+	}
+	return endpoints
+}
+
+func parseEndpointIP(raw string) netip.Addr {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return netip.Addr{}
+	}
+	if ap, err := netip.ParseAddrPort(raw); err == nil {
+		return ap.Addr().Unmap()
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		if ip, ipErr := netip.ParseAddr(host); ipErr == nil {
+			return ip.Unmap()
+		}
+	}
+	if ip, err := netip.ParseAddr(raw); err == nil {
+		return ip.Unmap()
+	}
+	return netip.Addr{}
 }
 
 func displayDeviceName(name string) string {

@@ -28,6 +28,7 @@ func (h *GrantHandler) Add(w http.ResponseWriter, r *http.Request, actorID strin
 		TargetKind accessmodel.TargetKind
 		ResourceID string
 		ExpiresAt  *time.Time
+		Condition  *accessmodel.AccessCondition
 	}
 	if !decodeStrictJSON(w, r, &input) {
 		return false
@@ -38,6 +39,7 @@ func (h *GrantHandler) Add(w http.ResponseWriter, r *http.Request, actorID strin
 		TargetKind: input.TargetKind,
 		ResourceID: input.ResourceID,
 		ExpiresAt:  input.ExpiresAt,
+		Condition:  input.Condition,
 	}); err != nil {
 		api.WriteError(w, err)
 		return false

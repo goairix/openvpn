@@ -4,18 +4,174 @@ package facade
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/policy"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 )
 
+// DynamicPolicyInputs supplies live runtime context shared by both normal writes and dynamic reconcile.
+type DynamicPolicyInputs struct {
+	Now             time.Time
+	DeviceEndpoints map[string]netip.Addr
+	CountryLookup   func(netip.Addr) string
+}
+
+// DynamicPolicyProvider resolves live runtime inputs for policy snapshot compilation.
+type DynamicPolicyProvider func(ctx context.Context) DynamicPolicyInputs
+
+type dynamicSnapshotStore interface {
+	AppendDynamicSnapshot(
+		ctx context.Context,
+		actor, action string,
+		build func(state domain.State, latest domain.Snapshot, nextVersion uint64) (domain.Snapshot, bool, error),
+	) (bool, uint64, error)
+}
+
 // Service exposes management use cases over a repository.
-type Service struct{ repo domain.Repository }
+type Service struct {
+	repo domain.Repository
+
+	dynMu       sync.RWMutex
+	dynProvider DynamicPolicyProvider
+	endpoints   map[string]netip.Addr
+}
 
 // New wires the application to a persistence adapter.
 func New(repo domain.Repository) *Service { return &Service{repo: repo} }
+
+// SetDynamicProvider installs the shared runtime dynamic context provider used during policy compilation.
+func (s *Service) SetDynamicProvider(provider DynamicPolicyProvider) {
+	s.dynMu.Lock()
+	s.dynProvider = provider
+	s.dynMu.Unlock()
+}
+
+// UpdateDeviceEndpoints stores the latest gateway-observed device public IP map without holding MutationMu.
+func (s *Service) UpdateDeviceEndpoints(endpoints map[string]netip.Addr) {
+	cloned := make(map[string]netip.Addr, len(endpoints))
+	for k, v := range endpoints {
+		if v.IsValid() {
+			cloned[k] = v.Unmap()
+		}
+	}
+	s.dynMu.Lock()
+	s.endpoints = cloned
+	s.dynMu.Unlock()
+}
+
+// HasSourceConditionGrants reports whether any active grant in State depends on client public IP / GeoIP.
+func (s *Service) HasSourceConditionGrants(ctx context.Context) (bool, error) {
+	state, err := s.repo.State(ctx)
+	if err != nil {
+		return false, err
+	}
+	now := time.Now().UTC()
+	for _, g := range state.Grants {
+		if g.IsExpired(now) || g.Condition == nil {
+			continue
+		}
+		if len(g.Condition.AllowedSourceCIDRs) > 0 ||
+			len(g.Condition.DeniedSourceCIDRs) > 0 ||
+			len(g.Condition.AllowedCountries) > 0 ||
+			len(g.Condition.DeniedCountries) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) loadDynamicInputs(ctx context.Context) DynamicPolicyInputs {
+	s.dynMu.RLock()
+	provider := s.dynProvider
+	endpoints := s.endpoints
+	s.dynMu.RUnlock()
+
+	var inputs DynamicPolicyInputs
+	if provider != nil {
+		inputs = provider(ctx)
+	}
+	if inputs.Now.IsZero() {
+		inputs.Now = time.Now().UTC()
+	}
+	if len(inputs.DeviceEndpoints) == 0 && len(endpoints) > 0 {
+		inputs.DeviceEndpoints = endpoints
+	}
+	return inputs
+}
+
+func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPolicyInputs) (domain.Snapshot, error) {
+	users := make([]policy.User, 0, len(state.Users))
+	for _, user := range state.Users {
+		membership := state.Memberships[user.ID]
+		users = append(users, policy.User{
+			ID:          user.ID,
+			Enabled:     user.Enabled && !user.Deleted && !user.SourceDisabled,
+			Departments: membership.Departments,
+			Groups:      membership.Groups,
+		})
+	}
+	snapshot, err := policy.BuildSnapshot(version, policy.State{
+		Now:               inputs.Now,
+		WireGuard:         state.WireGuard,
+		Users:             users,
+		Devices:           state.Devices,
+		DepartmentParents: state.DepartmentParents,
+		Resources:         state.Resources,
+		ResourcePorts:     state.ResourcePorts,
+		ResourceGroups:    state.ResourceGroups,
+		ResourceMetadata:  state.ResourceMetadata,
+		Grants:            state.Grants,
+		Sites:             state.Sites,
+		ResourceSites:     state.ResourceSites,
+		DeviceEndpoints:   inputs.DeviceEndpoints,
+		CountryLookup:     inputs.CountryLookup,
+	})
+	snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
+	return snapshot, err
+}
+
+// SyncDynamicPolicy recompiles the desired policy with live dynamic inputs and persists a new version
+// ONLY when the normalized content digest differs from the latest persisted snapshot.
+func (s *Service) SyncDynamicPolicy(ctx context.Context, actor, reason string) (bool, uint64, error) {
+	ds, ok := s.repo.(dynamicSnapshotStore)
+	if !ok {
+		return false, 0, nil
+	}
+	inputs := s.loadDynamicInputs(ctx)
+	action := "policy.dynamic.sync"
+	if strings.TrimSpace(reason) != "" {
+		action += " reason=" + strings.TrimSpace(reason)
+	}
+	return ds.AppendDynamicSnapshot(ctx, actor, action, func(state domain.State, latest domain.Snapshot, nextVersion uint64) (domain.Snapshot, bool, error) {
+		cand, err := compileStateSnapshot(state, nextVersion, inputs)
+		if err != nil {
+			return domain.Snapshot{}, false, err
+		}
+		candCmp := cand
+		candCmp.Version = 1
+		latestCmp := latest
+		latestCmp.Version = 1
+		candDigest, err := firewall.SnapshotDigest(candCmp)
+		if err != nil {
+			return domain.Snapshot{}, false, err
+		}
+		latestDigest, err := firewall.SnapshotDigest(latestCmp)
+		if err != nil {
+			// Latest snapshot unreadable/bootstrap -> force sync.
+			return cand, true, nil
+		}
+		if latest.Version > 0 && candDigest == latestDigest {
+			return latest, false, nil
+		}
+		return cand, true, nil
+	})
+}
 
 // SessionStore exposes the repository's durable session backend when supported.
 func (s *Service) SessionStore() domain.SessionStore {
@@ -122,6 +278,7 @@ var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,64}$`)
 
 // Update applies a business mutation and generates the corresponding desired policy.
 func (s *Service) Update(ctx context.Context, actor, action string, mutate func(*domain.State) error) error {
+	inputs := s.loadDynamicInputs(ctx)
 	return s.repo.Commit(ctx, actor, action, func(state *domain.State, version uint64) (domain.Snapshot, error) {
 		if err := mutate(state); err != nil {
 			return domain.Snapshot{}, err
@@ -129,19 +286,7 @@ func (s *Service) Update(ctx context.Context, actor, action string, mutate func(
 		if err := state.ValidateVPNs(); err != nil {
 			return domain.Snapshot{}, err
 		}
-		users := make([]policy.User, 0, len(state.Users))
-		for _, user := range state.Users {
-			membership := state.Memberships[user.ID]
-			users = append(users, policy.User{ID: user.ID, Enabled: user.Enabled && !user.Deleted && !user.SourceDisabled, Departments: membership.Departments, Groups: membership.Groups})
-		}
-		snapshot, err := policy.BuildSnapshot(version, policy.State{
-			WireGuard: state.WireGuard, Users: users, Devices: state.Devices, DepartmentParents: state.DepartmentParents,
-			Resources: state.Resources, ResourcePorts: state.ResourcePorts, ResourceGroups: state.ResourceGroups,
-			ResourceMetadata: state.ResourceMetadata, Grants: state.Grants, Sites: state.Sites, ResourceSites: state.ResourceSites,
-		})
-		snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
-		return snapshot, err
-
+		return compileStateSnapshot(*state, version, inputs)
 	})
 }
 

@@ -28,6 +28,7 @@ type SaveAccessTemplateCommand struct {
 	ResourceIDs     []string
 	GroupIDs        []string
 	DefaultTTLHours int
+	Condition       *accessmodel.AccessCondition
 }
 
 // ApplyAccessTemplateCommand applies an AccessTemplate's resources and groups to one principal.

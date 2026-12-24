@@ -45,6 +45,16 @@ func (s *GrantService) Add(ctx context.Context, actorID string, cmd command.AddG
 		return accesserr.ErrInvalidTargetKind
 	}
 	targetKind := cmd.TargetKind.Effective()
+	var cond *accessmodel.AccessCondition
+	if cmd.Condition != nil {
+		c := *cmd.Condition
+		if err := c.NormalizeAndValidate(); err != nil {
+			return err
+		}
+		if !c.IsEmpty() {
+			cond = &c
+		}
+	}
 	now := s.clock.Now().UTC()
 	action := fmt.Sprintf("grant.add %s kind=%s subject=%q", cmd.ResourceID, cmd.Kind, cmd.SubjectID)
 	if targetKind == accessmodel.TargetGroup {
@@ -93,6 +103,7 @@ func (s *GrantService) Add(ctx context.Context, actorID string, cmd command.AddG
 			TargetKind: targetKind,
 			ResourceID: cmd.ResourceID,
 			ExpiresAt:  expiresAt,
+			Condition:  cond,
 		})
 	}))
 }

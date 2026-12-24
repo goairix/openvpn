@@ -75,6 +75,27 @@ export type ResourceGroup = {
   GatewayGroupID?: string
 }
 
+export type TimeWindow = {
+  Timezone?: string
+  Weekdays?: number[]
+  StartMinute: number
+  EndMinute: number
+}
+
+export type AccessCondition = {
+  TimeWindows?: TimeWindow[]
+  AllowedSourceCIDRs?: string[]
+  DeniedSourceCIDRs?: string[]
+  AllowedCountries?: string[]
+  DeniedCountries?: string[]
+}
+
+export type GeoIPStatus = {
+  TotalRanges: number
+  Countries: number
+  UpdatedAt: string
+}
+
 export type AccessTemplate = {
   ID: string
   Name: string
@@ -82,6 +103,7 @@ export type AccessTemplate = {
   ResourceIDs?: string[]
   GroupIDs?: string[]
   DefaultTTLHours?: number
+  Condition?: AccessCondition
 }
 
 export type Grant = {
@@ -91,6 +113,7 @@ export type Grant = {
   ResourceID: string
   ExpiresAt?: string
   TemplateID?: string
+  Condition?: AccessCondition
 }
 
 export type SimulationRequest = {
@@ -98,6 +121,8 @@ export type SimulationRequest = {
   TargetIP: string
   Protocol?: '' | 'tcp' | 'udp' | 'icmp'
   Port?: number
+  At?: string
+  SourceIP?: string
 }
 
 export type SimulationUserStatus = {
@@ -127,6 +152,8 @@ export type MatchedGrant = {
   SiteID?: string
   SiteName?: string
   SiteReady: boolean
+  ConditionMatched?: boolean
+  ConditionReason?: string
 }
 
 export type RoutePathInfo = {

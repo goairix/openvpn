@@ -63,6 +63,7 @@ type OpenVPNSessionsStatus struct {
 // WireGuardPeer is a WireGuard peer runtime observation from the gateway.
 type WireGuardPeer struct {
 	DeviceID      string
+	Endpoint      string `json:",omitempty"`
 	LastHandshake time.Time
 	ReceiveBytes  uint64
 	TransmitBytes uint64

@@ -176,7 +176,7 @@ func buildTestRouter(t *testing.T) (http.Handler, *legacyapp.Service) {
 	grantRepo := accessrepo.NewGrantRepository(committer)
 	resSvc := accessapp.NewResourceService(resRepo, grantRepo, committer, ids)
 	grantSvc := accessapp.NewGrantService(resRepo, grantRepo, committer, clock)
-	simSvc := accessapp.NewSimulateService(grantRepo, nil, clock)
+	simSvc := accessapp.NewSimulateService(grantRepo, nil, clock, nil)
 
 	netRepo := netrepo.NewRepository(committer, mgmt)
 	ovpnSvc := netapp.NewOpenVPNConfigService(netRepo, committer, netadapter.NewOpenVPNConfigNormalizer(), nil, nil)

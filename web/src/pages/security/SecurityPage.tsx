@@ -22,6 +22,7 @@ import {
 import { useSession } from '@/auth/sessionContext'
 import { Icon } from '@/components/ui'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { GeoIPTab } from '@/pages/security/GeoIPTab'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
@@ -593,6 +594,11 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                     </Space>
                   </>
                 ),
+              },
+              {
+                key: 'geoip',
+                label: '离线地域 IP 库',
+                children: <GeoIPTab />,
               },
             ]}
           />

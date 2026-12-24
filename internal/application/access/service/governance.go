@@ -152,6 +152,7 @@ func (s *GovernanceService) SaveTemplate(ctx context.Context, actorID string, cm
 		ResourceIDs:     cmd.ResourceIDs,
 		GroupIDs:        cmd.GroupIDs,
 		DefaultTTLHours: cmd.DefaultTTLHours,
+		Condition:       cmd.Condition,
 	}
 	if err := tmpl.NormalizeAndValidate(); err != nil {
 		return accessmodel.AccessTemplate{}, err
@@ -287,6 +288,7 @@ func (s *GovernanceService) ApplyTemplate(ctx context.Context, actorID string, c
 				ResourceID: resID,
 				ExpiresAt:  expiresAt,
 				TemplateID: tmpl.ID,
+				Condition:  tmpl.Condition.Clone(),
 			}, now); err != nil {
 				return err
 			}
@@ -307,6 +309,7 @@ func (s *GovernanceService) ApplyTemplate(ctx context.Context, actorID string, c
 				ResourceID: groupID,
 				ExpiresAt:  expiresAt,
 				TemplateID: tmpl.ID,
+				Condition:  tmpl.Condition.Clone(),
 			}, now); err != nil {
 				return err
 			}

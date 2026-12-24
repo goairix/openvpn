@@ -465,6 +465,7 @@ func (r *Runtime) verifyDirect(ctx context.Context, d *domain.WireGuardPolicy) e
 // PeerStatus reports observations, not a stateful online session.
 type PeerStatus struct {
 	DeviceID                    string
+	Endpoint                    string `json:",omitempty"`
 	LastHandshake               time.Time
 	ReceiveBytes, TransmitBytes uint64
 }
@@ -533,6 +534,22 @@ func (r *Runtime) Peers(ctx context.Context) ([]PeerStatus, error) {
 					if e != nil {
 						return nil, e
 					}
+				}
+			}
+		}
+		// Best-effort query of live public endpoints for conditional access source-IP/GeoIP checks.
+		var epData []byte
+		var epErr error
+		if port == 0 {
+			epData, epErr = r.run(ctx, "wg", "show", interfaceName, "endpoints")
+		} else {
+			epData, epErr = r.ns(ctx, port, "wg", "show", "wg-node", "endpoints")
+		}
+		if epErr == nil {
+			for _, line := range strings.Split(strings.TrimSpace(string(epData)), "\n") {
+				parts := strings.Fields(line)
+				if len(parts) >= 2 && rows[parts[0]] != nil && parts[1] != "(none)" {
+					rows[parts[0]].Endpoint = parts[1]
 				}
 			}
 		}

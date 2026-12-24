@@ -18,23 +18,29 @@ type GatewayIsolationReader interface {
 	ReadIsolated(ctx context.Context) ([]netip.Addr, error)
 }
 
+// CountryLookupFunc resolves a public IP to its 2-letter ISO country code.
+type CountryLookupFunc func(netip.Addr) string
+
 // SimulateService orchestrates read-only access policy simulation with role-scoped field clipping.
 type SimulateService struct {
 	grants    accessrepo.GrantRepository
 	isolation GatewayIsolationReader
 	clock     sharedport.Clock
+	geoip     *GeoIPService
 }
 
-// NewSimulateService constructs a SimulateService. isolation may be nil when no gateway is attached.
+// NewSimulateService constructs a SimulateService. isolation and geoip may be nil.
 func NewSimulateService(
 	grants accessrepo.GrantRepository,
 	isolation GatewayIsolationReader,
 	clock sharedport.Clock,
+	geoip *GeoIPService,
 ) *SimulateService {
 	return &SimulateService{
 		grants:    grants,
 		isolation: isolation,
 		clock:     clock,
+		geoip:     geoip,
 	}
 }
 
@@ -47,6 +53,18 @@ func (s *SimulateService) Simulate(ctx context.Context, cmd command.SimulatePoli
 	simCtx, err := s.grants.LoadSimulationContext(ctx)
 	if err != nil {
 		return accessmodel.SimulationResult{}, err
+	}
+
+	var sourceIP netip.Addr
+	if rawSrc := strings.TrimSpace(cmd.SourceIP); rawSrc != "" {
+		parsed, parseErr := netip.ParseAddr(rawSrc)
+		if parseErr != nil {
+			return accessmodel.SimulationResult{}, accesserr.ErrInvalidCondition.WithMessage("模拟来源 IP 格式无效")
+		}
+		sourceIP = parsed.Unmap()
+	}
+	if s.geoip != nil {
+		simCtx.CountryLookup = s.geoip.Lookup
 	}
 
 	var isolated []netip.Addr
@@ -63,6 +81,8 @@ func (s *SimulateService) Simulate(ctx context.Context, cmd command.SimulatePoli
 		TargetIP: targetIP,
 		Protocol: cmd.Protocol,
 		Port:     cmd.Port,
+		At:       cmd.At,
+		SourceIP: sourceIP,
 	}, s.clock.Now().UTC(), isolated)
 	if err != nil {
 		return accessmodel.SimulationResult{}, err

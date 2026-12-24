@@ -34,6 +34,7 @@ type Deps struct {
 	DirectoryHandler      *idhandler.DirectoryHandler
 	ResourceHandler       *accesshandler.ResourceHandler
 	GovernanceHandler     *accesshandler.GovernanceHandler
+	GeoIPHandler          *accesshandler.GeoIPHandler
 	GrantHandler          *accesshandler.GrantHandler
 	SimulateHandler       *accesshandler.SimulateHandler
 	OpenVPNHandler        *nethandler.OpenVPNHandler
@@ -131,6 +132,13 @@ func New(d Deps) http.Handler {
 	route("PUT /api/security/policy", func(w http.ResponseWriter, r *http.Request) {
 		d.MFAHandler.SaveSecurityPolicy(w, r, middleware.Principal(r).ID)
 	})
+	if d.GeoIPHandler != nil {
+		route("GET /api/security/geoip/status", d.GeoIPHandler.Status)
+		route("PUT /api/security/geoip", func(w http.ResponseWriter, r *http.Request) {
+			d.GeoIPHandler.Import(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/security/geoip/lookup", d.GeoIPHandler.Lookup)
+	}
 	route("GET /api/alerts", d.AlertHandler.Read)
 	route("PUT /api/alerts", func(w http.ResponseWriter, r *http.Request) {
 		d.AlertHandler.Save(w, r, middleware.Principal(r).ID)

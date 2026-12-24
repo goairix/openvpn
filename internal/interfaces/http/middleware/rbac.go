@@ -29,6 +29,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 	case "PUT /api/users/{id}/modules", "DELETE /api/users/{id}/mfa",
 		"GET /api/auth/oidc", "PUT /api/auth/oidc", "POST /api/auth/oidc/test",
 		"GET /api/security/policy", "PUT /api/security/policy",
+		"GET /api/security/geoip/status", "PUT /api/security/geoip", "POST /api/security/geoip/lookup",
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",

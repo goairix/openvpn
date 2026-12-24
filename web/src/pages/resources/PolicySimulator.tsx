@@ -33,11 +33,19 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
 
   const run = (values: SimulationRequest) =>
     void act(async () => {
+      let atISO: string | undefined
+      if (values.At) {
+        const parsed = new Date(values.At)
+        if (Number.isNaN(parsed.getTime())) throw new Error('模拟时间格式无效')
+        atISO = parsed.toISOString()
+      }
       const payload: SimulationRequest = {
         UserID: values.UserID,
         TargetIP: values.TargetIP.trim(),
         Protocol: values.Protocol || '',
         Port: values.Protocol === 'tcp' || values.Protocol === 'udp' ? values.Port || 0 : 0,
+        ...(atISO ? { At: atISO } : {}),
+        ...(values.SourceIP?.trim() ? { SourceIP: values.SourceIP.trim() } : {}),
       }
       const next: SimulationResult = await (
         await request('policy/simulate', 'POST', payload)
@@ -94,6 +102,12 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
               />
             </Form.Item>
           )}
+          <Form.Item name="At" label="模拟时间（可选）">
+            <Input type="datetime-local" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="SourceIP" label="来源公网 IP（可选）">
+            <Input placeholder="例如 203.0.113.8" style={{ width: 160 }} />
+          </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={busy}>
               开始模拟
@@ -199,7 +213,15 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
                   }
                   dataSource={result.MatchedGrants}
                   columns={[
-                    { title: '资源', dataIndex: 'ResourceName' },
+                    {
+                      title: '资源',
+                      render: (_, g) => (
+                        <Space size={4} wrap>
+                          <span>{g.ResourceName}</span>
+                          {g.GroupName && <Tag color="purple">组：{g.GroupName}</Tag>}
+                        </Space>
+                      ),
+                    },
                     {
                       title: '授权来源',
                       render: (_, g) => (
@@ -242,9 +264,19 @@ export function PolicySimulator({ data }: { data?: AdminState['Data'] }) {
                         ),
                     },
                     {
-                      title: '有效期',
-                      render: (_, g) =>
-                        g.ExpiresAt ? new Date(g.ExpiresAt).toLocaleString() : '永久',
+                      title: '有效期与条件',
+                      render: (_, g) => (
+                        <Space orientation="vertical" size={2}>
+                          <span>
+                            {g.ExpiresAt ? new Date(g.ExpiresAt).toLocaleString() : '永久'}
+                          </span>
+                          {g.ConditionMatched === false ? (
+                            <Tag color="red">条件未满足：{g.ConditionReason}</Tag>
+                          ) : (
+                            <Tag color="green">条件满足</Tag>
+                          )}
+                        </Space>
+                      ),
                     },
                   ]}
                 />

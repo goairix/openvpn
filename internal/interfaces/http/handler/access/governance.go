@@ -92,6 +92,7 @@ func (h *GovernanceHandler) SaveTemplate(w http.ResponseWriter, r *http.Request,
 		ResourceIDs     []string
 		GroupIDs        []string
 		DefaultTTLHours int
+		Condition       *accessmodel.AccessCondition
 	}
 	if !decodeStrictJSON(w, r, &input) {
 		return
@@ -104,6 +105,7 @@ func (h *GovernanceHandler) SaveTemplate(w http.ResponseWriter, r *http.Request,
 		ResourceIDs:     input.ResourceIDs,
 		GroupIDs:        input.GroupIDs,
 		DefaultTTLHours: input.DefaultTTLHours,
+		Condition:       input.Condition,
 	})
 	if err != nil {
 		api.WriteError(w, err)

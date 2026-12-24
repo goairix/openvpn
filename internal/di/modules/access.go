@@ -1,6 +1,8 @@
 package modules
 
 import (
+	"context"
+
 	"github.com/google/wire"
 
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
@@ -11,10 +13,19 @@ import (
 	accessrepoContract "github.com/goairix/openvpn/internal/domain/access/repository"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
 	accessrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/access"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	statehandler "github.com/goairix/openvpn/internal/interfaces/http/handler/state"
 )
+
+type storeAuditRecorder struct {
+	db *store.Store
+}
+
+func (r storeAuditRecorder) RecordAudit(ctx context.Context, actor, action string) error {
+	return r.db.Record(ctx, actor, action)
+}
 
 // ProvideResourceRepository constructs the resource repository over PolicyCommitter.
 func ProvideResourceRepository(committer *uow.PolicyCommitter) accessrepoContract.ResourceRepository {
@@ -36,13 +47,28 @@ func ProvidePortalViewRepository(committer *uow.PolicyCommitter) accessrepoContr
 	return accessrepo.NewPortalViewRepository(committer)
 }
 
+// ProvideGeoIPRepository constructs the offline GeoIP SQL repository.
+func ProvideGeoIPRepository(db *store.Store) accessrepoContract.GeoIPRepository {
+	return accessrepo.NewGeoIPRepository(db)
+}
+
+// ProvideGeoIPService constructs the lock-free offline GeoIP matcher service.
+func ProvideGeoIPService(
+	repo accessrepoContract.GeoIPRepository,
+	db *store.Store,
+	clock sharedport.Clock,
+) *accessapp.GeoIPService {
+	return accessapp.NewGeoIPService(repo, storeAuditRecorder{db: db}, clock)
+}
+
 // ProvideSimulateService constructs the read-only access simulator service.
 func ProvideSimulateService(
 	grants accessrepoContract.GrantRepository,
 	coordinator *gwapp.PublishCoordinator,
 	clock sharedport.Clock,
+	geoip *accessapp.GeoIPService,
 ) *accessapp.SimulateService {
-	return accessapp.NewSimulateService(grants, coordinator, clock)
+	return accessapp.NewSimulateService(grants, coordinator, clock, geoip)
 }
 
 // ProvidePortalViewService constructs the module-scoped management/personal/user view service.
@@ -61,11 +87,14 @@ var AccessModuleSet = wire.NewSet(
 	ProvideResourceRepository,
 	ProvideGrantRepository,
 	ProvideGovernanceRepository,
+	ProvideGeoIPRepository,
 	ProvidePortalViewRepository,
 	accessapp.NewResourceService,
 	accesshandler.NewResourceHandler,
 	accessapp.NewGovernanceService,
 	accesshandler.NewGovernanceHandler,
+	ProvideGeoIPService,
+	accesshandler.NewGeoIPHandler,
 	accessapp.NewGrantService,
 	accesshandler.NewGrantHandler,
 	ProvideSimulateService,
