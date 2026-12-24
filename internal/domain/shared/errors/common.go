@@ -21,6 +21,7 @@ const (
 	CodeConflict     = "COMMON_CONFLICT"
 	CodeRateLimited  = "COMMON_RATE_LIMITED"
 	CodeUpstream     = "COMMON_UPSTREAM_ERROR"
+	CodeUnavailable  = "COMMON_SERVICE_UNAVAILABLE"
 	CodeInternal     = "COMMON_INTERNAL_ERROR"
 )
 
@@ -34,5 +35,6 @@ var (
 	ErrConflict     = NewDomainError(DomainCommon, CodeConflict, KindConflict, "当前状态冲突，请稍后重试", nil)
 	ErrRateLimited  = NewDomainError(DomainCommon, CodeRateLimited, KindRateLimited, "操作过于频繁，请稍后重试", nil)
 	ErrUpstream     = NewDomainError(DomainCommon, CodeUpstream, KindUpstream, "外部服务调用失败", nil)
+	ErrUnavailable  = NewDomainError(DomainCommon, CodeUnavailable, KindUnavailable, "服务暂不可用", nil)
 	ErrInternal     = NewDomainError(DomainCommon, CodeInternal, KindInternal, "系统内部错误", nil)
 )

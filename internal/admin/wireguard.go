@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"errors"
-	"io"
 	"net/http"
 
 	"github.com/goairix/openvpn/internal/domain"
@@ -44,48 +42,10 @@ func wireGuardCredentialState(state domain.State, userID string) string {
 	return status
 }
 func (a *app) downloadWireGuard(w http.ResponseWriter, r *http.Request) {
-	if a.options.Devices == nil {
-		fail(w, 409, errors.New("WireGuard 网关未配置"))
-		return
-	}
-	var input struct {
-		DeviceID   string
-		Name       string
-		IncludeDNS bool
-	}
-	if !decodeOptional(w, r, &input) {
-		return
-	}
-	// Identity comes solely from the session, never from request parameters.
-	delivery, err := a.options.Devices.DownloadWireGuardDevice(r.Context(), principal(r).ID, input.DeviceID, input.Name, input.IncludeDNS)
-	if err != nil {
-		fail(w, 409, err)
-		return
-	}
-	w.Header().Set("X-Device-ID", delivery.DeviceID)
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="home.conf"`)
-	_, _ = io.WriteString(w, delivery.Profile)
+	a.deviceHandler.DownloadWireGuardProfile(w, r, principal(r).ID)
 }
 func (a *app) revokeWireGuard(w http.ResponseWriter, r *http.Request) {
-	if a.options.Devices == nil {
-		fail(w, 409, errors.New("WireGuard 网关未配置"))
-		return
-	}
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	for _, d := range state.Devices {
-		if d.UserID == principal(r).ID && d.SiteID == "" && d.Protocol == domain.ProtocolWireGuard && !d.Revoked {
-			if err = a.options.Devices.Revoke(r.Context(), d.ID, principal(r).ID); err != nil {
-				fail(w, 409, err)
-				return
-			}
-		}
-	}
-	write(w, 200, struct{}{})
+	a.deviceHandler.RevokeMyWireGuard(w, r, principal(r).ID)
 }
 
 // WireGuard reports observations, not connection sessions; a quiet peer is not proven offline.

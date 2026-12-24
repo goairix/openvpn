@@ -27,6 +27,8 @@ const (
 	KindRateLimited Kind = "rate_limited"
 	// KindUpstream indicates a downstream gateway, directory, or identity provider failure (HTTP 502).
 	KindUpstream Kind = "upstream"
+	// KindUnavailable indicates a required subsystem is temporarily unavailable (HTTP 503).
+	KindUnavailable Kind = "unavailable"
 	// KindInternal indicates an unexpected internal or persistence failure (HTTP 500).
 	KindInternal Kind = "internal"
 )

@@ -33,6 +33,24 @@ func (p VPNProtocol) Valid() bool {
 	return p.Effective() == ProtocolOpenVPN || p == ProtocolWireGuard
 }
 
+// SiteAccessMode selects whether a WireGuard node exposes only its own tunnel /32 or LAN prefixes.
+type SiteAccessMode string
+
+const (
+	// SiteAccessLAN exposes internal IPv4 LAN prefixes through the site node.
+	SiteAccessLAN SiteAccessMode = "lan"
+	// SiteAccessTunnel exposes only the site node's own fixed tunnel /32 address.
+	SiteAccessTunnel SiteAccessMode = "tunnel"
+)
+
+// Effective returns SiteAccessLAN for legacy empty values.
+func (m SiteAccessMode) Effective() SiteAccessMode {
+	if m == "" {
+		return SiteAccessLAN
+	}
+	return m
+}
+
 // ResourceAddresses is the canonical IPv4 destination list belonging to one authorization resource.
 type ResourceAddresses []netip.Prefix
 

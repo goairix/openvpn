@@ -9,6 +9,7 @@ import (
 	"github.com/goairix/openvpn/internal/directory"
 	"github.com/goairix/openvpn/internal/domain"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/policy"
 )
 
@@ -42,7 +43,7 @@ func (a *app) myVPN(w http.ResponseWriter, r *http.Request) {
 	devices := a.listUserDeviceViews(r.Context(), state, user.ID, true)
 	openVPN := map[string]any{}
 	for _, d := range devices {
-		if d.Protocol == domain.ProtocolOpenVPN && d.CertExpiresAt != "" {
+		if d.Protocol == valueobject.ProtocolOpenVPN && d.CertExpiresAt != "" {
 			openVPN["CertExpiresAt"] = d.CertExpiresAt
 			openVPN["ExpiringSoon"] = d.ExpiringSoon
 			break

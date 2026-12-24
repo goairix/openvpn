@@ -24,6 +24,7 @@ import (
 	"github.com/goairix/openvpn/internal/application"
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
+	credapp "github.com/goairix/openvpn/internal/application/credential/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
@@ -40,6 +41,7 @@ import (
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/gateway"
 	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
+	credadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/credential"
 	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
 	netadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/network"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
@@ -53,6 +55,7 @@ import (
 	"github.com/goairix/openvpn/internal/instance"
 	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
+	credhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/credential"
 	idhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
 	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
@@ -142,6 +145,9 @@ type app struct {
 	openVPNHandler        *nethandler.OpenVPNHandler
 	wireGuardHandler      *nethandler.WireGuardHandler
 	siteHandler           *nethandler.SiteHandler
+	deviceService         *credapp.DeviceService
+	deviceHandler         *credhandler.DeviceHandler
+	siteCredentialHandler *credhandler.SiteCredentialHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
@@ -287,6 +293,12 @@ func New(options Options) *app {
 	a.openVPNHandler = nethandler.NewOpenVPNHandler(ovpnSvc)
 	a.wireGuardHandler = nethandler.NewWireGuardHandler(wgSvc)
 	a.siteHandler = nethandler.NewSiteHandler(siteSvc)
+	credBackend := credadapter.NewGatewayBackendAdapter(options.Devices)
+	credReadRepo := credadapter.NewDeviceReadRepositoryAdapter(committer, options.DB, options.DeviceCertExpiry)
+	a.deviceService = credapp.NewDeviceService(credBackend, credReadRepo)
+	a.deviceHandler = credhandler.NewDeviceHandler(a.deviceService)
+	siteCredSvc := credapp.NewSiteCredentialService(credBackend, credReadRepo, credadapter.NewWindowsBundleAdapter())
+	a.siteCredentialHandler = credhandler.NewSiteCredentialHandler(siteCredSvc)
 	var histRepo *obsrepo.SessionHistoryRepository
 	if historyStore != nil {
 		histRepo = obsrepo.NewSessionHistoryRepository(historyStore)
@@ -702,31 +714,7 @@ func (a *app) revokeGrant(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) downloadProfile(w http.ResponseWriter, r *http.Request) {
-	if a.options.Devices == nil {
-		fail(w, 409, errors.New("网关凭证服务未配置"))
-		return
-	}
-	var input struct {
-		DeviceID string
-		Name     string
-	}
-	if !decodeOptional(w, r, &input) {
-		return
-	}
-	user := principal(r)
-	delivery, err := a.options.Devices.DownloadForUserDevice(r.Context(), user.ID, input.DeviceID, input.Name)
-	if err != nil {
-		fail(w, 409, err)
-		return
-	}
-	if err := a.options.DB.Record(r.Context(), user.ID, "profile.download "+delivery.DeviceID); err != nil {
-		fail(w, 500, err)
-		return
-	}
-	w.Header().Set("X-Device-ID", delivery.DeviceID)
-	w.Header().Set("Content-Type", "application/x-openvpn-profile")
-	w.Header().Set("Content-Disposition", `attachment; filename="client.ovpn"`)
-	_, _ = io.WriteString(w, delivery.Profile)
+	a.deviceHandler.DownloadOpenVPNProfile(w, r, principal(r).ID)
 }
 
 type adminDirAlertBridge struct {

@@ -63,6 +63,8 @@ func statusFromError(err error) int {
 		return http.StatusTooManyRequests
 	case sharederr.KindUpstream:
 		return http.StatusBadGateway
+	case sharederr.KindUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
