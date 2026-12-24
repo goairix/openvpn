@@ -22,12 +22,19 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/application"
+	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/directory"
 	"github.com/goairix/openvpn/internal/domain"
+	obsservice "github.com/goairix/openvpn/internal/domain/observability/service"
 	"github.com/goairix/openvpn/internal/gateway"
+	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
+	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
+	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/instance"
+	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/policy"
 	"github.com/goairix/openvpn/internal/publish"
@@ -95,23 +102,26 @@ type session struct {
 }
 
 type app struct {
-	options          Options
-	mux              *http.ServeMux
-	mu               sync.Mutex
-	mutation         sync.Mutex
-	sessions         map[string]session
-	sessionStore     domain.SessionStore
-	mfaStore         domain.MFAStore
-	historyStore     domain.SessionHistoryStore
-	obs              *observabilityTracker
-	oidcClient       *auth.OIDCClient
-	oidcUsedStates   map[string]int64
-	notifier         *notify.Dispatcher
-	last             publish.Result
-	limiter          *loginLimiter
-	gatewayUnhealthy bool
-	syncMu           sync.Mutex
-	syncStatus       DirectorySyncStatus
+	options               Options
+	mux                   *http.ServeMux
+	mu                    sync.Mutex
+	mutation              sync.Mutex
+	sessions              map[string]session
+	sessionStore          domain.SessionStore
+	mfaStore              domain.MFAStore
+	historyStore          domain.SessionHistoryStore
+	auditHandler          *obshandler.AuditHandler
+	alertService          *obsapp.AlertService
+	alertHandler          *obshandler.AlertHandler
+	historyMetricsService *obsapp.HistoryMetricsService
+	historyMetricsHandler *obshandler.HistoryMetricsHandler
+	oidcClient            *auth.OIDCClient
+	oidcUsedStates        map[string]int64
+	notifier              *notify.Dispatcher
+	last                  publish.Result
+	limiter               *loginLimiter
+	syncMu                sync.Mutex
+	syncStatus            DirectorySyncStatus
 }
 
 // New constructs the protected API and static asset handler.
@@ -124,18 +134,46 @@ func New(options Options) *app {
 	if notifier == nil {
 		notifier = notify.NewDispatcher(auth.NetGuardOptions{AllowPrivate: true})
 	}
+	historyStore := resolveHistoryStore(options)
+	committer := uow.NewStateUpdaterCommitter(options.DB)
+	cipher := sharedadapter.NewSecretCipher(options.SecretBox)
+	clock := sharedadapter.NewSystemClock()
+	ids := sharedadapter.NewCryptoIDGenerator()
+
+	auditSvc := obsapp.NewAuditService(obsrepo.NewAuditRepository(options.DB), obsservice.NewAuditFormatter())
+	alertSvc := obsapp.NewAlertService(
+		obsrepo.NewAlertConfigRepository(committer),
+		committer,
+		obsadapter.NewWebhookDispatcherAdapter(notifier),
+		cipher,
+		ids,
+		clock,
+	)
+
 	a := &app{
 		options:      options,
 		mux:          http.NewServeMux(),
 		sessions:     make(map[string]session),
 		sessionStore: resolveSessionStore(options),
 		mfaStore:     resolveMFAStore(options),
-		historyStore: resolveHistoryStore(options),
-		obs:          newObservabilityTracker(),
+		historyStore: historyStore,
+		auditHandler: obshandler.NewAuditHandler(auditSvc),
+		alertService: alertSvc,
+		alertHandler: obshandler.NewAlertHandler(alertSvc),
 		oidcClient:   oidcClient,
 		notifier:     notifier,
 		limiter:      newLoginLimiter(),
 	}
+	var histRepo *obsrepo.SessionHistoryRepository
+	if historyStore != nil {
+		histRepo = obsrepo.NewSessionHistoryRepository(historyStore)
+	}
+	if histRepo != nil {
+		a.historyMetricsService = obsapp.NewHistoryMetricsService(histRepo, &adminTelemetrySource{app: a})
+	} else {
+		a.historyMetricsService = obsapp.NewHistoryMetricsService(nil, &adminTelemetrySource{app: a})
+	}
+	a.historyMetricsHandler = obshandler.NewHistoryMetricsHandler(a.historyMetricsService)
 	a.mux.HandleFunc("GET /api/auth/providers", a.authProviders)
 	a.mux.HandleFunc("GET /api/auth/oidc/start", a.oidcStart)
 	a.mux.HandleFunc("GET /api/auth/oidc/callback", a.oidcCallback)
