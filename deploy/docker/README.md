@@ -60,7 +60,7 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 
 安全、监控与反向代理配置：
 
-- **静态加密主密钥（启用 2FA / OIDC / Webhook 签名与加密 LDAP 绑定密码必需）**：在 `secrets/encryption-key` 写入至少 16 字节随机主密钥（权限 `0600`，例如 `openssl rand -base64 32 > secrets/encryption-key`），容器启动时自动启用 AES-256-GCM 静态加密，用于保护 TOTP 2FA 密钥、OIDC ClientSecret、Webhook HMAC 签名密钥及 LDAP 绑定密码。
+- **静态加密主密钥（强烈建议生产开启）**：在 `secrets/encryption-key` 写入至少 16 字节随机主密钥（权限 `0600`，例如 `openssl rand -base64 32 > secrets/encryption-key`），容器启动时自动启用 AES-256-GCM 静态加密，用于保护 TOTP 2FA 密钥、OIDC ClientSecret、Webhook HMAC 签名密钥、LDAP / 飞书 / 企微 / 钉钉目录密钥、加密备份口令与 S3 Secret，以及多网关管理平面 mTLS CA 私钥。
 - **Prometheus `/metrics` 监控与会话历史留存**：可在 `.env` 中设置 `METRICS_ADDR`（如 `127.0.0.1:9090`；非回环监听地址强制要求提供至少 16 字节的 `secrets/metrics-token` 启用 Bearer Token 鉴权，并自动复用 HTTPS 证书保护传输）及 `HISTORY_RETENTION_DAYS`（默认 `90` 天）。
 - **前置 Nginx / 反向代理**：在 `.env` 设置 `TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12`，使登录限流正确识别 `X-Forwarded-For` 中的真实客户端 IP。
 - **持久化会话**：登录会话以 SHA-256 哈希持久化在 SQLite 或 PostgreSQL `sessions` 表中，重启 `admin` 容器不会丢失在线会话。
@@ -228,6 +228,26 @@ docker compose up -d --wait --wait-timeout 180
 更新会短暂中断连接。不使用 `down -v`，不重新初始化数据。数据库迁移后不要只切回旧镜像；需要回退时还原更新前的配套数据备份。
 
 证书续期：替换 `secrets/tls.crt` 和 `secrets/tls.key` 后执行 `docker compose restart admin`（`openvpn-admin` 原生部署也支持证书文件热加载，无需重启；Docker 部署因 `admin` 重启保留数据库持久化会话，重启同样不会导致在线用户掉线），再核验证书有效期；无需重启网关或重建 VPN 凭证。
+
+## 7. 企业高级特性部署补充（IPv6 / 加密灾备 / 多网关 mTLS / CLI）
+
+- **启用 IPv6 双栈**：在宿主机已开启 IPv6 且网络支持的情况下，可在 `compose.override.yaml` 为 `gateway` 补充 `sysctls`（`net.ipv6.conf.all.disable_ipv6: "0"` 与 `net.ipv6.conf.all.forwarding: "1"`），随后在管理端 OpenVPN / WireGuard 配置页填写 ULA/GUA `/48`–`/96` 隧道地址池即可启用双栈 `table inet` 访问控制与 `ifconfig-ipv6` / `AllowedIPs` 推送。
+- **平台内置加密备份与离线校验**：在管理端 **「网关集群 → 加密备份与灾备」** 可配置定时本地或 S3 兼容对象存储（MinIO / R2 / OSS）的 **Argon2id + AES-256-GCM** 加密归档（`.ovpnbackup`）。离线校验或恢复命令：
+  ```bash
+  docker compose exec admin openvpn-admin restore \
+    -archive /var/lib/openvpn-admin/backups/xxx.ovpnbackup \
+    -passphrase-file /path/to/passphrase.txt -verify-only
+  ```
+- **横向扩展远程 mTLS 网关节点**：在管理端 **「网关集群 → 多网关集群与 mTLS」** 注册远程网关并签发一次性 mTLS 凭证包后，在远端 Linux 节点启动：
+  ```bash
+  openvpn-gateway serve \
+    -mtls-listen 0.0.0.0:9443 \
+    -mtls-ca /etc/openvpn-gateway/mtls-ca.crt \
+    -mtls-cert /etc/openvpn-gateway/gateway.crt \
+    -mtls-key /etc/openvpn-gateway/gateway.key \
+    tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management vpn-edge.example.com
+  ```
+- **个人同步 CLI（`openvpn-sync`）与企业身份集成**：用户在个人门户签发 `gax_me_*` 个人同步令牌后，可通过 `openvpn-sync sync -server https://vpn.example.com -protocol all` 自动同步双协议配置；超级管理员可在 **「企业目录」** 配置 LDAP、飞书/企微/钉钉或 **SCIM 2.0（`/scim/v2/*`）**，并在 **「安全策略」** 开启 OIDC、Syslog RFC 5424 外发与 Service Account API 令牌（`/api/openapi.json`）。
 
 ## 权限与实现边界
 

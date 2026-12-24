@@ -516,11 +516,66 @@ nft list table inet openvpn_management
 
 ## 12. 版本范围与交付记录
 
-当前范围是单网关、单实例、IPv4。没有集群 HA、自动数据库跨引擎迁移、自动账号合并、自动审计清理、完整 VPN CA/服务端证书轮换及备份调度功能。定期备份由运维系统按经过演练的流程安排。
+平台默认以单网关、单实例为最简部署基线，并已原生支持 **IPv4/IPv6 双栈**、**零信任访问治理（资源组 / 模板 / 条件访问 / 离线 GeoIP / JIT 审批 / Step-Up / 定期复核）**、**数据面可观测与防护（NFLOG 流量审计 / 异常自动隔离 / FQDN 动态资源 / QoS 限速 / `tls-crypt-v2`）**、**多网关 TLS 1.3 mTLS 集群与接入节点 HA**、**内置 Argon2id + AES-256-GCM 定时加密备份与 S3 归档**、**自动化生态（Service Account API 令牌 / OpenAPI 3.1 / Syslog RFC 5424 / `openvpn-sync` CLI）**以及**企业身份生态（飞书 / 企微 / 钉钉目录同步 / SCIM 2.0 / OIDC / Passkeys）**。SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`008` 自动升级表结构（不支持跨数据库引擎自动迁移）。
 
-本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
+本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)，企业级各里程碑规格与实测记录见[企业级演进路线图](../superpowers/specs/2026-12-24-enterprise-evolution-roadmap.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
 
 每次正式部署应留存：源码提交号、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。文档中的命令需在目标环境核对后执行；历史测试结果不替代生产部署验收。
+
+## 13. 企业高级特性运维补充（M1–M5）
+
+### 13.1 IPv6 双栈启用
+
+- 宿主机开启 IPv6 转发：`sysctl -w net.ipv6.conf.all.forwarding=1` 并持久化至 `/etc/sysctl.d/99-openvpn-management.conf`。
+- 在管理端 OpenVPN 与 WireGuard 配置中填写互不重叠的 `/48`–`/96` IPv6 隧道池后，网关自动在 `tun-vpn` 下发 `ifconfig-ipv6 <gw6>/<bits> <gw6>` + `push "tun-ipv6"`（兼容 `server ... nopool` 与 CCD 逐设备固定分配），在 `wg-vpn` 绑定 `<gw6>/128` 与 IPv6 路由，并在 `table inet openvpn_management` 中同步生效 IPv6 放行、隔离与 NAT66 规则。
+
+### 13.2 多网关远程 TLS 1.3 mTLS 节点
+
+- 需为控制面配置 `-encryption-key-file`（至少 16 字节随机主密钥）以保护独立管理平面 mTLS CA 私钥（严禁与 VPN 客户端 CA 混用）。
+- 在管理端 **「网关集群」** 注册远程网关并签发凭证包后，在远端 Linux 网关执行：
+  ```bash
+  openvpn-gateway serve \
+    -mtls-listen 0.0.0.0:9443 \
+    -mtls-ca /etc/openvpn-gateway/mtls-ca.crt \
+    -mtls-cert /etc/openvpn-gateway/gateway.crt \
+    -mtls-key /etc/openvpn-gateway/gateway.key \
+    tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management vpn-edge.example.com
+  ```
+
+### 13.3 平台内置加密备份与 `openvpn-admin restore`
+
+- 在管理端 **「网关集群 → 加密备份与灾备」** 可按日/按周生成 `.ovpnbackup`（Argon2id + AES-256-GCM 认证加密，含 SHA-256 文件清单）并同步至本地目录或 S3 兼容对象存储。
+- 离线校验或恢复 SQLite / PKI：
+  ```bash
+  # 仅解密校验清单（不修改任何文件）
+  openvpn-admin restore -archive /var/backups/xxx.ovpnbackup -passphrase-file /etc/openvpn-admin/backup.pass -verify-only
+
+  # 停服后恢复 SQLite 与网关 PKI 目录
+  openvpn-admin restore \
+    -archive /var/backups/xxx.ovpnbackup \
+    -passphrase-file /etc/openvpn-admin/backup.pass \
+    -db /var/lib/openvpn-admin/openvpn.db \
+    -pki-dir /var/lib/openvpn-management
+  ```
+
+### 13.4 自动化集成与客户端 CLI（`openvpn-sync`）
+
+- **OpenAPI 3.1 与 Service Account 令牌**：超级管理员可在 **「安全策略 → API 令牌与 OpenAPI」** 签发按模块受限的 `gax_sa_*` Bearer 令牌，并通过 `GET /api/openapi.json` 获取规范。
+- **Syslog SIEM 实时外发**：支持 RFC 5424/5425（TLS / TCP / UDP）异步队列外发审计、流量、异常与告警事件。
+- **客户端同步工具 `openvpn-sync`**：
+  ```bash
+  export OPENVPN_SYNC_SERVER="https://vpn.example.com"
+  export OPENVPN_SYNC_TOKEN="gax_me_..."
+  openvpn-sync status
+  openvpn-sync sync -protocol all -out-dir ~/.vpn-profiles
+  openvpn-sync check -host 10.200.1.10 -port 443 -protocol tcp
+  ```
+
+### 13.5 企业目录、SCIM 2.0 与 Passkeys
+
+- **云目录同步**：在 **「企业目录 → 飞书 / 企微 / 钉钉目录」** 配置应用凭据（`AppSecret` 经 AES-256-GCM 加密存储）与周期同步，离职停用自动撤权。
+- **SCIM 2.0 自动供号**：在 **「企业目录 → SCIM 2.0 自动供号」** 轮换 `gax_scim_*` Bearer 令牌并启用 `/scim/v2/{Users,Groups,ServiceProviderConfig}`，对接 Okta / Entra ID / Keycloak（严格隔离独立来源，禁止越权操作本地与管理员账号）；常与 **OIDC 单点登录** 配合使用。
+- **WebAuthn / Passkeys**：要求通过 HTTPS 或 `localhost` 访问门户；用户可在个人门户绑定最多 10 把 Passkey / 硬件安全密钥（ES256 / RS256 / EdDSA），登录页支持无密码一键登录。
 
 ## 远端内网接入
 
