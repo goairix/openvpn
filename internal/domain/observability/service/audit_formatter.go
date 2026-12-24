@@ -275,6 +275,17 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 				"resource.remove": "删除资源",
 			}[code]
 			entry.Target = resourceName(id)
+		case "fqdn.configure", "fqdn.refresh":
+			entry.Operation = map[string]string{
+				"fqdn.configure": "更新域名解析策略",
+				"fqdn.refresh":   "手动刷新域名资源解析",
+			}[code]
+			entry.Target = "域名资源解析"
+			if code == "fqdn.configure" && params["refresh"] != "" {
+				entry.Detail = "刷新周期：" + params["refresh"] + " 秒；保留期：" + params["grace"] + " 秒；自定义 DNS：" + params["servers"] + " 个"
+			} else if code == "fqdn.refresh" && params["domains"] != "" {
+				entry.Detail = "检测域名 " + params["domains"] + " 个，有效解析 " + params["resolved"] + " 条，安全拦截 " + params["rejected"] + " 条"
+			}
 		case "resource_group.save", "resource_group.delete":
 			entry.Operation = map[string]string{
 				"resource_group.save":   "保存资源组",

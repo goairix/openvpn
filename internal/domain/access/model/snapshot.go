@@ -81,10 +81,12 @@ type SimulationContext struct {
 	DepartmentNames      map[string]string
 	Groups               map[string]string
 	Resources            map[string]valueobject.ResourceAddresses
+	ResourceDomains      map[string][]string
 	ResourceNames        map[string]string
 	ResourcePorts        map[string][]valueobject.PortRule
 	ResourceGroups       map[string]ResourceGroup
 	ResourceMetadata     map[string]ResourceMeta
+	ResolvedDomains      map[string][]netip.Prefix
 	Grants               []Grant
 	CountryLookup        func(netip.Addr) string
 	GlobalRequireStepUp  bool

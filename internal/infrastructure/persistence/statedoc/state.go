@@ -48,10 +48,12 @@ type State struct {
 	Groups            map[string]string
 	Memberships       map[string]Membership
 	Resources         map[string]ResourceAddresses
+	ResourceDomains   map[string][]string       `json:",omitempty"`
 	ResourcePorts     map[string][]PortRule     `json:",omitempty"`
 	ResourceMetadata  map[string]ResourceMeta   `json:",omitempty"`
 	ResourceGroups    map[string]ResourceGroup  `json:",omitempty"`
 	AccessTemplates   map[string]AccessTemplate `json:",omitempty"`
+	FQDN              *FQDNConfig               `json:",omitempty"`
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
@@ -82,6 +84,13 @@ func (s State) EffectiveMaxDevicesPerProtocol() int {
 		return DefaultMaxDevicesPerProtocol
 	}
 	return s.MaxDevicesPerProtocol
+}
+
+// FQDNConfig governs domain-based resource DNS resolution and grace retention.
+type FQDNConfig struct {
+	DNSServers             []netip.Addr `json:",omitempty"`
+	RefreshIntervalSeconds int          `json:",omitempty"`
+	GraceSeconds           int          `json:",omitempty"`
 }
 
 // SecurityPolicy governs global authentication hardening rules.

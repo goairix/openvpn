@@ -34,6 +34,7 @@ type Deps struct {
 	AccountHandler        *idhandler.AccountHandler
 	DirectoryHandler      *idhandler.DirectoryHandler
 	ResourceHandler       *accesshandler.ResourceHandler
+	FQDNHandler           *accesshandler.FQDNHandler
 	GovernanceHandler     *accesshandler.GovernanceHandler
 	GeoIPHandler          *accesshandler.GeoIPHandler
 	AccessRequestHandler  *accesshandler.AccessRequestHandler
@@ -331,6 +332,16 @@ func New(d Deps) http.Handler {
 			publishAfter(w, r)
 		}
 	})
+	if d.FQDNHandler != nil {
+		route("GET /api/fqdn/config", d.FQDNHandler.ReadConfig)
+		route("PUT /api/fqdn/config", func(w http.ResponseWriter, r *http.Request) {
+			d.FQDNHandler.SaveConfig(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/fqdn/resolutions", d.FQDNHandler.ListResolutions)
+		route("POST /api/fqdn/refresh", func(w http.ResponseWriter, r *http.Request) {
+			d.FQDNHandler.Refresh(w, r, middleware.Principal(r).ID)
+		})
+	}
 	if d.GovernanceHandler != nil {
 		route("GET /api/resource-groups", d.GovernanceHandler.ListGroups)
 		route("POST /api/resource-groups", func(w http.ResponseWriter, r *http.Request) {

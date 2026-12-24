@@ -92,9 +92,11 @@ type CompileInput struct {
 	Devices           []PolicyDevice
 	DepartmentParents map[string]string
 	Resources         map[string]valueobject.ResourceAddresses
+	ResourceDomains   map[string][]string
 	ResourcePorts     map[string][]valueobject.PortRule
 	ResourceGroups    map[string]ResourceGroup
 	ResourceMetadata  map[string]ResourceMeta
+	ResolvedDomains   map[string][]netip.Prefix
 	Grants            []Grant
 	// DeviceEndpoints maps active device IDs to their observed public remote IP for source-IP/geo conditions.
 	DeviceEndpoints map[string]netip.Addr

@@ -285,6 +285,7 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 		DepartmentNames:      state.DepartmentNames,
 		Groups:               state.Groups,
 		Resources:            resources,
+		ResourceDomains:      state.ResourceDomains,
 		ResourceNames:        state.ResourceNames,
 		ResourcePorts:        ports,
 		ResourceGroups:       groups,

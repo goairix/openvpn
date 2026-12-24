@@ -83,6 +83,7 @@ func ProvideReconcileCollaborators(
 	mutationMu *sync.Mutex,
 	mgmt *legacyapp.Service,
 	geoip *accessapp.GeoIPService,
+	fqdn *accessapp.FQDNResolverService,
 	stepup *authapp.StepUpService,
 	sessions *authapp.SessionService,
 	mfa *authapp.MFAService,
@@ -95,9 +96,11 @@ func ProvideReconcileCollaborators(
 ) gwapp.ReconcileCollaborators {
 	mgmt.SetDynamicProvider(func(ctx context.Context) legacyapp.DynamicPolicyInputs {
 		activeStepUp, _ := stepup.ActiveMap(ctx)
+		resolvedDomains, _ := fqdn.ActiveResolvedMap(ctx)
 		return legacyapp.DynamicPolicyInputs{
-			ActiveStepUp:  activeStepUp,
-			CountryLookup: geoip.Lookup,
+			ActiveStepUp:    activeStepUp,
+			ResolvedDomains: resolvedDomains,
+			CountryLookup:   geoip.Lookup,
 		}
 	})
 	return gwapp.ReconcileCollaborators{

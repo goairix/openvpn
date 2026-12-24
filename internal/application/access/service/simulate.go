@@ -34,15 +34,17 @@ type SimulateService struct {
 	clock     sharedport.Clock
 	geoip     *GeoIPService
 	stepup    StepUpActiveReader
+	fqdn      FQDNResolvedReader
 }
 
-// NewSimulateService constructs a SimulateService. isolation, geoip, and stepup may be nil.
+// NewSimulateService constructs a SimulateService. isolation, geoip, stepup, and fqdn may be nil.
 func NewSimulateService(
 	grants accessrepo.GrantRepository,
 	isolation GatewayIsolationReader,
 	clock sharedport.Clock,
 	geoip *GeoIPService,
 	stepup StepUpActiveReader,
+	fqdn FQDNResolvedReader,
 ) *SimulateService {
 	return &SimulateService{
 		grants:    grants,
@@ -50,6 +52,7 @@ func NewSimulateService(
 		clock:     clock,
 		geoip:     geoip,
 		stepup:    stepup,
+		fqdn:      fqdn,
 	}
 }
 
@@ -78,6 +81,11 @@ func (s *SimulateService) Simulate(ctx context.Context, cmd command.SimulatePoli
 	if s.stepup != nil {
 		if activeMap, err := s.stepup.ActiveMap(ctx); err == nil {
 			simCtx.ActiveStepUp = activeMap
+		}
+	}
+	if s.fqdn != nil {
+		if resolved, err := s.fqdn.ActiveResolvedMap(ctx); err == nil {
+			simCtx.ResolvedDomains = resolved
 		}
 	}
 

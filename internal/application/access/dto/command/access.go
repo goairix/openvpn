@@ -14,6 +14,7 @@ type SaveResourceCommand struct {
 	Name           string
 	Address        string
 	Addresses      []string
+	Domains        []string
 	SiteID         string
 	Ports          []string
 	Meta           *accessmodel.ResourceMeta

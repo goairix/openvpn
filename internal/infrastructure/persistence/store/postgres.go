@@ -23,11 +23,15 @@ var postgresSessionHistorySchema string
 //go:embed migrations/postgres/004_zero_trust_governance.sql
 var postgresZeroTrustGovernanceSchema string
 
+//go:embed migrations/postgres/005_flow_logs_and_anomalies.sql
+var postgresFlowLogsAndAnomaliesSchema string
+
 var postgresMigrations = []string{
 	postgresSchema,
 	postgresAuditAndMFASchema,
 	postgresSessionHistorySchema,
 	postgresZeroTrustGovernanceSchema,
+	postgresFlowLogsAndAnomaliesSchema,
 }
 
 // OpenPostgres initializes the PostgreSQL repository in the configured database.

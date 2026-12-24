@@ -62,6 +62,9 @@ func (r *PortalViewRepository) ManagementData(ctx context.Context, actor idmodel
 			}
 		}
 		data["Resources"], data["ResourceNames"], data["Grants"] = state.Resources, state.ResourceNames, activeGrants
+		if len(state.ResourceDomains) > 0 {
+			data["ResourceDomains"] = state.ResourceDomains
+		}
 		if len(state.ResourcePorts) > 0 {
 			data["ResourcePorts"] = state.ResourcePorts
 		}

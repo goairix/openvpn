@@ -59,9 +59,23 @@ func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.
 	if len(rawAddresses) == 0 && cmd.Address != "" {
 		rawAddresses = []string{cmd.Address}
 	}
-	addresses, addrErr := accesssvc.NormalizeResources(rawAddresses)
-	if (addrErr != nil && !(len(rawAddresses) == 0 && cmd.SiteID != "")) || name == "" || len(name) > 120 {
+	domains, domErr := accessmodel.NormalizeDomains(cmd.Domains)
+	if domErr != nil {
+		return "", domErr
+	}
+	var addresses valueobject.ResourceAddresses
+	if len(rawAddresses) > 0 {
+		var addrErr error
+		addresses, addrErr = accesssvc.NormalizeResources(rawAddresses)
+		if addrErr != nil {
+			return "", accesserr.ErrInvalidResource
+		}
+	}
+	if name == "" || len(name) > 120 {
 		return "", accesserr.ErrInvalidResource
+	}
+	if len(addresses) == 0 && len(domains) == 0 && cmd.SiteID == "" {
+		return "", accesserr.ErrInvalidResource.WithMessage("请至少填写一个 IPv4 地址/CIDR 或内网域名")
 	}
 	ports, err := accesssvc.ParsePortRules(cmd.Ports)
 	if err != nil {
@@ -111,8 +125,8 @@ func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.
 				resolvedAddresses = valueobject.ResourceAddresses{target}
 			}
 		}
-		if len(resolvedAddresses) == 0 {
-			return accesserr.ErrInvalidResource.WithMessage("请填写内网资源地址")
+		if len(resolvedAddresses) == 0 && len(domains) == 0 {
+			return accesserr.ErrInvalidResource.WithMessage("请填写内网资源地址或域名")
 		}
 		if cmd.UpdateExisting {
 			exists, err := s.resources.Exists(txCtx, id)
@@ -127,6 +141,7 @@ func (s *ResourceService) Save(ctx context.Context, actorID string, cmd command.
 			ID:        id,
 			Name:      name,
 			Addresses: resolvedAddresses,
+			Domains:   domains,
 			SiteID:    cmd.SiteID,
 			Ports:     ports,
 			Meta:      meta,

@@ -30,6 +30,7 @@ func (h *ResourceHandler) Save(w http.ResponseWriter, r *http.Request, actorID s
 		Address          string
 		SiteID           string
 		Addresses        []string
+		Domains          []string
 		Ports            []string
 		Description      string
 		Tags             []string
@@ -57,6 +58,7 @@ func (h *ResourceHandler) Save(w http.ResponseWriter, r *http.Request, actorID s
 		Name:           input.Name,
 		Address:        input.Address,
 		Addresses:      input.Addresses,
+		Domains:        input.Domains,
 		SiteID:         input.SiteID,
 		Ports:          input.Ports,
 		Meta:           meta,

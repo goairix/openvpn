@@ -236,7 +236,9 @@ func SimulateAccess(
 		}
 
 		for _, resID := range targetResourceIDs {
-			addrs := simCtx.Resources[resID]
+			siteID := simCtx.ResourceSites[resID]
+			site := simCtx.Sites[siteID]
+			addrs := effectiveResourcePrefixes(resID, simCtx.Resources, simCtx.ResourceDomains, simCtx.ResolvedDomains, siteID, site)
 			if len(addrs) == 0 {
 				continue
 			}
@@ -244,8 +246,6 @@ func SimulateAccess(
 			if resName == "" {
 				resName = resID
 			}
-			siteID := simCtx.ResourceSites[resID]
-			site := simCtx.Sites[siteID]
 			siteReady := siteID == "" || readySites[siteID]
 			rules := simCtx.ResourcePorts[resID]
 

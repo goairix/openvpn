@@ -27,11 +27,12 @@ func (m SiteAccessMode) Effective() SiteAccessMode {
 	return m
 }
 
-// Resource is an authorizable IPv4 network resource optionally bound to a dedicated access node and L4 port rules.
+// Resource is an authorizable IPv4/FQDN network resource optionally bound to a dedicated access node and L4 port rules.
 type Resource struct {
 	ID        string
 	Name      string
 	Addresses valueobject.ResourceAddresses
+	Domains   []string
 	SiteID    string
 	Ports     []valueobject.PortRule
 	Meta      ResourceMeta

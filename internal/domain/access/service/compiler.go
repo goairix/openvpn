@@ -150,7 +150,8 @@ func indexGrantEntries(input model.CompileInput) (map[subjectKey][]grantedResour
 	granted := make(map[subjectKey][]grantedResourceEntry)
 	validateResource := func(resID string) error {
 		addresses, ok := input.Resources[resID]
-		if !ok || len(addresses) == 0 {
+		domains := input.ResourceDomains[resID]
+		if (!ok || len(addresses) == 0) && len(domains) == 0 {
 			return accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", resID))
 		}
 		for _, prefix := range addresses {
@@ -228,6 +229,45 @@ func distinctResourceIDs(entries []grantedResourceEntry) []string {
 	return slices.Compact(ids)
 }
 
+func effectiveResourcePrefixes(
+	resID string,
+	static map[string]valueobject.ResourceAddresses,
+	domains map[string][]string,
+	resolved map[string][]netip.Prefix,
+	siteID string,
+	site model.SiteView,
+) []netip.Prefix {
+	out := slices.Clone(static[resID])
+	for _, dom := range domains[resID] {
+		for _, p := range resolved[dom] {
+			if !p.IsValid() || !p.Addr().Is4() {
+				continue
+			}
+			// If bound to a site, restrict dynamically resolved IPs to the site's declared prefixes.
+			if siteID != "" {
+				allowed := false
+				if site.AccessMode.Effective() == model.SiteAccessTunnel {
+					allowed = site.TunnelAddress.IsValid() && p == netip.PrefixFrom(site.TunnelAddress, 32)
+				} else {
+					for _, sp := range site.Prefixes {
+						if sp.Bits() <= p.Bits() && sp.Contains(p.Addr()) {
+							allowed = true
+							break
+						}
+					}
+				}
+				if !allowed {
+					continue
+				}
+			}
+			if !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 func compileResourceIDsForPolicy(
 	ids []string,
 	input model.CompileInput,
@@ -237,9 +277,10 @@ func compileResourceIDsForPolicy(
 	var portRules []valueobject.PortDestination
 	allPrefixes := make([]netip.Prefix, 0, len(ids))
 	for _, id := range ids {
-		if owner := input.ResourceSites[id]; owner != "" {
-			site := input.Sites[owner]
-			if _, ready := activeSites[owner]; !site.Enabled || site.Deleted || !ready {
+		siteID := input.ResourceSites[id]
+		site := input.Sites[siteID]
+		if siteID != "" {
+			if _, ready := activeSites[siteID]; !site.Enabled || site.Deleted || !ready {
 				continue
 			}
 		}
@@ -249,8 +290,8 @@ func compileResourceIDsForPolicy(
 				return nil, nil, nil, accesserr.ErrInvalidPortRule.WithMessageWrap(err.Error(), err)
 			}
 		}
-		for _, real := range input.Resources[id] {
-			access, err := input.Sites[input.ResourceSites[id]].AccessPrefix(real)
+		for _, real := range effectiveResourcePrefixes(id, input.Resources, input.ResourceDomains, input.ResolvedDomains, siteID, site) {
+			access, err := site.AccessPrefix(real)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -460,6 +501,7 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 		Now:               now,
 		DepartmentParents: simCtx.DepartmentParents,
 		Resources:         simCtx.Resources,
+		ResourceDomains:   simCtx.ResourceDomains,
 		ResourceGroups:    simCtx.ResourceGroups,
 		Grants:            simCtx.Grants,
 	})
@@ -482,7 +524,9 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 				continue
 			}
 		}
-		addresses := simCtx.Resources[id]
+		siteID := simCtx.ResourceSites[id]
+		site := simCtx.Sites[siteID]
+		addresses := effectiveResourcePrefixes(id, simCtx.Resources, simCtx.ResourceDomains, simCtx.ResolvedDomains, siteID, site)
 		name := simCtx.ResourceNames[id]
 		if name == "" {
 			name = id
@@ -493,8 +537,7 @@ func UserResourcesAt(simCtx model.SimulationContext, user model.SimulationUser, 
 			Addresses: slices.Clone(addresses),
 			Ports:     slices.Clone(simCtx.ResourcePorts[id]),
 		}
-		if owner := simCtx.ResourceSites[id]; owner != "" {
-			site := simCtx.Sites[owner]
+		if siteID != "" {
 			if len(site.Mappings) > 0 {
 				row.RealAddresses = slices.Clone(addresses)
 				for i, p := range addresses {

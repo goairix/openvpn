@@ -57,7 +57,7 @@ func setupAccessTestEnv(t *testing.T) (*ResourceService, *GrantService, *Simulat
 
 	return NewResourceService(resRepo, grantRepo, committer, ids),
 		NewGrantService(resRepo, grantRepo, committer, clock),
-		NewSimulateService(grantRepo, nil, clock, nil, nil),
+		NewSimulateService(grantRepo, nil, clock, nil, nil, nil),
 		db
 }
 

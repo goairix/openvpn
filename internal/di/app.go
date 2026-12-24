@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
@@ -30,6 +31,7 @@ type AdminApp struct {
 	Store                 *store.Store
 	Runtime               *gwapp.RuntimeService
 	Directory             *idapp.DirectoryService
+	FQDNResolver          *accessapp.FQDNResolverService
 	HistoryMetrics        *obsapp.HistoryMetricsService
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	Telemetry             obsapp.LiveTelemetrySource
@@ -46,6 +48,7 @@ func NewAdminApp(
 	db *store.Store,
 	runtime *gwapp.RuntimeService,
 	directory *idapp.DirectoryService,
+	fqdnResolver *accessapp.FQDNResolverService,
 	historyMetrics *obsapp.HistoryMetricsService,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	telemetry obsapp.LiveTelemetrySource,
@@ -60,6 +63,7 @@ func NewAdminApp(
 		Store:                 db,
 		Runtime:               runtime,
 		Directory:             directory,
+		FQDNResolver:          fqdnResolver,
 		HistoryMetrics:        historyMetrics,
 		HistoryMetricsHandler: historyMetricsHandler,
 		Telemetry:             telemetry,
@@ -106,6 +110,12 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.Directory.RunScheduledSync(runCtx)
 	}()
 
+	fqdnDone := make(chan struct{})
+	go func() {
+		defer close(fqdnDone)
+		a.FQDNResolver.RunLoop(runCtx)
+	}()
+
 	obsDone := make(chan struct{})
 	go func() {
 		defer close(obsDone)
@@ -137,6 +147,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		cancel()
 		<-reconcileDone
 		<-syncDone
+		<-fqdnDone
 		<-obsDone
 		<-metricsDone
 		a.Notifier.Wait()

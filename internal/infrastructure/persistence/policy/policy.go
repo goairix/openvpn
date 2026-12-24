@@ -42,9 +42,11 @@ type State struct {
 	Devices             []Device
 	DepartmentParents   map[string]string
 	Resources           map[string]domain.ResourceAddresses
+	ResourceDomains     map[string][]string
 	ResourcePorts       map[string][]domain.PortRule
 	ResourceGroups      map[string]domain.ResourceGroup
 	ResourceMetadata    map[string]domain.ResourceMeta
+	ResolvedDomains     map[string][]netip.Prefix
 	Grants              []Grant
 	DeviceEndpoints     map[string]netip.Addr
 	CountryLookup       func(netip.Addr) string
@@ -238,9 +240,11 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		Devices:             devices,
 		DepartmentParents:   state.DepartmentParents,
 		Resources:           resources,
+		ResourceDomains:     state.ResourceDomains,
 		ResourcePorts:       ports,
 		ResourceGroups:      groups,
 		ResourceMetadata:    metadata,
+		ResolvedDomains:     state.ResolvedDomains,
 		Grants:              grants,
 		DeviceEndpoints:     state.DeviceEndpoints,
 		CountryLookup:       state.CountryLookup,
@@ -316,6 +320,7 @@ func stateToSimulationContext(state domain.State) accessmodel.SimulationContext 
 		DepartmentNames:      state.DepartmentNames,
 		Groups:               state.Groups,
 		Resources:            resources,
+		ResourceDomains:      state.ResourceDomains,
 		ResourceNames:        state.ResourceNames,
 		ResourcePorts:        ports,
 		ResourceGroups:       groups,

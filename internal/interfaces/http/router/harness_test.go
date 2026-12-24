@@ -660,7 +660,7 @@ func New(options Options) *testApp {
 	if pubCoord != nil {
 		isoReader = pubCoord
 	}
-	simSvc := accessapp.NewSimulateService(grantRepo, isoReader, clock, nil, nil)
+	simSvc := accessapp.NewSimulateService(grantRepo, isoReader, clock, nil, nil, nil)
 
 	netRepo := netrepo.NewRepository(committer, bridge)
 	ovpnSvc := netapp.NewOpenVPNConfigService(

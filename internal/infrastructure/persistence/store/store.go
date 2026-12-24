@@ -29,11 +29,15 @@ var sessionHistorySchema string
 //go:embed migrations/004_zero_trust_governance.sql
 var zeroTrustGovernanceSchema string
 
+//go:embed migrations/005_flow_logs_and_anomalies.sql
+var flowLogsAndAnomaliesSchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
 	sessionHistorySchema,
 	zeroTrustGovernanceSchema,
+	flowLogsAndAnomaliesSchema,
 }
 
 // Store owns the SQL connection pool and transaction dialect.

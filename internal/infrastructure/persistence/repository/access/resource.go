@@ -30,7 +30,10 @@ func (r *ResourceRepository) Exists(ctx context.Context, id string) (bool, error
 	if err != nil {
 		return false, err
 	}
-	_, ok := state.Resources[id]
+	if _, ok := state.Resources[id]; ok {
+		return true, nil
+	}
+	_, ok := state.ResourceDomains[id]
 	return ok, nil
 }
 
@@ -71,6 +74,14 @@ func (r *ResourceRepository) Save(ctx context.Context, resource accessmodel.Reso
 	}
 	state.Resources[resource.ID] = domain.ResourceAddresses(resource.Addresses)
 	state.ResourceNames[resource.ID] = resource.Name
+	if len(resource.Domains) == 0 {
+		delete(state.ResourceDomains, resource.ID)
+	} else {
+		if state.ResourceDomains == nil {
+			state.ResourceDomains = make(map[string][]string)
+		}
+		state.ResourceDomains[resource.ID] = slices.Clone(resource.Domains)
+	}
 	if resource.SiteID == "" {
 		delete(state.ResourceSites, resource.ID)
 	} else {
@@ -113,6 +124,7 @@ func (r *ResourceRepository) Delete(ctx context.Context, id string) error {
 		return errors.New("ResourceRepository.Delete must be called inside WithinPolicyTx")
 	}
 	delete(state.Resources, id)
+	delete(state.ResourceDomains, id)
 	delete(state.ResourceNames, id)
 	delete(state.ResourceSites, id)
 	delete(state.ResourcePorts, id)

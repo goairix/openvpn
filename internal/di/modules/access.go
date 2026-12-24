@@ -13,6 +13,7 @@ import (
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	accessrepoContract "github.com/goairix/openvpn/internal/domain/access/repository"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	accessrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/access"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
@@ -51,6 +52,35 @@ func ProvidePortalViewRepository(committer *uow.PolicyCommitter) accessrepoContr
 // ProvideGeoIPRepository constructs the offline GeoIP SQL repository.
 func ProvideGeoIPRepository(db *store.Store) accessrepoContract.GeoIPRepository {
 	return accessrepo.NewGeoIPRepository(db)
+}
+
+// ProvideFQDNRepository constructs the FQDN resolution SQL + statedoc repository.
+func ProvideFQDNRepository(db *store.Store, committer *uow.PolicyCommitter) accessrepoContract.FQDNRepository {
+	return accessrepo.NewFQDNRepository(db, committer)
+}
+
+// ProvideFQDNResolverService constructs the asynchronous FQDN domain resource resolver.
+func ProvideFQDNResolverService(
+	repo accessrepoContract.FQDNRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	db *store.Store,
+	clock sharedport.Clock,
+	mgmt *legacyapp.Service,
+	coordinator *gwapp.PublishCoordinator,
+) *accessapp.FQDNResolverService {
+	return accessapp.NewFQDNResolverService(
+		repo,
+		policyUOW,
+		storeAuditRecorder{db: db},
+		clock,
+		nil,
+		mgmt.SyncDynamicPolicy,
+		func(ctx context.Context) {
+			if coordinator != nil {
+				_ = coordinator.Publish(ctx)
+			}
+		},
+	)
 }
 
 // ProvideAccessRequestRepository constructs the JIT access request SQL repository.
@@ -111,8 +141,9 @@ func ProvideSimulateService(
 	clock sharedport.Clock,
 	geoip *accessapp.GeoIPService,
 	stepup *authapp.StepUpService,
+	fqdn *accessapp.FQDNResolverService,
 ) *accessapp.SimulateService {
-	return accessapp.NewSimulateService(grants, coordinator, clock, geoip, stepup)
+	return accessapp.NewSimulateService(grants, coordinator, clock, geoip, stepup, fqdn)
 }
 
 // ProvidePortalViewService constructs the module-scoped management/personal/user view service.
@@ -132,12 +163,15 @@ var AccessModuleSet = wire.NewSet(
 	ProvideGrantRepository,
 	ProvideGovernanceRepository,
 	ProvideGeoIPRepository,
+	ProvideFQDNRepository,
 	ProvideAccessRequestRepository,
 	ProvideRequestCatalogRepository,
 	ProvideReviewRepository,
 	ProvidePortalViewRepository,
 	accessapp.NewResourceService,
 	accesshandler.NewResourceHandler,
+	ProvideFQDNResolverService,
+	accesshandler.NewFQDNHandler,
 	accessapp.NewGovernanceService,
 	accesshandler.NewGovernanceHandler,
 	ProvideGeoIPService,
