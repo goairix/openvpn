@@ -42,6 +42,7 @@ func TestGovernanceMigrations_IdempotentAndTablesExist(t *testing.T) {
 		"review_items",
 		"api_tokens",
 		"webauthn_credentials",
+		"dns_query_logs",
 	} {
 		var name string
 		if err := db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&name); err != nil {
@@ -231,5 +232,30 @@ func TestPostgresMigrations004To006Contract(t *testing.T) {
 	}
 	if err := db.DeleteWebAuthnCredential(ctx, passkeyID); err != nil {
 		t.Fatalf("pg DeleteWebAuthnCredential: %v", err)
+	}
+
+	// M6: dns_query_logs (009_dns_proxy_and_network.sql)
+	if err := db.UpsertDNSLogs(ctx, []obsmodel.DNSQueryLogRecord{{
+		GatewayID:   "default",
+		BucketStart: now.Truncate(time.Minute),
+		SrcTunnelIP: "10.8.0.2",
+		QName:       "pg-db.corp.internal",
+		QType:       "A",
+		Action:      "nxdomain",
+		UserID:      "local:alice",
+		Username:    "alice",
+		DeviceID:    "dev-1",
+		Hits:        2,
+		FirstSeen:   now,
+		LastSeen:    now,
+	}}); err != nil {
+		t.Fatalf("pg UpsertDNSLogs: %v", err)
+	}
+	dnsPage, err := db.QueryDNSLogs(ctx, obsmodel.DNSQueryLogFilter{Action: "nxdomain", QName: "pg-db.corp"})
+	if err != nil || dnsPage.Total == 0 {
+		t.Fatalf("pg QueryDNSLogs: %+v err=%v", dnsPage, err)
+	}
+	if err := db.PurgeOldDNSLogs(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatalf("pg PurgeOldDNSLogs: %v", err)
 	}
 }
