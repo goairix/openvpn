@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
+	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	gwerr "github.com/goairix/openvpn/internal/domain/gateway/errors"
 	gwmodel "github.com/goairix/openvpn/internal/domain/gateway/model"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
@@ -26,6 +28,14 @@ type PublishAlertEmitter interface {
 	NotifyPolicyPublishFailed(ctx context.Context, desiredVersion uint64, state string, err error)
 }
 
+// ClusterPublishProvider supplies registered multi-gateway targets and persists per-gateway receipts.
+type ClusterPublishProvider interface {
+	ActiveTargets(ctx context.Context) ([]GatewayTarget, error)
+	RecordPublishState(ctx context.Context, st gwmodel.GatewayPublishState) error
+	ListPublishStates(ctx context.Context) ([]gwmodel.GatewayPublishState, error)
+	TransportFor(ctx context.Context, gw gwmodel.GatewayNode) (gwport.GatewayTransport, error)
+}
+
 // PublishCoordinator is the single serialized owner of gateway policy publication, isolation,
 // last publish result cache, metrics reporting, and failure alerting.
 type PublishCoordinator struct {
@@ -34,6 +44,7 @@ type PublishCoordinator struct {
 	planner   *gwsvc.RevocationPlanner
 	metrics   PublishMetricsRecorder
 	alerts    PublishAlertEmitter
+	cluster   ClusterPublishProvider
 
 	publishMu sync.Mutex
 	stateMu   sync.Mutex
@@ -139,6 +150,45 @@ func (c *PublishCoordinator) IsolateDevices(ctx context.Context, ips []netip.Add
 	return nil
 }
 
+// SetClusterProvider attaches optional multi-gateway fan-out support while keeping single-gateway default behavior.
+func (c *PublishCoordinator) SetClusterProvider(cluster ClusterPublishProvider) {
+	c.publishMu.Lock()
+	c.cluster = cluster
+	c.publishMu.Unlock()
+}
+
+// PublishToGateway retries policy publication against a single gateway node and records its receipt.
+func (c *PublishCoordinator) PublishToGateway(ctx context.Context, gatewayID string, transport gwport.GatewayTransport) gwmodel.PublishResult {
+	c.publishMu.Lock()
+	defer c.publishMu.Unlock()
+	desired, err := c.repo.Latest(ctx)
+	if err != nil {
+		return gwmodel.PublishResult{State: "failed", Err: err}
+	}
+	digest, err := transport.SnapshotDigest(desired)
+	if err != nil {
+		return gwmodel.PublishResult{State: "failed", DesiredVersion: desired.Version, Err: err}
+	}
+	res := c.applyToTransport(ctx, desired, digest, transport)
+	if c.cluster != nil {
+		errMsg := ""
+		if res.Err != nil {
+			errMsg = res.Err.Error()
+		}
+		_ = c.cluster.RecordPublishState(ctx, gwmodel.GatewayPublishState{
+			GatewayID:      gatewayID,
+			DesiredVersion: desired.Version,
+			AppliedVersion: res.Active.Version,
+			AppliedDigest:  res.Active.Digest,
+			State:          res.State,
+			IsolatedCount:  len(res.Active.Isolated),
+			LastError:      errMsg,
+			UpdatedAt:      time.Now().UTC(),
+		})
+	}
+	return res
+}
+
 // LastResult returns the most recently observed publish result.
 func (c *PublishCoordinator) LastResult() gwmodel.PublishResult {
 	c.stateMu.Lock()
@@ -183,12 +233,18 @@ func (c *PublishCoordinator) PolicyOverview(ctx context.Context, superAdmin bool
 	if superAdmin {
 		activeView = last.Active
 	}
-	return map[string]any{
+	out := map[string]any{
 		"State":          last.State,
 		"Active":         activeView,
 		"DesiredVersion": last.DesiredVersion,
 		"Error":          message,
-	}, nil
+	}
+	if superAdmin && c.cluster != nil {
+		if gwStates, gwErr := c.cluster.ListPublishStates(ctx); gwErr == nil && len(gwStates) > 0 {
+			out["Gateways"] = gwStates
+		}
+	}
+	return out, nil
 }
 
 func (c *PublishCoordinator) publishLocked(ctx context.Context) gwmodel.PublishResult {
@@ -199,19 +255,134 @@ func (c *PublishCoordinator) publishLocked(ctx context.Context) gwmodel.PublishR
 	if err != nil {
 		return gwmodel.PublishResult{State: "failed", Err: err}
 	}
-	result := gwmodel.PublishResult{State: "failed", DesiredVersion: desired.Version}
 	digest, err := c.transport.SnapshotDigest(desired)
 	if err != nil {
-		result.Err = err
-		return result
+		return gwmodel.PublishResult{State: "failed", DesiredVersion: desired.Version, Err: err}
 	}
 
-	active, applyErr := c.transport.ApplyPolicy(ctx, desired)
+	var targets []GatewayTarget
+	if c.cluster != nil {
+		if t, tErr := c.cluster.ActiveTargets(ctx); tErr == nil && len(t) > 0 {
+			targets = t
+		}
+	}
+	if len(targets) <= 1 {
+		res := c.applyToTransport(ctx, desired, digest, c.transport)
+		if res.State == "applied" {
+			_, _ = c.repo.Prune(ctx, 100, res.Active.Version)
+		}
+		if c.cluster != nil {
+			errMsg := ""
+			if res.Err != nil {
+				errMsg = res.Err.Error()
+			}
+			_ = c.cluster.RecordPublishState(ctx, gwmodel.GatewayPublishState{
+				GatewayID:      gwmodel.DefaultGatewayID,
+				DesiredVersion: desired.Version,
+				AppliedVersion: res.Active.Version,
+				AppliedDigest:  res.Active.Digest,
+				State:          res.State,
+				IsolatedCount:  len(res.Active.Isolated),
+				LastError:      errMsg,
+				UpdatedAt:      time.Now().UTC(),
+			})
+		}
+		return res
+	}
+
+	// Multi-gateway bounded concurrent fan-out (max 8 parallel RPCs).
+	type targetOutcome struct {
+		gwID string
+		res  gwmodel.PublishResult
+	}
+	outcomes := make([]targetOutcome, len(targets))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, t := range targets {
+		wg.Add(1)
+		go func(idx int, tgt GatewayTarget) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			var res gwmodel.PublishResult
+			if tgt.Err != nil || tgt.Transport == nil {
+				res = gwmodel.PublishResult{
+					State:          "unavailable",
+					DesiredVersion: desired.Version,
+					Err:            tgt.Err,
+				}
+			} else {
+				res = c.applyToTransport(ctx, desired, digest, tgt.Transport)
+			}
+			outcomes[idx] = targetOutcome{gwID: tgt.Node.ID, res: res}
+			errMsg := ""
+			if res.Err != nil {
+				errMsg = res.Err.Error()
+			}
+			_ = c.cluster.RecordPublishState(ctx, gwmodel.GatewayPublishState{
+				GatewayID:      tgt.Node.ID,
+				DesiredVersion: desired.Version,
+				AppliedVersion: res.Active.Version,
+				AppliedDigest:  res.Active.Digest,
+				State:          res.State,
+				IsolatedCount:  len(res.Active.Isolated),
+				LastError:      errMsg,
+				UpdatedAt:      time.Now().UTC(),
+			})
+		}(i, t)
+	}
+	wg.Wait()
+
+	agg := gwmodel.PublishResult{State: "applied", DesiredVersion: desired.Version}
+	var minApplied uint64 = desired.Version
+	var errs []string
+	anyApplied := false
+	anyIsolated := false
+	for _, o := range outcomes {
+		if o.gwID == gwmodel.DefaultGatewayID {
+			agg.Active = o.res.Active
+		}
+		if o.res.State == "applied" {
+			anyApplied = true
+			if o.res.Active.Version < minApplied {
+				minApplied = o.res.Active.Version
+			}
+			continue
+		}
+		if o.res.State == "isolated" {
+			anyIsolated = true
+		}
+		errs = append(errs, fmt.Sprintf("%s(%s: %v)", o.gwID, o.res.State, o.res.Err))
+	}
+	if len(errs) == 0 {
+		_, _ = c.repo.Prune(ctx, 100, minApplied)
+		return agg
+	}
+	if anyIsolated {
+		agg.State = "isolated"
+	} else if anyApplied {
+		agg.State = "degraded"
+	} else {
+		agg.State = "failed"
+	}
+	agg.Err = fmt.Errorf("部分网关发布未确认: %s", strings.Join(errs, "; "))
+	return agg
+}
+
+func (c *PublishCoordinator) applyToTransport(
+	ctx context.Context,
+	desired accessmodel.PolicySnapshot,
+	digest string,
+	transport gwport.GatewayTransport,
+) gwmodel.PublishResult {
+	result := gwmodel.PublishResult{State: "failed", DesiredVersion: desired.Version}
+	active, applyErr := transport.ApplyPolicy(ctx, desired)
 	if applyErr != nil {
 		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		ctx = recovery
-		active, err = c.transport.ReadPolicy(ctx)
+		var err error
+		active, err = transport.ReadPolicy(ctx)
 		if err != nil {
 			result.State = "revocation-failed"
 			result.Err = fmt.Errorf("apply policy: %v; read gateway: %w", applyErr, err)
@@ -221,7 +392,6 @@ func (c *PublishCoordinator) publishLocked(ctx context.Context) gwmodel.PublishR
 	result.Active = active
 	if active.Version == desired.Version && active.Digest == digest && !active.Blocked &&
 		!active.ConfigPaused && len(active.Isolated) == 0 && c.planner.RuntimeConfirmed(desired, active) {
-		_, _ = c.repo.Prune(ctx, 100, active.Version)
 		result.State = "applied"
 		return result
 	}
@@ -233,7 +403,7 @@ func (c *PublishCoordinator) publishLocked(ctx context.Context) gwmodel.PublishR
 		result.Err = fmt.Errorf("read active policy: %w", err)
 		return result
 	}
-	previousDigest, err := c.transport.SnapshotDigest(previous)
+	previousDigest, err := transport.SnapshotDigest(previous)
 	if err != nil || previousDigest != active.Digest {
 		result.State = "revocation-failed"
 		return result
@@ -242,7 +412,7 @@ func (c *PublishCoordinator) publishLocked(ctx context.Context) gwmodel.PublishR
 	if len(ips) == 0 {
 		return result
 	}
-	result.Active, err = c.transport.Isolate(ctx, active.Version, ips)
+	result.Active, err = transport.Isolate(ctx, active.Version, ips)
 	if err != nil {
 		result.State = "revocation-failed"
 		result.Err = fmt.Errorf("isolate affected devices: %w", err)

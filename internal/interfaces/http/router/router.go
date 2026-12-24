@@ -49,6 +49,7 @@ type Deps struct {
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
 	RuntimeHandler        *gwhandler.RuntimeHandler
+	ClusterHandler        *gwhandler.ClusterHandler
 	AuditHandler          *obshandler.AuditHandler
 	AlertHandler          *obshandler.AlertHandler
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
@@ -469,6 +470,32 @@ func New(d Deps) http.Handler {
 		}
 		d.PublishHandler.Publish(w, r)
 	})
+	if d.ClusterHandler != nil {
+		route("GET /api/gateways", d.ClusterHandler.Overview)
+		route("POST /api/gateway-groups", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.SaveGroup(w, r, middleware.Principal(r).ID)
+		})
+		route("PUT /api/gateway-groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.SaveGroup(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/gateway-groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.DeleteGroup(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/gateways", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.SaveGateway(w, r, middleware.Principal(r).ID)
+		})
+		route("PUT /api/gateways/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.SaveGateway(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/gateways/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.DeleteGateway(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/gateways/{id}/bundle", func(w http.ResponseWriter, r *http.Request) {
+			d.ClusterHandler.IssueBundle(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/gateways/{id}/test", d.ClusterHandler.TestGateway)
+		route("POST /api/gateways/{id}/publish", d.ClusterHandler.PublishGateway)
+	}
 
 	// Static SPA fallback.
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))

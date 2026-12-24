@@ -242,6 +242,29 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 			entry.Operation = "处置安全异常"
 			entry.Target = id
 			entry.Detail = "状态：" + params["status"] + "；解除隔离：" + params["unisolate"]
+		case "gateway_group.save", "gateway_group.delete":
+			entry.Operation = map[string]string{
+				"gateway_group.save":   "保存网关组",
+				"gateway_group.delete": "删除网关组",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = id
+			}
+		case "gateway.save", "gateway.delete", "gateway.bundle.issue", "gateway.ca.init":
+			entry.Operation = map[string]string{
+				"gateway.save":         "保存网关节点",
+				"gateway.delete":       "删除网关节点",
+				"gateway.bundle.issue": "签发远程网关 mTLS 证书包",
+				"gateway.ca.init":      "初始化管理平面 mTLS CA",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = id
+			}
+			if params["fingerprint"] != "" {
+				entry.Detail = "证书指纹前缀：" + params["fingerprint"]
+			}
 		case "user.update":
 			changes := []string{}
 			if params["enabled"] == "true" {

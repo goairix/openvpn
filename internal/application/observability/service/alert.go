@@ -385,3 +385,33 @@ func (s *AlertService) NotifySecurityAnomaly(ctx context.Context, ruleKind, user
 		Fingerprint: "anomaly-" + ruleKind + "-" + userID + "-" + deviceID,
 	})
 }
+
+// NotifyGatewayNodeOffline alerts administrators when a registered gateway node becomes unreachable.
+func (s *AlertService) NotifyGatewayNodeOffline(ctx context.Context, gatewayID, name, detail string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertGatewayNodeOffline,
+		Title:       "VPN 网关节点失联：" + name,
+		Body:        fmt.Sprintf("网关 %s (%s) 健康检查失败：%s", name, gatewayID, detail),
+		Fingerprint: "gw-offline-" + gatewayID,
+	})
+}
+
+// NotifySiteHAFailover notifies administrators when an access node HA group switches active members.
+func (s *AlertService) NotifySiteHAFailover(ctx context.Context, groupID, fromSite, toSite, reason string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertSiteHAFailover,
+		Title:       "接入节点高可用切换：" + groupID,
+		Body:        fmt.Sprintf("HA 组 %s 活跃节点由 %s 切换至 %s（原因：%s）", groupID, fromSite, toSite, reason),
+		Fingerprint: "site-ha-" + groupID + "-" + toSite,
+	})
+}
+
+// NotifyBackupFailed alerts administrators when a scheduled or manual encrypted backup fails.
+func (s *AlertService) NotifyBackupFailed(ctx context.Context, target, detail string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertBackupFailed,
+		Title:       "加密备份失败（" + target + "）",
+		Body:        detail,
+		Fingerprint: "backup-failed-" + target,
+	})
+}

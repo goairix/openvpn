@@ -12,9 +12,11 @@ import (
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	"github.com/goairix/openvpn/internal/di/provider"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
 	gwrepoContract "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	gwsvc "github.com/goairix/openvpn/internal/domain/gateway/service"
+	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
 	gwadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/gateway"
 	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	gwrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/gateway"
@@ -50,8 +52,42 @@ func ProvidePublishCoordinator(
 	planner *gwsvc.RevocationPlanner,
 	metrics *obsapp.HistoryMetricsService,
 	alerts *obsapp.AlertService,
+	cluster *gwapp.GatewayClusterService,
 ) *gwapp.PublishCoordinator {
-	return gwapp.NewPublishCoordinator(repo, transport, planner, metrics, alerts)
+	c := gwapp.NewPublishCoordinator(repo, transport, planner, metrics, alerts)
+	c.SetClusterProvider(cluster)
+	return c
+}
+
+// ProvideClusterRepository constructs the multi-gateway cluster repository.
+func ProvideClusterRepository(db *store.Store, committer *uow.PolicyCommitter) gwrepoContract.ClusterRepository {
+	return gwrepo.NewClusterRepository(db, committer)
+}
+
+// ProvideGatewayClusterService constructs the multi-gateway registry and mTLS enrollment service.
+func ProvideGatewayClusterService(
+	cfg provider.AdminConfig,
+	repo gwrepoContract.ClusterRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	cipher sharedport.SecretCipher,
+	defaultTransport gwport.GatewayTransport,
+	db *store.Store,
+	alerts *obsapp.AlertService,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *gwapp.GatewayClusterService {
+	return gwapp.NewGatewayClusterService(
+		repo,
+		policyUOW,
+		cipher,
+		gwadapter.NewMTLSFactoryAdapter(),
+		defaultTransport,
+		cfg.GatewaySocket,
+		storeAuditRecorder{db: db},
+		alerts,
+		ids,
+		clock,
+	)
 }
 
 // ProvideRuntimeQueryPort wraps gateway RPC clients behind gwport.RuntimeQueryPort.
@@ -131,8 +167,11 @@ var GatewayModuleSet = wire.NewSet(
 	ProvidePolicySnapshotRepository,
 	ProvideGatewayTransport,
 	ProvideRevocationPlanner,
+	ProvideClusterRepository,
+	ProvideGatewayClusterService,
 	ProvidePublishCoordinator,
 	gwhandler.NewPublishHandler,
+	gwhandler.NewClusterHandler,
 	ProvideRuntimeQueryPort,
 	ProvideRuntimeReadRepository,
 	ProvideReconcileCollaborators,

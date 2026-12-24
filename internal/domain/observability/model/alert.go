@@ -21,6 +21,9 @@ const (
 	AlertReviewDueSoon       AlertEvent = "review.campaign_due_soon"
 	AlertReviewOverdue       AlertEvent = "review.campaign_overdue"
 	AlertSecurityAnomaly     AlertEvent = "security.anomaly_detected"
+	AlertGatewayNodeOffline  AlertEvent = "gateway.node_offline"
+	AlertSiteHAFailover      AlertEvent = "site.ha_failover"
+	AlertBackupFailed        AlertEvent = "backup.failed"
 )
 
 // AlertWebhook configures one persisted outbound webhook notification target.
@@ -76,7 +79,10 @@ func ValidAlertEvent(event AlertEvent) bool {
 		AlertReviewStarted,
 		AlertReviewDueSoon,
 		AlertReviewOverdue,
-		AlertSecurityAnomaly:
+		AlertSecurityAnomaly,
+		AlertGatewayNodeOffline,
+		AlertSiteHAFailover,
+		AlertBackupFailed:
 		return true
 	default:
 		return false

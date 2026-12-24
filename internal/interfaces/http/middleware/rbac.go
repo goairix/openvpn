@@ -36,6 +36,9 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/security/geoip/status", "PUT /api/security/geoip", "POST /api/security/geoip/lookup",
 		"GET /api/flow-audit/config", "PUT /api/flow-audit/config",
 		"GET /api/anomalies/policy", "PUT /api/anomalies/policy",
+		"GET /api/gateways", "POST /api/gateways", "PUT /api/gateways/{id}", "DELETE /api/gateways/{id}",
+		"POST /api/gateways/{id}/bundle", "POST /api/gateways/{id}/test", "POST /api/gateways/{id}/publish",
+		"POST /api/gateway-groups", "PUT /api/gateway-groups/{id}", "DELETE /api/gateway-groups/{id}",
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
@@ -94,6 +97,7 @@ func MutationLockExempt(pattern string) bool {
 		"POST /api/alerts/test",
 		"POST /api/policy/simulate",
 		"POST /api/fqdn/refresh",
+		"POST /api/gateways/{id}/test",
 		"POST /api/config/preview":
 		return true
 	default:

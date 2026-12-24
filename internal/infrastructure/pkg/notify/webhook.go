@@ -113,6 +113,8 @@ func CooldownFor(event domain.AlertEvent) time.Duration {
 		return 24 * time.Hour
 	case domain.AlertSecurityAnomaly:
 		return 15 * time.Minute
+	case domain.AlertSiteHAFailover, domain.AlertBackupFailed:
+		return 0
 	case domain.AlertAdminRoleChanged, domain.AlertAccessRequestNew, domain.AlertAccessRequestDecide, domain.AlertReviewStarted:
 		return 0
 	default:
