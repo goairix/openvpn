@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/di"
-	"github.com/goairix/openvpn/internal/store"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 )
 
 func run(cfg config) error {

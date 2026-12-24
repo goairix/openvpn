@@ -7,15 +7,15 @@ import (
 	"testing"
 
 	"github.com/goairix/openvpn/internal/application/identity/dto/command"
-	"github.com/goairix/openvpn/internal/domain"
 	iderr "github.com/goairix/openvpn/internal/domain/identity/errors"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
 	idrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/identity"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 type spyAccountHooks struct {

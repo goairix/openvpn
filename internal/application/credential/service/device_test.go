@@ -9,15 +9,15 @@ import (
 	"sync/atomic"
 	"testing"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
-	"github.com/goairix/openvpn/internal/credential"
-	"github.com/goairix/openvpn/internal/domain"
 	crederr "github.com/goairix/openvpn/internal/domain/credential/errors"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
-	"github.com/goairix/openvpn/internal/gateway"
 	credadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/credential"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/store"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
+	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 )
 
 type stubOVPNIssuer struct{}

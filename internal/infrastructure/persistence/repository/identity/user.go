@@ -7,9 +7,9 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/goairix/openvpn/internal/domain"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	idrepo "github.com/goairix/openvpn/internal/domain/identity/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 )
 

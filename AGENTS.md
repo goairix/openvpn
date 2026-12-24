@@ -14,7 +14,12 @@
 
 - 默认在主仓库检出中工作。只有用户明确要求时，才可创建或使用 Git worktree。
 
-- 入口放在 `cmd/openvpn-admin` 和 `cmd/openvpn-gateway`，业务逻辑放在 `internal/`，Linux 部署文件放在 `deploy/linux/`。业务状态和仓储契约放在 `internal/domain`，用例放在 `internal/application`，SQL 实现在 `internal/store`。运行时适配统一放在 `internal/runtime/`，其中 `gateway` 负责双协议发布协调，`vpn` 承载 OpenVPN，`wireguard` 承载 WireGuard。以 `go.mod` 为工具链和依赖的依据，优先复用已有代码和标准库。
+- 入口放在 `cmd/openvpn-admin` 和 `cmd/openvpn-gateway`，业务逻辑按四层 DDD 组织在 `internal/`，Linux 部署文件放在 `deploy/linux/`：
+  - `internal/domain/{shared,identity,auth,network,access,credential,gateway,observability}`：纯领域模型、值对象、领域错误、领域服务与仓储/端口契约（不依赖 HTTP、SQL、外部 SDK 或外层包）。
+  - `internal/application/{identity,auth,network,access,credential,gateway,observability}`：用例编排、DTO 与应用服务。
+  - `internal/interfaces/http/{router,middleware,handler,dto}`：薄 HTTP 路由、Realm/CSRF/RBAC 中间件与响应映射。
+  - `internal/infrastructure/`：`persistence/{store,uow,repository}` 承载 SQLite/PostgreSQL 与原子策略快照工作单元，`adapter/` 实现出站端口，`server/http/` 承载 HTTPS/TLS 热重载与 Metrics 服务，`runtime/{firewall,coordinator,vpn,wireguard,instance}` 承载 Linux 数据面与网关协调，`pkg/` 承载底层加解密/OIDC/LDAP/Webhook/凭证工具。
+  - `internal/di/`：使用 `google/wire` 管理控制面依赖装配与启动回滚/优雅关闭生命周期；修改 Wire 装配后执行 `make wire` 并提交 `internal/di/wire_gen.go`。`internal/arch_test.go` 强制校验分层边界。以 `go.mod` 为工具链和依赖的依据，优先复用已有代码和标准库。
 - 管理端源码放在 `web/`，通过同源 `/api/` 调用 Go 后端。会话、权限及请求校验由后端执行。模块权限在每次请求重新读取，默认拒绝未映射接口，响应按模块裁剪；不得仅隐藏前端菜单。保留至少一个可用的本地超级管理员。提交前端依赖锁文件，构建产物随部署交付。
 - 遵守 Go 代码规范和仓库现有风格。重要的字段、变量、常量和枚举项应注明其业务含义、单位、取值或约束。复杂逻辑应说明设计原因、关键顺序和边界条件。修改行为时同步更新相关注释。
 - 管理后台以普通账号运行。网关执行进程通过权限受限的本机 Unix Socket 接收结构化请求，只执行预定义操作。校验请求中的实例、地址和版本，禁止将外部输入拼接为 Shell 命令。
@@ -26,7 +31,7 @@
 
 ## 验证与交付
 
-- 修改 Go 代码后运行 `gofmt` 和受影响包的测试。相关入口具备后，交付前运行 `go test ./...`、`go vet ./...` 和 `go build ./cmd/openvpn-admin ./cmd/openvpn-gateway`。涉及并发状态的改动运行对应包的 `go test -race`。
+- 修改 Go 代码后运行 `gofmt` 和受影响包的测试；修改 `internal/di/` 装配后运行 `make wire`。相关入口具备后，交付前运行 `go test ./...`、`go vet ./...` 和 `go build ./cmd/openvpn-admin ./cmd/openvpn-gateway`。涉及并发状态的改动运行对应包的 `go test -race`。
 - 修改管理端后运行 `npm --prefix web ci` 和 `npm --prefix web run build`，验证受影响的页面流程。
 - 网关、隧道地址绑定或撤权逻辑变更，应在隔离的 Linux 环境验证。在线撤权验收以网关确认新策略为界，已有 TCP 和 UDP 流量的后续报文应被拦截，同一 VPN 会话仍能访问其他已授权资源。
 - 文档改动核对链接、范围和验收条件。交付说明列出实际运行的检查及仍待验证的事项。

@@ -5,11 +5,11 @@ import (
 	"context"
 	"time"
 
-	"github.com/goairix/openvpn/internal/auth"
-	"github.com/goairix/openvpn/internal/domain"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsport "github.com/goairix/openvpn/internal/domain/observability/port"
-	"github.com/goairix/openvpn/internal/notify"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/auth"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 )
 
 // WebhookDispatcherAdapter adapts *notify.Dispatcher to domain/observability/port.AlertDispatcher.

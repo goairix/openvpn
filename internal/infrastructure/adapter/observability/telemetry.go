@@ -8,11 +8,11 @@ import (
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
-	"github.com/goairix/openvpn/internal/domain"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
 	gwrepo "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	gwsvc "github.com/goairix/openvpn/internal/domain/gateway/service"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 )
 

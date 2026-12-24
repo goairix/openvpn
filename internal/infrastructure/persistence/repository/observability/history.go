@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/goairix/openvpn/internal/domain"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsrepo "github.com/goairix/openvpn/internal/domain/observability/repository"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
 // SessionHistoryRepository adapts domain.SessionHistoryStore to domain/observability/repository.SessionHistoryRepository.

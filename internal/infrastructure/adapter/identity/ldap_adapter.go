@@ -3,9 +3,9 @@ package identity
 import (
 	"context"
 
-	"github.com/goairix/openvpn/internal/directory"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	idport "github.com/goairix/openvpn/internal/domain/identity/port"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/directory"
 )
 
 type ldapAdapter struct{}

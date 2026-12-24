@@ -7,15 +7,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goairix/openvpn/internal/domain"
 	neterr "github.com/goairix/openvpn/internal/domain/network/errors"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
 	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 func TestSiteMappingPortReservedUntilConfirmedDeletion(t *testing.T) {

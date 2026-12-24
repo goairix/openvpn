@@ -7,11 +7,11 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/goairix/openvpn/internal/directory"
-	"github.com/goairix/openvpn/internal/domain"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	idrepo "github.com/goairix/openvpn/internal/domain/identity/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/directory"
 )
 
 // DirectoryRepository implements domain/identity/repository.DirectoryRepository over PolicyCommitter.

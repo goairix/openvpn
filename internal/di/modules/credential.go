@@ -3,16 +3,16 @@ package modules
 import (
 	"github.com/google/wire"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
 	credapp "github.com/goairix/openvpn/internal/application/credential/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
-	"github.com/goairix/openvpn/internal/credential"
 	credport "github.com/goairix/openvpn/internal/domain/credential/port"
 	credadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/credential"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 	credhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/credential"
-	"github.com/goairix/openvpn/internal/runtime/vpn"
-	"github.com/goairix/openvpn/internal/runtime/wireguard"
 )
 
 // ProvideLegacyCredentialEngine wires the gateway-backed PKI/WireGuard credential issuer with a

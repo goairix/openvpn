@@ -8,16 +8,16 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/goairix/openvpn/internal/directory"
-	"github.com/goairix/openvpn/internal/domain"
 	iderr "github.com/goairix/openvpn/internal/domain/identity/errors"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
 	idrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/identity"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/secretbox"
-	"github.com/goairix/openvpn/internal/store"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/directory"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/secretbox"
 )
 
 type blockingLDAPSource struct {

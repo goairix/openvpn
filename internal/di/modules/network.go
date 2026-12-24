@@ -5,20 +5,20 @@ import (
 
 	"github.com/google/wire"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepoContract "github.com/goairix/openvpn/internal/domain/network/repository"
 	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
-	dataplane "github.com/goairix/openvpn/internal/gateway"
 	netadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/network"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/instance"
+	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
-	"github.com/goairix/openvpn/internal/runtime/vpn"
 )
 
 // ProvideNetworkRepository constructs the network persistence repository.

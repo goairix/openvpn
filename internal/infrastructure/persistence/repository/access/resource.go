@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/goairix/openvpn/internal/domain"
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	accessrepo "github.com/goairix/openvpn/internal/domain/access/repository"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 )
 

@@ -8,8 +8,8 @@ import (
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	gwmodel "github.com/goairix/openvpn/internal/domain/gateway/model"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
-	legacygw "github.com/goairix/openvpn/internal/gateway"
 	gwrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/gateway"
+	legacygw "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 )
 
 // RawGatewayClient matches the Unix socket client methods implemented by internal/gateway.Client.

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/goairix/openvpn/internal/domain"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsrepo "github.com/goairix/openvpn/internal/domain/observability/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 )
 

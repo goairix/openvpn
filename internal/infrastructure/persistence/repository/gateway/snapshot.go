@@ -4,10 +4,10 @@ package gateway
 import (
 	"context"
 
-	"github.com/goairix/openvpn/internal/domain"
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	gwrepo "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
 // SnapshotBackend is the minimal storage backend needed to read and prune policy snapshots.

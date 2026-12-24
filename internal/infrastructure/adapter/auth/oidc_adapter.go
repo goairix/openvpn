@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	legacyauth "github.com/goairix/openvpn/internal/auth"
 	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	authport "github.com/goairix/openvpn/internal/domain/auth/port"
+	legacyauth "github.com/goairix/openvpn/internal/infrastructure/pkg/auth"
 )
 
 // OIDCAdapter adapts *legacyauth.OIDCClient to domain/auth/port.OIDCProvider.

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goairix/openvpn/internal/directory"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/directory"
 )
 
 // AdminConfig holds all validated startup settings for the openvpn-admin control-plane application.

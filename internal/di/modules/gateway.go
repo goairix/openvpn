@@ -6,25 +6,25 @@ import (
 
 	"github.com/google/wire"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
-	"github.com/goairix/openvpn/internal/credential"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
 	gwrepoContract "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	gwsvc "github.com/goairix/openvpn/internal/domain/gateway/service"
-	dataplane "github.com/goairix/openvpn/internal/gateway"
 	gwadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/gateway"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	gwrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/gateway"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
+	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
+	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 	gwhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/gateway"
-	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
-	"github.com/goairix/openvpn/internal/runtime/vpn"
-	"github.com/goairix/openvpn/internal/runtime/wireguard"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 // ProvidePolicySnapshotRepository binds the SQL store to gateway PolicySnapshotRepository.

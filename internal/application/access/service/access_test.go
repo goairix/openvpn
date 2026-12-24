@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/application/access/dto/command"
-	"github.com/goairix/openvpn/internal/domain"
 	accesserr "github.com/goairix/openvpn/internal/domain/access/errors"
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
 	accessrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/access"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 func setupAccessTestEnv(t *testing.T) (*ResourceService, *GrantService, *SimulateService, *store.Store) {

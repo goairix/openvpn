@@ -5,9 +5,9 @@ import (
 	"slices"
 
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
-	"github.com/goairix/openvpn/internal/domain"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
-	"github.com/goairix/openvpn/internal/instance"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
 )
 
 type openVPNNormalizer struct{}

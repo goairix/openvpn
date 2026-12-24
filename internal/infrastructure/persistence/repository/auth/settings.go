@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/goairix/openvpn/internal/directory"
-	"github.com/goairix/openvpn/internal/domain"
 	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	authrepo "github.com/goairix/openvpn/internal/domain/auth/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/directory"
 )
 
 // AuditRecorder appends read-side auth audit events (e.g. mfa.enable, oidc.login).

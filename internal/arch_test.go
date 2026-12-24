@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,20 +12,47 @@ import (
 
 const modulePrefix = "github.com/goairix/openvpn/"
 
-// TestDDDLayerBoundaries enforces strict DDD import directions across all refactored packages
-// under internal/domain/*, internal/application/*, and internal/interfaces/*.
-// Legacy root packages (internal/domain/*.go, internal/application/*.go, internal/admin/*) are
-// excluded during the strangler-fig transition and removed in Phase 3 Stage 5.
+// TestDDDLayerBoundaries enforces strict DDD directory structure and import directions
+// across the entire internal/ tree with zero legacy exceptions.
 func TestDDDLayerBoundaries(t *testing.T) {
+	allowedTopDirs := map[string]bool{
+		"domain":         true,
+		"application":    true,
+		"infrastructure": true,
+		"interfaces":     true,
+		"di":             true,
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read internal/: %v", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			if !allowedTopDirs[entry.Name()] {
+				t.Errorf("unexpected legacy directory internal/%s; only {domain, application, infrastructure, interfaces, di} are allowed", entry.Name())
+			}
+		}
+	}
+
+	// Ensure no flat legacy Go files remain directly under internal/domain/ or internal/application/.
+	for _, rootDir := range []string{"domain", "application"} {
+		subEntries, err := os.ReadDir(rootDir)
+		if err != nil {
+			t.Fatalf("read internal/%s: %v", rootDir, err)
+		}
+		for _, entry := range subEntries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
+				t.Errorf("unexpected root Go file internal/%s/%s; code must live in bounded-context subdirectories", rootDir, entry.Name())
+			}
+		}
+	}
+
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(".", func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		rel := filepath.ToSlash(path)
@@ -52,11 +80,9 @@ func TestDDDLayerBoundaries(t *testing.T) {
 
 func classifyDDDLayer(rel string) string {
 	switch {
-	case strings.HasPrefix(rel, "domain/") && strings.Count(rel, "/") >= 2:
-		// Only refactored domain/<context>/... subpackages; legacy internal/domain/*.go has depth 1.
+	case strings.HasPrefix(rel, "domain/"):
 		return "domain"
-	case strings.HasPrefix(rel, "application/") && strings.Count(rel, "/") >= 2:
-		// Only refactored application/<module>/... subpackages; legacy internal/application/*.go has depth 1.
+	case strings.HasPrefix(rel, "application/"):
 		return "application"
 	case strings.HasPrefix(rel, "interfaces/"):
 		return "interfaces"
@@ -72,9 +98,6 @@ func checkImportForbidden(layer, imp string) string {
 			"net/http":                   "domain layer must not depend on HTTP transport",
 			"database/sql":               "domain layer must not depend on SQL drivers",
 			"github.com/go-ldap/ldap/v3": "domain layer must not depend on LDAP SDK",
-			"github.com/goairix/openvpn/internal/gateway": "domain layer must not depend on gateway runtime",
-			"github.com/goairix/openvpn/internal/store":   "domain layer must not depend on persistence store",
-			"github.com/goairix/openvpn/internal/admin":   "domain layer must not depend on HTTP admin package",
 		}
 		if reason, ok := forbiddenExact[imp]; ok {
 			return reason
@@ -98,8 +121,6 @@ func checkImportForbidden(layer, imp string) string {
 			modulePrefix + "internal/interfaces/",
 			modulePrefix + "internal/infrastructure/",
 			modulePrefix + "internal/di",
-			modulePrefix + "internal/admin",
-			modulePrefix + "internal/store",
 		}
 		for _, p := range forbiddenPrefixes {
 			if strings.HasPrefix(imp, p) || imp == strings.TrimSuffix(p, "/") {
@@ -111,13 +132,12 @@ func checkImportForbidden(layer, imp string) string {
 			return "interfaces layer must not access SQL directly"
 		}
 		forbiddenPrefixes := []string{
-			modulePrefix + "internal/infrastructure/persistence/",
-			modulePrefix + "internal/infrastructure/runtime/",
-			modulePrefix + "internal/store",
+			modulePrefix + "internal/infrastructure/",
+			modulePrefix + "internal/di",
 		}
 		for _, p := range forbiddenPrefixes {
 			if strings.HasPrefix(imp, p) || imp == strings.TrimSuffix(p, "/") {
-				return "interfaces layer must call application services, not persistence or runtime implementations"
+				return "interfaces layer must call application services, not infrastructure or DI implementations"
 			}
 		}
 	}

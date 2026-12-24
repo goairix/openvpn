@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/goairix/openvpn/internal/gateway"
+	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 )
 
 // wireGuardInterface is the main WireGuard interface in the gateway firewall.

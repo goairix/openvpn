@@ -4,8 +4,8 @@ package auth
 import (
 	"time"
 
-	legacyauth "github.com/goairix/openvpn/internal/auth"
 	authport "github.com/goairix/openvpn/internal/domain/auth/port"
+	legacyauth "github.com/goairix/openvpn/internal/infrastructure/pkg/auth"
 )
 
 type totpAdapter struct{}

@@ -4,14 +4,14 @@ import (
 	"context"
 	"slices"
 
-	"github.com/goairix/openvpn/internal/domain"
 	gwmodel "github.com/goairix/openvpn/internal/domain/gateway/model"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
-	"github.com/goairix/openvpn/internal/runtime/vpn"
-	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 )
 
 // AuditRecorder appends audit entries for gateway runtime actions.

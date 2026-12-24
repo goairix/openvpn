@@ -6,13 +6,13 @@ import (
 	"slices"
 	"time"
 
-	legacycred "github.com/goairix/openvpn/internal/credential"
-	"github.com/goairix/openvpn/internal/domain"
 	crederr "github.com/goairix/openvpn/internal/domain/credential/errors"
 	credmodel "github.com/goairix/openvpn/internal/domain/credential/model"
 	credport "github.com/goairix/openvpn/internal/domain/credential/port"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	legacycred "github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
 )
 
 // AuditRecorder appends read-side credential download audit records.

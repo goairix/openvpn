@@ -3,18 +3,18 @@ package provider
 import (
 	"sync"
 
-	"github.com/goairix/openvpn/internal/auth"
 	authsvc "github.com/goairix/openvpn/internal/domain/auth/service"
 	idport "github.com/goairix/openvpn/internal/domain/identity/port"
 	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
-	dataplane "github.com/goairix/openvpn/internal/gateway"
 	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
-	"github.com/goairix/openvpn/internal/notify"
-	"github.com/goairix/openvpn/internal/runtime/vpn"
-	"github.com/goairix/openvpn/internal/runtime/wireguard"
-	"github.com/goairix/openvpn/internal/secretbox"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/auth"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/secretbox"
+	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 )
 
 // ProvideMutationLock creates the shared control-plane mutation mutex coordinating API mutations,

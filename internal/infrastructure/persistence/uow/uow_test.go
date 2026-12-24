@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goairix/openvpn/internal/domain"
-	"github.com/goairix/openvpn/internal/store"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 )
 
 func TestPolicyCommitterRollbackOnError(t *testing.T) {

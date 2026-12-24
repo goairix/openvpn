@@ -9,7 +9,6 @@ import (
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
-	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/di/provider"
 	idport "github.com/goairix/openvpn/internal/domain/identity/port"
 	idrepoContract "github.com/goairix/openvpn/internal/domain/identity/repository"
@@ -18,6 +17,7 @@ import (
 	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
 	idrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/identity"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
 	idhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
 )
 

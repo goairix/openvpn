@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 
-	"github.com/goairix/openvpn/internal/domain"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 )
 
 //go:embed install.ps1 forwarding.ps1 README.txt
@@ -27,7 +27,7 @@ type Config struct {
 
 // Bundle returns a private archive for immediate authenticated download; callers must prohibit caching.
 func Bundle(profile string, config Config) ([]byte, error) {
-	if !domain.ValidDeploymentID(config.DeploymentID) || (config.AccessMode != "lan" && config.AccessMode != "tunnel") || !domain.ValidWireGuardKey(config.PublicKey) {
+	if !valueobject.ValidDeploymentID(config.DeploymentID) || (config.AccessMode != "lan" && config.AccessMode != "tunnel") || !valueobject.ValidWireGuardKey(config.PublicKey) {
 		return nil, fmt.Errorf("invalid node metadata")
 	}
 	ip, err := netip.ParseAddr(config.TunnelAddress)

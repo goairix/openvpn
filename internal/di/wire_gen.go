@@ -36,14 +36,14 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	if err != nil {
 		return nil, err
 	}
-	applicationService, err := provider.ProvideManagementService(ctx, store, initialAdminPassword)
+	facadeService, err := provider.ProvideManagementService(ctx, store, initialAdminPassword)
 	if err != nil {
 		return nil, err
 	}
-	policyCommitter := provider.ProvidePolicyCommitter(applicationService)
+	policyCommitter := provider.ProvidePolicyCommitter(facadeService)
 	userRepository := modules.ProvideUserRepository(policyCommitter)
 	defaultLDAPConfig := provider.ProvideDefaultLDAP(cfg)
-	authSettingsRepository := modules.ProvideAuthSettingsRepository(policyCommitter, applicationService, defaultLDAPConfig)
+	authSettingsRepository := modules.ProvideAuthSettingsRepository(policyCommitter, facadeService, defaultLDAPConfig)
 	policyUnitOfWork := provider.ProvidePolicyUnitOfWork(policyCommitter)
 	sessionRepository := modules.ProvideSessionRepository(store)
 	idGenerator := provider.ProvideIDGenerator()
@@ -77,7 +77,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	publishCoordinator := modules.ProvidePublishCoordinator(policySnapshotRepository, gatewayTransport, revocationPlanner, historyMetricsService, alertService)
 	vpnClient := provider.ProvideVPNClient(client)
 	wireguardClient := provider.ProvideWireGuardClient(client)
-	credentialService := modules.ProvideLegacyCredentialEngine(applicationService, vpnClient, wireguardClient, publishCoordinator)
+	credentialService := modules.ProvideLegacyCredentialEngine(facadeService, vpnClient, wireguardClient, publishCoordinator)
 	mutex := provider.ProvideMutationLock()
 	directoryService := modules.ProvideDirectoryService(directoryRepository, userRepository, policyUnitOfWork, directorySyncPlanner, ldapSource, secretCipher, clock, sessionService, mfaService, publishCoordinator, credentialService, alertService, mutex)
 	authFlowService := modules.ProvideAuthFlowService(userRepository, authSettingsRepository, policyUnitOfWork, sessionService, mfaService, loginGuard, passwordPolicyService, passwordHasher, directoryService, idGenerator, clock)
@@ -108,7 +108,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	grantHandler := access.NewGrantHandler(grantService)
 	simulateService := modules.ProvideSimulateService(grantRepository, publishCoordinator, clock)
 	simulateHandler := access.NewSimulateHandler(simulateService)
-	repository := modules.ProvideNetworkRepository(policyCommitter, applicationService)
+	repository := modules.ProvideNetworkRepository(policyCommitter, facadeService)
 	networkConfigRepository := modules.ProvideNetworkConfigRepository(repository)
 	openVPNConfigNormalizer := modules.ProvideOpenVPNNormalizer()
 	openVPNRuntimeConfigPort := modules.ProvideOpenVPNRuntimePort(client, vpnClient)
@@ -121,7 +121,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	siteService := service4.NewSiteService(siteRepository, networkConfigRepository, topologyValidator, policyUnitOfWork, idGenerator)
 	siteHandler := network.NewSiteHandler(siteService)
 	credentialBackend := modules.ProvideCredentialBackend(credentialService)
-	deviceReadRepository := modules.ProvideDeviceReadRepository(policyCommitter, applicationService, vpnClient)
+	deviceReadRepository := modules.ProvideDeviceReadRepository(policyCommitter, facadeService, vpnClient)
 	deviceService := service5.NewDeviceService(credentialBackend, deviceReadRepository)
 	deviceHandler := credential.NewDeviceHandler(deviceService)
 	windowsBundleBuilder := modules.ProvideWindowsBundleBuilder()
@@ -129,11 +129,11 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	siteCredentialHandler := credential.NewSiteCredentialHandler(siteCredentialService)
 	publishHandler := gateway.NewPublishHandler(publishCoordinator)
 	runtimeQueryPort := modules.ProvideRuntimeQueryPort(client, vpnClient, wireguardClient)
-	runtimeReadRepository := modules.ProvideRuntimeReadRepository(policyCommitter, applicationService)
+	runtimeReadRepository := modules.ProvideRuntimeReadRepository(policyCommitter, facadeService)
 	reconcileCollaborators := modules.ProvideReconcileCollaborators(mutex, sessionService, mfaService, openVPNConfigService, grantService, credentialService, alertService)
 	runtimeService := service6.NewRuntimeService(runtimeQueryPort, runtimeReadRepository, publishCoordinator, reconcileCollaborators)
 	runtimeHandler := gateway.NewRuntimeHandler(runtimeService)
-	auditRepository := modules.ProvideAuditRepository(applicationService)
+	auditRepository := modules.ProvideAuditRepository(facadeService)
 	auditFormatter := modules.ProvideAuditFormatter()
 	auditService := service2.NewAuditService(auditRepository, auditFormatter)
 	auditHandler := observability.NewAuditHandler(auditService)

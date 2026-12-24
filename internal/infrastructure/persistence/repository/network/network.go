@@ -7,10 +7,10 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/goairix/openvpn/internal/domain"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepo "github.com/goairix/openvpn/internal/domain/network/repository"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 )
 

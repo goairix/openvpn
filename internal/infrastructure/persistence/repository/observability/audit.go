@@ -5,9 +5,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/goairix/openvpn/internal/domain"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsrepo "github.com/goairix/openvpn/internal/domain/observability/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
 // AuditBackend is the minimal storage backend needed by the audit repository during incremental migration.

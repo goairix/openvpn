@@ -3,10 +3,8 @@ package modules
 import (
 	"github.com/google/wire"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
-	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/di/provider"
 	authport "github.com/goairix/openvpn/internal/domain/auth/port"
 	authrepoContract "github.com/goairix/openvpn/internal/domain/auth/repository"
@@ -16,11 +14,13 @@ import (
 	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
 	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	authrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/auth"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/auth"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	"github.com/goairix/openvpn/internal/interfaces/http/middleware"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 // ProvideSessionRepository binds the SQL store to auth SessionRepository.

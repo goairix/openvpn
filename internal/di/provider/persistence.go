@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 // ProvideStore opens the configured SQLite or PostgreSQL database and binds its Close to owner.

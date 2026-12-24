@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/application/observability/dto/command"
-	"github.com/goairix/openvpn/internal/domain"
 	obserr "github.com/goairix/openvpn/internal/domain/observability/errors"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsservice "github.com/goairix/openvpn/internal/domain/observability/service"
@@ -17,9 +16,10 @@ import (
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/secretbox"
-	"github.com/goairix/openvpn/internal/store"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/secretbox"
 )
 
 type stubDispatcher struct {

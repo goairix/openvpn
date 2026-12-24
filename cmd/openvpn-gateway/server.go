@@ -8,10 +8,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/goairix/openvpn/internal/gateway"
-	gatewayruntime "github.com/goairix/openvpn/internal/runtime/gateway"
-	"github.com/goairix/openvpn/internal/runtime/vpn"
-	"github.com/goairix/openvpn/internal/runtime/wireguard"
+	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
+	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 )
 
 func serve(iface, socket, instanceDir, publicHost string) error {

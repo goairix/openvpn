@@ -1,0 +1,360 @@
+// Package gateway applies and verifies IPv4 access policies on the VPN host.
+package firewall
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+)
+
+type DevicePolicy = domain.DevicePolicy
+type Snapshot = domain.Snapshot
+
+// RuntimeStatus confirms the protocol adapters at the same policy generation.
+type RuntimeStatus struct {
+	Version uint64
+	Digest  string
+	Pending bool
+}
+
+// PolicyStatus identifies the rules active in the kernel.
+type PolicyStatus struct {
+	Runtime  *RuntimeStatus `json:",omitempty"`
+	Version  uint64
+	Digest   string
+	Isolated []netip.Addr
+	// Blocked marks startup rules that retain a version without allowing VPN traffic.
+	Blocked bool
+	// ConfigPaused reports the independent forwarding barrier used during configuration changes.
+	ConfigPaused bool
+}
+
+// Firewall serializes changes to the managed nftables table on one gateway.
+type Firewall struct {
+	// PrepareRuntime/CompleteRuntime coordinate route files while the versioned policy lock is held.
+	PrepareRuntime  func(context.Context, Snapshot) (bool, error)
+	CompleteRuntime func(context.Context) error
+	ReadRuntime     func(context.Context) (RuntimeStatus, error)
+	mu              sync.Mutex
+	interfaces      Interfaces
+}
+
+// NewFirewall binds one policy executor to both managed protocol interfaces.
+func NewFirewall(interfaces Interfaces) (*Firewall, error) {
+	if err := interfaces.Validate(); err != nil {
+		return nil, err
+	}
+	return &Firewall{interfaces: interfaces}, nil
+}
+
+// Bootstrap installs the default-deny table before OpenVPN can forward traffic.
+func (f *Firewall) Bootstrap(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, exists, err := readPolicy(ctx)
+	if err != nil || exists {
+		return err
+	}
+	batch, _, err := PolicyBatch(f.interfaces, Snapshot{}, false)
+	if err != nil {
+		return err
+	}
+	_, err = runNFT(ctx, batch, "-f", "-")
+	return err
+}
+
+// BlockOnStart restores default deny while preserving the last accepted version.
+func (f *Firewall) BlockOnStart(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	status, exists, err := readPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		batch, _, err := PolicyBatch(f.interfaces, Snapshot{}, false)
+		if err != nil {
+			return err
+		}
+		_, err = runNFT(ctx, batch, "-f", "-")
+		return err
+	}
+
+	batch := fmt.Sprintf("add chain inet %s startup_block { type filter hook forward priority -20; policy accept; %s }\n", managedTable, f.interfaces.drops())
+	if status.Blocked {
+		batch = "delete chain inet " + managedTable + " startup_block\n" + batch
+	}
+	_, err = runNFT(ctx, batch, "-f", "-")
+	return err
+}
+
+// ReadPolicy returns the version and digest from the active rules.
+func (f *Firewall) ReadPolicy(ctx context.Context) (PolicyStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	status, exists, err := readPolicy(ctx)
+	if err == nil && !exists {
+		return status, fmt.Errorf("managed firewall table missing")
+	}
+	if err == nil {
+		status = f.withRuntime(ctx, status)
+	}
+	return status, err
+}
+
+func (f *Firewall) withRuntime(ctx context.Context, status PolicyStatus) PolicyStatus {
+	if f.ReadRuntime != nil {
+		runtime, err := f.ReadRuntime(ctx)
+		if err != nil {
+			runtime.Pending = true
+		}
+		status.Runtime = &runtime
+	}
+	return status
+}
+
+// ApplyPolicy atomically replaces the managed table and verifies the applied version.
+func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicyStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snapshot, _, err := canonicalSnapshot(snapshot)
+	if err != nil {
+		return PolicyStatus{}, err
+	}
+	current, exists, err := readPolicy(ctx)
+	if err != nil {
+		return PolicyStatus{}, err
+	}
+	batch, desired, err := PolicyBatch(f.interfaces, snapshot, exists)
+	if err != nil {
+		return current, err
+	}
+	if exists && (current.Version > desired.Version ||
+		(current.Version == desired.Version && current.Digest != desired.Digest)) {
+		return current, fmt.Errorf("policy version %d conflicts with active version %d", desired.Version, current.Version)
+	}
+	prepared := false
+	if f.PrepareRuntime != nil {
+		prepared, err = f.PrepareRuntime(ctx, snapshot)
+		if err != nil {
+			return current, err
+		}
+	}
+	if exists && current.Version == desired.Version && !current.Blocked && !current.ConfigPaused && !prepared {
+		return f.withRuntime(ctx, current), nil
+	}
+	if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
+		return current, err
+	}
+	actual, exists, err := readPolicy(ctx)
+	if err == nil && (!exists || actual.Version != desired.Version || actual.Digest != desired.Digest || actual.Blocked) {
+		err = fmt.Errorf("unable to confirm policy version %d", desired.Version)
+	}
+	if err == nil && (prepared || current.ConfigPaused || current.Blocked) && f.CompleteRuntime != nil {
+		err = f.CompleteRuntime(ctx)
+		if err == nil {
+			actual, _, err = readPolicy(ctx)
+		}
+	}
+	return f.withRuntime(ctx, actual), err
+}
+
+func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
+	devices := make([]DevicePolicy, len(snapshot.Devices))
+	seen := make(map[netip.Addr]bool, len(devices))
+	if snapshot.Version == 0 && (len(devices) > 0 || len(snapshot.Sites) > 0) {
+		return Snapshot{}, "", fmt.Errorf("bootstrap policy must be empty")
+	}
+	for index, device := range snapshot.Devices {
+		if !device.Protocol.Valid() {
+			return Snapshot{}, "", fmt.Errorf("unknown VPN protocol")
+		}
+		if device.Protocol.Effective() == domain.ProtocolOpenVPN {
+			device.Protocol = ""
+		}
+		if !device.TunnelIP.Is4() || device.TunnelIP.IsUnspecified() || device.TunnelIP.IsMulticast() || seen[device.TunnelIP] {
+			return Snapshot{}, "", fmt.Errorf("invalid or duplicate tunnel address %s", device.TunnelIP)
+		}
+		seen[device.TunnelIP] = true
+		prefixes := make([]netip.Prefix, len(device.Destinations))
+		for i, prefix := range device.Destinations {
+			if !prefix.IsValid() || !prefix.Addr().Is4() {
+				return Snapshot{}, "", fmt.Errorf("invalid destination %s", prefix)
+			}
+			prefixes[i] = prefix.Masked()
+		}
+		slices.SortFunc(prefixes, func(a, b netip.Prefix) int {
+			if comparison := a.Addr().Compare(b.Addr()); comparison != 0 {
+				return comparison
+			}
+			return a.Bits() - b.Bits()
+		})
+		device.Destinations = prefixes[:0]
+		for _, prefix := range prefixes {
+			if len(device.Destinations) == 0 || !device.Destinations[len(device.Destinations)-1].Contains(prefix.Addr()) {
+				device.Destinations = append(device.Destinations, prefix)
+			}
+		}
+		if len(device.PortRules) > 0 {
+			rules := make([]domain.PortDestination, len(device.PortRules))
+			for i, rule := range device.PortRules {
+				if !rule.Prefix.IsValid() || !rule.Prefix.Addr().Is4() {
+					return Snapshot{}, "", fmt.Errorf("invalid port rule destination %s", rule.Prefix)
+				}
+				if err := (domain.PortRule{Protocol: rule.Protocol, From: rule.From, To: rule.To}).Validate(); err != nil {
+					return Snapshot{}, "", err
+				}
+				rule.Prefix = rule.Prefix.Masked()
+				rules[i] = rule
+			}
+			slices.SortFunc(rules, func(a, b domain.PortDestination) int {
+				if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+					return c
+				}
+				if a.Prefix.Bits() != b.Prefix.Bits() {
+					return a.Prefix.Bits() - b.Prefix.Bits()
+				}
+				if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
+					return c
+				}
+				if a.From != b.From {
+					return int(a.From) - int(b.From)
+				}
+				return int(a.To) - int(b.To)
+			})
+			dedup := rules[:0]
+			for _, rule := range rules {
+				if len(dedup) > 0 {
+					last := &dedup[len(dedup)-1]
+					if last.Prefix == rule.Prefix && last.Protocol == rule.Protocol && int(rule.From) <= int(last.To)+1 {
+						if rule.To > last.To {
+							last.To = rule.To
+						}
+						continue
+					}
+				}
+				dedup = append(dedup, rule)
+			}
+			device.PortRules = dedup
+		} else {
+			device.PortRules = nil
+		}
+		devices[index] = device
+	}
+	slices.SortFunc(devices, func(a, b DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })
+	snapshot.Sites = slices.Clone(snapshot.Sites)
+	siteIDs := make(map[string]bool)
+	credentialIDs := make(map[string]bool)
+	var owned []netip.Prefix
+	for i, site := range snapshot.Sites {
+		if !site.Protocol.Valid() {
+			return Snapshot{}, "", fmt.Errorf("unknown site protocol")
+		}
+		if site.Protocol.Effective() == domain.ProtocolOpenVPN {
+			site.Protocol = ""
+		}
+		if !certificateName.MatchString(site.ID) || !certificateName.MatchString(site.DeviceID) || siteIDs[site.ID] || credentialIDs[site.DeviceID] || seen[site.TunnelIP] || !site.TunnelIP.Is4() || site.TunnelIP.IsUnspecified() || site.TunnelIP.IsMulticast() || !site.AccessMode.Valid() || (site.AccessMode.Effective() == domain.SiteAccessLAN && len(site.Prefixes) == 0) || (site.AccessMode == domain.SiteAccessTunnel && (site.Protocol != domain.ProtocolWireGuard || len(site.Prefixes) != 0)) {
+			return Snapshot{}, "", fmt.Errorf("invalid site binding")
+		}
+		siteIDs[site.ID] = true
+		credentialIDs[site.DeviceID] = true
+		seen[site.TunnelIP] = true
+		site.Prefixes = slices.Clone(site.Prefixes)
+		node := domain.Site{Protocol: site.Protocol, AccessMode: site.AccessMode, Prefixes: site.Prefixes, Mappings: site.Mappings, MappingPort: site.MappingPort}
+		if err := node.ValidateMappings(); err != nil {
+			return Snapshot{}, "", err
+		}
+		for _, p := range node.AccessPrefixes() {
+			if !p.IsValid() || !p.Addr().Is4() || p.Bits() == 0 || p != p.Masked() {
+				return Snapshot{}, "", fmt.Errorf("invalid site prefix")
+			}
+			for _, q := range owned {
+				if p.Overlaps(q) {
+					return Snapshot{}, "", fmt.Errorf("overlapping site routes")
+				}
+			}
+			owned = append(owned, p)
+		}
+		slices.SortFunc(site.Prefixes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+		snapshot.Sites[i] = site
+	}
+	for ip := range seen {
+		for _, p := range owned {
+			if p.Contains(ip) {
+				return Snapshot{}, "", fmt.Errorf("site prefix overlaps credential address")
+			}
+		}
+	}
+	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
+	snapshot.Devices = devices
+	if err := normalizeWireGuard(&snapshot); err != nil {
+		return Snapshot{}, "", err
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return Snapshot{}, "", fmt.Errorf("encode policy: %w", err)
+	}
+	digest := sha256.Sum256(data)
+	return snapshot, hex.EncodeToString(digest[:]), nil
+}
+
+// Isolate temporarily denies both directions for affected devices on the observed version.
+func (f *Firewall) Isolate(ctx context.Context, version uint64, ips []netip.Addr) (PolicyStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	current, exists, err := readPolicy(ctx)
+	if err != nil {
+		return current, err
+	}
+	if !exists || current.Version != version {
+		return current, fmt.Errorf("cannot isolate against inactive policy version %d", version)
+	}
+	addresses := make(map[netip.Addr]bool)
+	for _, ip := range append(slices.Clone(current.Isolated), ips...) {
+		if !ip.Is4() {
+			return current, fmt.Errorf("invalid isolation address %s", ip)
+		}
+		addresses[ip] = true
+	}
+	var elements []string
+	for ip := range addresses {
+		elements = append(elements, ip.String())
+	}
+	slices.Sort(elements)
+	if len(elements) > 0 {
+		batch := fmt.Sprintf("flush set inet %s isolated\nadd element inet %s isolated { %s }\n",
+			managedTable, managedTable, strings.Join(elements, ", "))
+		if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
+			return current, err
+		}
+	}
+	actual, exists, err := readPolicy(ctx)
+	if err == nil && (!exists || actual.Version != version || len(actual.Isolated) != len(addresses)) {
+		err = fmt.Errorf("cannot confirm device isolation")
+	}
+	for _, ip := range actual.Isolated {
+		if !addresses[ip] {
+			err = fmt.Errorf("unexpected isolation address %s", ip)
+		}
+	}
+	return actual, err
+}
+
+// SnapshotDigest identifies the normalized contents of a desired policy.
+func SnapshotDigest(snapshot Snapshot) (string, error) {
+	_, digest, err := canonicalSnapshot(snapshot)
+	return digest, err
+}
+
+// ConfigBarrier is for publication callbacks only; ApplyPolicy already holds the firewall lock.
+func (f *Firewall) ConfigBarrier(ctx context.Context, enabled bool) error {
+	return f.configBarrierLocked(ctx, enabled)
+}

@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goairix/openvpn/internal/domain"
 	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	authrepo "github.com/goairix/openvpn/internal/domain/auth/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
 // SessionRepository implements domain/auth/repository.SessionRepository over domain.SessionStore

@@ -1,0 +1,236 @@
+// Package domain contains the management state shared by application use cases.
+package statedoc
+
+import (
+	"net/netip"
+	"time"
+)
+
+// User has a stable internal ID independent of usernames and directory identifiers.
+type User struct {
+	ID          string
+	Username    string
+	DisplayName string
+	// Admin identifies an administrator; module grants determine ordinary administrator access.
+	Admin bool
+	// SuperAdmin bypasses module grants and exclusively controls administrator roles.
+	SuperAdmin bool
+	// Modules contains explicitly granted management capabilities.
+	Modules []Module
+	// Source and ExternalID are empty for locally managed accounts.
+	Source     string
+	ExternalID string
+	Enabled    bool
+	// SourceDisabled holds the last explicit upstream account lock.
+	SourceDisabled bool
+	NeedsReview    bool
+	// Deleted retains the identity while credentials are revoked and prevents directory resurrection.
+	Deleted bool
+	// MustChangePassword restricts a local account until it completes a self-service password change.
+	MustChangePassword bool `json:",omitempty"`
+}
+
+// State is the consistent business view used to build the next policy snapshot.
+type State struct {
+	// NodeVersion triggers a one-time policy refresh for explicit WireGuard identities and export routes.
+	NodeVersion int `json:",omitempty"`
+	// WireGuard is the optional independent IPv4 tunnel instance.
+	WireGuard *WireGuardConfig `json:",omitempty"`
+	// Sites and ResourceSites preserve remote network ownership independently of user accounts.
+	Sites         map[string]Site   `json:",omitempty"`
+	ResourceSites map[string]string `json:",omitempty"`
+	// AccessVersion marks the one-time migration from unrestricted administrators.
+	AccessVersion     int
+	Users             []User
+	Devices           []Device
+	DepartmentParents map[string]string
+	DepartmentNames   map[string]string
+	Groups            map[string]string
+	Memberships       map[string]Membership
+	Resources         map[string]ResourceAddresses
+	ResourcePorts     map[string][]PortRule `json:",omitempty"`
+	Grants            []Grant
+	ResourceNames     map[string]string
+	Instance          *Config
+	// PasswordHashes stores salted local credentials keyed by internal user ID.
+	PasswordHashes map[string]string `json:",omitempty"`
+	// LDAPConfiguration is the stored LDAP settings, including the service bind credential.
+	LDAPConfiguration []byte `json:",omitempty"`
+	// SecurityPolicy holds platform-wide authentication requirements.
+	SecurityPolicy SecurityPolicy `json:",omitempty"`
+	// MaxDevicesPerProtocol caps active named credentials per user per VPN protocol (0 means default 3).
+	MaxDevicesPerProtocol int `json:",omitempty"`
+	// OIDC holds optional OpenID Connect single sign-on provider settings.
+	OIDC *OIDCConfig `json:",omitempty"`
+	// Alerts holds configured outbound webhook alert destinations.
+	Alerts []AlertWebhook `json:",omitempty"`
+}
+
+const (
+	// DefaultMaxDevicesPerProtocol is the per-user per-protocol named device limit when unset.
+	DefaultMaxDevicesPerProtocol = 3
+	// MaxAllowedDevicesPerProtocol bounds administrator configuration of MaxDevicesPerProtocol.
+	MaxAllowedDevicesPerProtocol = 10
+)
+
+// EffectiveMaxDevicesPerProtocol returns the active per-user per-protocol device cap.
+func (s State) EffectiveMaxDevicesPerProtocol() int {
+	if s.MaxDevicesPerProtocol <= 0 {
+		return DefaultMaxDevicesPerProtocol
+	}
+	return s.MaxDevicesPerProtocol
+}
+
+// SecurityPolicy governs global authentication hardening rules.
+type SecurityPolicy struct {
+	// RequireAdminMFA enforces TOTP 2FA enrollment for all administrator accounts.
+	RequireAdminMFA bool `json:",omitempty"`
+}
+
+// OIDCConfig stores OpenID Connect provider settings. EncryptedClientSecret is AES-256-GCM sealed.
+type OIDCConfig struct {
+	Enabled               bool     `json:",omitempty"`
+	DisplayName           string   `json:",omitempty"`
+	IssuerURL             string   `json:",omitempty"`
+	ClientID              string   `json:",omitempty"`
+	EncryptedClientSecret string   `json:",omitempty"`
+	RedirectURL           string   `json:",omitempty"`
+	Scopes                []string `json:",omitempty"`
+	UsernameClaim         string   `json:",omitempty"` // "preferred_username", "email", "sub", or custom claim
+	AllowedSources        []string `json:",omitempty"` // empty = all sources; "local" = local only; or directory source IDs
+}
+
+// AlertEvent identifies one subscribable platform alert category.
+type AlertEvent string
+
+const (
+	AlertPolicyPublishFailed AlertEvent = "policy.publish_failed"
+	AlertDeviceIsolated      AlertEvent = "device.isolated"
+	AlertGatewayUnhealthy    AlertEvent = "gateway.unhealthy"
+	AlertCertExpiring        AlertEvent = "cert.expiring"
+	AlertLDAPSyncFailed      AlertEvent = "ldap.sync_failed"
+	AlertAdminRoleChanged    AlertEvent = "admin.role_changed"
+)
+
+// AlertWebhook configures one outbound webhook notification target.
+type AlertWebhook struct {
+	ID              string       `json:",omitempty"`
+	Name            string       `json:",omitempty"`
+	URL             string       `json:",omitempty"`
+	Format          string       `json:",omitempty"` // generic, feishu, dingtalk, wecom, slack
+	EncryptedSecret string       `json:",omitempty"`
+	Events          []AlertEvent `json:",omitempty"`
+	Enabled         bool         `json:",omitempty"`
+}
+
+// Membership holds internal IDs for one user's directory memberships.
+type Membership struct {
+	Departments []string
+	Groups      []string
+}
+
+// Event records an administrative action without storing credentials.
+type Event struct {
+	At     string
+	Actor  string
+	Action string
+}
+
+// Config holds the administrator-editable OpenVPN settings.
+type Config struct {
+	ListenIP      netip.Addr
+	Port          uint16
+	TunnelNetwork netip.Prefix
+	Routes        []netip.Prefix
+	DNS           []netip.Addr
+	// Protocol selects UDP or TCP for both the listener and exported profiles.
+	Protocol   string
+	PublicHost string
+	// Forwarding selects routed forwarding or IPv4 masquerading.
+	Forwarding  string
+	DNSSearch   []string
+	TLSMinimum  string
+	DataCiphers []string
+	// Timeout and interval values are in seconds.
+	KeepaliveInterval int
+	KeepaliveTimeout  int
+	SessionTimeout    int
+	MaxClients        int
+	// MTU is the tunnel interface size in bytes.
+	MTU int
+}
+
+// SubjectKind identifies the type of principal receiving a resource grant.
+type SubjectKind string
+
+const (
+	// UserSubject grants access directly to a VPN user.
+	UserSubject SubjectKind = "user"
+	// DepartmentSubject grants access to members of the department and its descendants.
+	DepartmentSubject SubjectKind = "department"
+	// GroupSubject grants access to members of a directory group.
+	GroupSubject SubjectKind = "group"
+)
+
+// Grant relates a principal to a resource by stable IDs.
+type Grant struct {
+	Kind       SubjectKind
+	SubjectID  string
+	ResourceID string
+	// ExpiresAt bounds temporary access in UTC; nil represents a permanent grant.
+	ExpiresAt *time.Time `json:",omitempty"`
+}
+
+// SameKey reports whether two grants address the same (Kind, SubjectID, ResourceID) tuple.
+func (g Grant) SameKey(other Grant) bool {
+	return g.Kind == other.Kind && g.SubjectID == other.SubjectID && g.ResourceID == other.ResourceID
+}
+
+// IsExpired reports whether the grant has reached or passed its expiration timestamp.
+func (g Grant) IsExpired(now time.Time) bool {
+	return g.ExpiresAt != nil && !g.ExpiresAt.After(now)
+}
+
+// Device is a user's credential binding and assigned tunnel address.
+type Device struct {
+	// Protocol is empty for legacy OpenVPN identities; PublicKey never contains private key material.
+	Protocol  VPNProtocol `json:",omitempty"`
+	PublicKey string      `json:",omitempty"`
+	// ExportedRoutes is the most recently generated WG route set, not a client import acknowledgement.
+	ExportedRoutes []netip.Prefix `json:",omitempty"`
+	// SiteID marks a site credential; its UserID must remain empty.
+	SiteID   string `json:",omitempty"`
+	UserID   string
+	TunnelIP netip.Addr
+	Enabled  bool
+	ID       string
+	Name     string
+	// AccountProfile identifies the reusable credential issued directly to a user.
+	AccountProfile bool
+	// Pending marks reserved addresses whose credential binding has not completed.
+	Pending bool
+	// DeliveryUntil bounds the time an administrator can retrieve a newly issued profile.
+	DeliveryUntil time.Time
+	// Revoked records completion of both gateway and certificate revocation.
+	Revoked bool
+	// CreatedAt records when this credential binding was issued (optional for legacy devices).
+	CreatedAt time.Time `json:",omitempty"`
+}
+
+// DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
+type DevicePolicy struct {
+	Protocol     VPNProtocol `json:",omitempty"`
+	TunnelIP     netip.Addr
+	Destinations []netip.Prefix
+	PortRules    []PortDestination `json:",omitempty"`
+}
+
+// Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
+type Snapshot struct {
+	WireGuard *WireGuardPolicy `json:",omitempty"`
+	Sites     []SitePolicy     `json:",omitempty"`
+	Version   uint64
+	Devices   []DevicePolicy
+	// NAT applies IPv4 masquerading to authorized tunneled traffic.
+	NAT bool `json:",omitempty"`
+}

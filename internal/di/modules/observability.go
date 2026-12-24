@@ -4,7 +4,6 @@ package modules
 import (
 	"github.com/google/wire"
 
-	legacyapp "github.com/goairix/openvpn/internal/application"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
@@ -15,11 +14,12 @@ import (
 	obsrepoContract "github.com/goairix/openvpn/internal/domain/observability/repository"
 	obssvc "github.com/goairix/openvpn/internal/domain/observability/service"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
+	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
-	"github.com/goairix/openvpn/internal/notify"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 // ProvideAuditRepository constructs the audit log repository over the transactional store facade.

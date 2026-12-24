@@ -6,7 +6,6 @@ import (
 	stderrors "errors"
 	"net/http"
 
-	"github.com/goairix/openvpn/internal/domain"
 	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
 )
 
@@ -40,9 +39,6 @@ func WriteErrorWithCode(w http.ResponseWriter, code string, err error) {
 func statusFromError(err error) int {
 	if err == nil {
 		return http.StatusOK
-	}
-	if stderrors.Is(err, domain.ErrForbidden) {
-		return http.StatusForbidden
 	}
 	var de *sharederr.DomainError
 	if !stderrors.As(err, &de) {

@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
-	"github.com/goairix/openvpn/internal/secretbox"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/secretbox"
 )
 
 type secretCipherAdapter struct {

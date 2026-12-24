@@ -5,14 +5,14 @@ import (
 	"slices"
 	"time"
 
-	"github.com/goairix/openvpn/internal/credential"
-	"github.com/goairix/openvpn/internal/domain"
 	accessrepo "github.com/goairix/openvpn/internal/domain/access/repository"
 	credmodel "github.com/goairix/openvpn/internal/domain/credential/model"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/policy"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
-	"github.com/goairix/openvpn/internal/policy"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/credential"
 )
 
 // PortalViewRepository implements domain/access/repository.PortalViewRepository over PolicyCommitter.

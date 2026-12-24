@@ -14,10 +14,10 @@ import (
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/di/provider"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
-	"github.com/goairix/openvpn/internal/notify"
-	"github.com/goairix/openvpn/internal/store"
 )
 
 // AdminConfig aliases provider.AdminConfig as the public DI startup configuration contract.
@@ -124,7 +124,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 				MetricsAddr: a.Config.MetricsAddr,
 			}
 			if err := httpserver.ServeMetrics(runCtx, lcfg, ln, a.HistoryMetricsHandler.MetricsHandler(a.MetricsToken)); err != nil && runCtx.Err() == nil {
-				fmt.Fprintf(os.Stderr, "metrics server: %v\n", err)
+				_, _ = fmt.Fprintf(os.Stderr, "metrics server: %v\n", err)
 			}
 		}()
 	} else {

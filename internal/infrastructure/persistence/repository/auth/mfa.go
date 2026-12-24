@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/goairix/openvpn/internal/domain"
 	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	authrepo "github.com/goairix/openvpn/internal/domain/auth/repository"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
 // MFARepository adapts domain.MFAStore to domain/auth/repository.MFARepository.

@@ -5,8 +5,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/goairix/openvpn/internal/domain"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 )
 
 type stateCtxKey struct{}
