@@ -198,6 +198,9 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	flowLogRepository := modules.ProvideFlowLogRepository(store, policyCommitter)
 	flowLogService := modules.ProvideFlowLogService(flowLogRepository, policyUnitOfWork, client, clock)
 	flowHandler := observability.NewFlowHandler(flowLogService)
+	dnsLogRepository := modules.ProvideDNSLogRepository(store, policyCommitter)
+	dnsProxyService := modules.ProvideDNSProxyService(dnsLogRepository, policyUnitOfWork, client, clock)
+	dnsProxyHandler := observability.NewDNSProxyHandler(dnsProxyService)
 	anomalyRepository := modules.ProvideAnomalyRepository(store, policyCommitter)
 	anomalyService := modules.ProvideAnomalyService(anomalyRepository, flowLogRepository, policyUnitOfWork, store, alertService, publishCoordinator, geoIPService, idGenerator, clock)
 	anomalyHandler := observability.NewAnomalyHandler(anomalyService)
@@ -208,9 +211,9 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	portalViewRepository := modules.ProvidePortalViewRepository(policyCommitter)
 	portalViewService := modules.ProvidePortalViewService(portalViewRepository, auditService, directoryService, publishCoordinator, deviceService)
 	handler := state.NewHandler(portalViewService)
-	deps := ProvideRouterDeps(cfg, sessionAuthenticator, bearerAuthenticator, mutex, trustedProxies, sessionHandler, apiTokenHandler, webAuthnHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, cloudDirectoryHandler, scimHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, siteHAHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, clusterHandler, auditHandler, alertHandler, syslogHandler, historyMetricsHandler, flowHandler, anomalyHandler, backupHandler, handler)
+	deps := ProvideRouterDeps(cfg, sessionAuthenticator, bearerAuthenticator, mutex, trustedProxies, sessionHandler, apiTokenHandler, webAuthnHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, cloudDirectoryHandler, scimHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, siteHAHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, clusterHandler, auditHandler, alertHandler, syslogHandler, historyMetricsHandler, flowHandler, dnsProxyHandler, anomalyHandler, backupHandler, handler)
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
-	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, metricsToken, metricsListener, owner)
+	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }

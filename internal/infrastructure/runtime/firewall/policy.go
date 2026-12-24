@@ -44,9 +44,11 @@ type Firewall struct {
 	CompleteRuntime func(context.Context) error
 	ReadRuntime     func(context.Context) (RuntimeStatus, error)
 	// ApplyQoS enforces per-device downlink tc shaping after nftables rules are confirmed.
-	ApplyQoS   func(context.Context, Snapshot) error
-	mu         sync.Mutex
-	interfaces Interfaces
+	ApplyQoS func(context.Context, Snapshot) error
+	// ApplyDNSProxy updates the gateway-embedded DNS proxy policy and listeners after nftables rules are confirmed.
+	ApplyDNSProxy func(context.Context, Snapshot) error
+	mu            sync.Mutex
+	interfaces    Interfaces
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -168,6 +170,9 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	}
 	if err == nil && f.ApplyQoS != nil {
 		err = f.ApplyQoS(ctx, snapshot)
+	}
+	if err == nil && f.ApplyDNSProxy != nil {
+		err = f.ApplyDNSProxy(ctx, snapshot)
 	}
 	return f.withRuntime(ctx, actual), err
 }
@@ -291,6 +296,20 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		} else {
 			device.ICMPDestinations = nil
 		}
+		if len(device.AllowedDomains) > 0 {
+			domains := make([]string, 0, len(device.AllowedDomains))
+			for _, raw := range device.AllowedDomains {
+				d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+				if d != "" {
+					domains = append(domains, d)
+				}
+			}
+			slices.Sort(domains)
+			domains = slices.Compact(domains)
+			device.AllowedDomains = domains
+		} else {
+			device.AllowedDomains = nil
+		}
 		devices[index] = device
 	}
 	slices.SortFunc(devices, func(a, b DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })
@@ -341,6 +360,32 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 	snapshot.Devices = devices
 	if err := normalizeWireGuard(&snapshot); err != nil {
 		return Snapshot{}, "", err
+	}
+	if snapshot.DNSProxy != nil {
+		if !snapshot.DNSProxy.Enabled {
+			snapshot.DNSProxy = nil
+		} else {
+			dp := *snapshot.DNSProxy
+			if dp.ListenPort == 0 {
+				dp.ListenPort = 53
+			}
+			dp.Upstreams = slices.Clone(dp.Upstreams)
+			dp.PrivateDomains = slices.Clone(dp.PrivateDomains)
+			for i, d := range dp.PrivateDomains {
+				dp.PrivateDomains[i] = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
+			}
+			slices.Sort(dp.PrivateDomains)
+			dp.PrivateDomains = slices.Compact(dp.PrivateDomains)
+			dp.TunnelGateways = slices.Clone(dp.TunnelGateways)
+			for _, gw := range dp.TunnelGateways {
+				if !gw.IsValid() || gw.IsUnspecified() || gw.IsMulticast() {
+					return Snapshot{}, "", fmt.Errorf("invalid DNS proxy tunnel gateway %s", gw)
+				}
+			}
+			slices.SortFunc(dp.TunnelGateways, func(a, b netip.Addr) int { return a.Compare(b) })
+			dp.TunnelGateways = slices.Compact(dp.TunnelGateways)
+			snapshot.DNSProxy = &dp
+		}
 	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {

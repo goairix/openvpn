@@ -3,6 +3,7 @@ package gateway
 
 import (
 	"context"
+	"net/netip"
 
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
 	gwrepo "github.com/goairix/openvpn/internal/domain/gateway/repository"
@@ -61,6 +62,16 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 		Version:       snap.Version,
 		NAT:           snap.NAT,
 		FlowAuditMode: snap.FlowAuditMode,
+	}
+	if snap.DNSProxy != nil {
+		out.DNSProxy = &accessmodel.DNSProxyPolicy{
+			Enabled:              snap.DNSProxy.Enabled,
+			ListenPort:           snap.DNSProxy.ListenPort,
+			Upstreams:            append([]string(nil), snap.DNSProxy.Upstreams...),
+			PrivateDomains:       append([]string(nil), snap.DNSProxy.PrivateDomains...),
+			EnforceAuthorization: snap.DNSProxy.EnforceAuthorization,
+			TunnelGateways:       append([]netip.Addr(nil), snap.DNSProxy.TunnelGateways...),
+		}
 	}
 	if snap.WireGuard != nil {
 		var mp *valueobject.UDPPortRange
@@ -154,6 +165,7 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				Destinations:     d.Destinations,
 				PortRules:        portRules,
 				ICMPDestinations: d.ICMPDestinations,
+				AllowedDomains:   append([]string(nil), d.AllowedDomains...),
 				DownlinkKbps:     d.DownlinkKbps,
 				UplinkKbps:       d.UplinkKbps,
 			}
@@ -168,6 +180,16 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 		Version:       snap.Version,
 		NAT:           snap.NAT,
 		FlowAuditMode: snap.FlowAuditMode,
+	}
+	if snap.DNSProxy != nil {
+		out.DNSProxy = &domain.DNSProxyPolicy{
+			Enabled:              snap.DNSProxy.Enabled,
+			ListenPort:           snap.DNSProxy.ListenPort,
+			Upstreams:            append([]string(nil), snap.DNSProxy.Upstreams...),
+			PrivateDomains:       append([]string(nil), snap.DNSProxy.PrivateDomains...),
+			EnforceAuthorization: snap.DNSProxy.EnforceAuthorization,
+			TunnelGateways:       append([]netip.Addr(nil), snap.DNSProxy.TunnelGateways...),
+		}
 	}
 	if snap.WireGuard != nil {
 		var mp *domain.UDPPortRange
@@ -261,6 +283,7 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				Destinations:     d.Destinations,
 				PortRules:        portRules,
 				ICMPDestinations: d.ICMPDestinations,
+				AllowedDomains:   append([]string(nil), d.AllowedDomains...),
 				DownlinkKbps:     d.DownlinkKbps,
 				UplinkKbps:       d.UplinkKbps,
 			}

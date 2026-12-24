@@ -15,8 +15,19 @@ type DevicePolicy struct {
 	Destinations     []netip.Prefix
 	PortRules        []valueobject.PortDestination `json:",omitempty"`
 	ICMPDestinations []netip.Prefix                `json:",omitempty"`
+	AllowedDomains   []string                      `json:",omitempty"`
 	DownlinkKbps     uint32                        `json:",omitempty"`
 	UplinkKbps       uint32                        `json:",omitempty"`
+}
+
+// DNSProxyPolicy carries compiled gateway-embedded DNS proxy settings in a policy snapshot.
+type DNSProxyPolicy struct {
+	Enabled              bool         `json:",omitempty"`
+	ListenPort           uint16       `json:",omitempty"`
+	Upstreams            []string     `json:",omitempty"`
+	PrivateDomains       []string     `json:",omitempty"`
+	EnforceAuthorization bool         `json:",omitempty"`
+	TunnelGateways       []netip.Addr `json:",omitempty"`
 }
 
 // SitePolicy describes an active dedicated access node and its advertised/mapped networks.
@@ -57,8 +68,9 @@ type PolicySnapshot struct {
 	Sites         []SitePolicy     `json:",omitempty"`
 	Version       uint64
 	Devices       []DevicePolicy
-	NAT           bool   `json:",omitempty"`
-	FlowAuditMode string `json:",omitempty"`
+	NAT           bool            `json:",omitempty"`
+	FlowAuditMode string          `json:",omitempty"`
+	DNSProxy      *DNSProxyPolicy `json:",omitempty"`
 }
 
 // SimulationUser holds user identity and lifecycle attributes for read-only policy simulation.

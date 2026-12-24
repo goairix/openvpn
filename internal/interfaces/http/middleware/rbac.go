@@ -53,6 +53,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/security/policy", "PUT /api/security/policy",
 		"GET /api/security/geoip/status", "PUT /api/security/geoip", "POST /api/security/geoip/lookup",
 		"GET /api/flow-audit/config", "PUT /api/flow-audit/config",
+		"GET /api/dns-proxy/config", "PUT /api/dns-proxy/config",
 		"GET /api/anomalies/policy", "PUT /api/anomalies/policy",
 		"GET /api/gateways", "POST /api/gateways", "PUT /api/gateways/{id}", "DELETE /api/gateways/{id}",
 		"POST /api/gateways/{id}/bundle", "POST /api/gateways/{id}/test", "POST /api/gateways/{id}/publish",
@@ -72,7 +73,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleWireGuard)
 	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
 		return user.Can(idmodel.ModuleSessions)
-	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/anomalies":
+	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/dns-logs", "GET /api/anomalies":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAudit)
 	case "POST /api/anomalies/{id}/resolve":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAccounts)

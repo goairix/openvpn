@@ -4,6 +4,7 @@ package policy
 
 import (
 	"net/netip"
+	"slices"
 	"time"
 
 	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
@@ -532,6 +533,16 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 		NAT:           snap.NAT,
 		FlowAuditMode: snap.FlowAuditMode,
 	}
+	if snap.DNSProxy != nil {
+		out.DNSProxy = &domain.DNSProxyPolicy{
+			Enabled:              snap.DNSProxy.Enabled,
+			ListenPort:           snap.DNSProxy.ListenPort,
+			Upstreams:            slices.Clone(snap.DNSProxy.Upstreams),
+			PrivateDomains:       slices.Clone(snap.DNSProxy.PrivateDomains),
+			EnforceAuthorization: snap.DNSProxy.EnforceAuthorization,
+			TunnelGateways:       slices.Clone(snap.DNSProxy.TunnelGateways),
+		}
+	}
 	if snap.WireGuard != nil {
 		peers := make([]domain.WireGuardPeer, len(snap.WireGuard.Peers))
 		for i, p := range snap.WireGuard.Peers {
@@ -604,6 +615,7 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 				Destinations:     d.Destinations,
 				PortRules:        portRules,
 				ICMPDestinations: d.ICMPDestinations,
+				AllowedDomains:   slices.Clone(d.AllowedDomains),
 				DownlinkKbps:     d.DownlinkKbps,
 				UplinkKbps:       d.UplinkKbps,
 			}

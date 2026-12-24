@@ -11,6 +11,7 @@ import (
 
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/qos"
@@ -53,11 +54,15 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 		}, qos.DeviceRatesFromSnapshot(snap))
 	}
 	flowAgg := flowlog.NewAggregator(flowlog.DefaultMaxEntries)
+	dnsSrv := dnsproxy.NewServer(dnsproxy.NewAggregator(dnsproxy.DefaultMaxEntries), true)
+	defer dnsSrv.Close()
+	firewall.ApplyDNSProxy = dnsSrv.ApplySnapshot
 	mux := http.NewServeMux()
 	firewall.Register(mux)
 	runtime.Register(mux)
 	wg.Register(mux)
 	flowAgg.Register(mux)
+	dnsSrv.Register(mux)
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)

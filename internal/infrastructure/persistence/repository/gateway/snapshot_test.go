@@ -13,6 +13,14 @@ func TestSnapshotRoundTripPreservesIPv6QoSAndFlowAudit(t *testing.T) {
 		Version:       7,
 		NAT:           true,
 		FlowAuditMode: "all",
+		DNSProxy: &domain.DNSProxyPolicy{
+			Enabled:              true,
+			ListenPort:           53,
+			Upstreams:            []string{"10.0.0.53:53"},
+			PrivateDomains:       []string{"corp.internal"},
+			EnforceAuthorization: true,
+			TunnelGateways:       []netip.Addr{netip.MustParseAddr("10.8.0.1"), netip.MustParseAddr("10.88.0.1")},
+		},
 		WireGuard: &domain.WireGuardPolicy{
 			Config: domain.WireGuardConfig{
 				MappingPorts:    &domain.UDPPortRange{Start: 52000, End: 52199},
@@ -47,6 +55,7 @@ func TestSnapshotRoundTripPreservesIPv6QoSAndFlowAudit(t *testing.T) {
 					{Prefix: netip.MustParsePrefix("fd00:200::10/128"), Protocol: "tcp", From: 443, To: 443},
 				},
 				ICMPDestinations: []netip.Prefix{netip.MustParsePrefix("10.200.1.10/32"), netip.MustParsePrefix("fd00:200::10/128")},
+				AllowedDomains:   []string{"app.corp.internal"},
 				DownlinkKbps:     50000,
 				UplinkKbps:       25000,
 			},

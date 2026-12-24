@@ -42,6 +42,9 @@ var automationAndSyslogSchema string
 //go:embed migrations/008_webauthn_passkeys.sql
 var webauthnPasskeysSchema string
 
+//go:embed migrations/009_dns_proxy_and_network.sql
+var dnsProxyAndNetworkSchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
@@ -51,6 +54,7 @@ var sqliteMigrations = []string{
 	multiGatewayAndHASchema,
 	automationAndSyslogSchema,
 	webauthnPasskeysSchema,
+	dnsProxyAndNetworkSchema,
 }
 
 // AuditHook receives committed audit records for real-time downstream forwarding (e.g., Syslog).

@@ -84,6 +84,8 @@ type State struct {
 	CloudDirectories []CloudDirectoryConfig `json:",omitempty"`
 	// SCIM holds optional SCIM 2.0 (RFC 7643/7644) provisioning server configuration.
 	SCIM *SCIMConfig `json:",omitempty"`
+	// DNSProxy holds optional gateway-embedded private DNS proxy configuration.
+	DNSProxy *DNSProxyConfig `json:",omitempty"`
 }
 
 const (
@@ -438,8 +440,29 @@ type DevicePolicy struct {
 	Destinations     []netip.Prefix
 	PortRules        []PortDestination `json:",omitempty"`
 	ICMPDestinations []netip.Prefix    `json:",omitempty"`
+	AllowedDomains   []string          `json:",omitempty"`
 	DownlinkKbps     uint32            `json:",omitempty"`
 	UplinkKbps       uint32            `json:",omitempty"`
+}
+
+// DNSProxyConfig stores administrator-configured gateway private DNS proxy settings.
+type DNSProxyConfig struct {
+	Enabled              bool     `json:",omitempty"`
+	ListenPort           uint16   `json:",omitempty"`
+	Upstreams            []string `json:",omitempty"`
+	PrivateDomains       []string `json:",omitempty"`
+	EnforceAuthorization bool     `json:",omitempty"`
+	RetentionDays        int      `json:",omitempty"`
+}
+
+// DNSProxyPolicy is the compiled DNS proxy policy embedded in published gateway snapshots.
+type DNSProxyPolicy struct {
+	Enabled              bool         `json:",omitempty"`
+	ListenPort           uint16       `json:",omitempty"`
+	Upstreams            []string     `json:",omitempty"`
+	PrivateDomains       []string     `json:",omitempty"`
+	EnforceAuthorization bool         `json:",omitempty"`
+	TunnelGateways       []netip.Addr `json:",omitempty"`
 }
 
 // FlowAuditConfig controls nftables NFLOG connection-level flow logging.
@@ -470,6 +493,7 @@ type Snapshot struct {
 	Version   uint64
 	Devices   []DevicePolicy
 	// NAT applies IPv4 masquerading to authorized tunneled traffic.
-	NAT           bool   `json:",omitempty"`
-	FlowAuditMode string `json:",omitempty"`
+	NAT           bool            `json:",omitempty"`
+	FlowAuditMode string          `json:",omitempty"`
+	DNSProxy      *DNSProxyPolicy `json:",omitempty"`
 }

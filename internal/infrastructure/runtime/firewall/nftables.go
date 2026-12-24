@@ -88,6 +88,33 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	}
 	for _, hook := range []string{"input", "output"} {
 		fmt.Fprintf(&rules, " chain vpn_%s { type filter hook %s priority -5; policy accept;\n", hook, hook)
+		if snapshot.DNSProxy != nil && snapshot.DNSProxy.Enabled && len(snapshot.DNSProxy.TunnelGateways) > 0 {
+			dnsPort := snapshot.DNSProxy.ListenPort
+			if dnsPort == 0 {
+				dnsPort = 53
+			}
+			for _, iface := range interfaces.names() {
+				for _, gw := range snapshot.DNSProxy.TunnelGateways {
+					if hook == "input" {
+						if gw.Is4() {
+							fmt.Fprintf(&rules, " iifname %q ip daddr %s udp dport %d accept\n", iface, gw, dnsPort)
+							fmt.Fprintf(&rules, " iifname %q ip daddr %s tcp dport %d accept\n", iface, gw, dnsPort)
+						} else if gw.Is6() {
+							fmt.Fprintf(&rules, " iifname %q ip6 daddr %s udp dport %d accept\n", iface, gw, dnsPort)
+							fmt.Fprintf(&rules, " iifname %q ip6 daddr %s tcp dport %d accept\n", iface, gw, dnsPort)
+						}
+					} else {
+						if gw.Is4() {
+							fmt.Fprintf(&rules, " oifname %q ct state established,related ip saddr %s udp sport %d accept\n", iface, gw, dnsPort)
+							fmt.Fprintf(&rules, " oifname %q ct state established,related ip saddr %s tcp sport %d accept\n", iface, gw, dnsPort)
+						} else if gw.Is6() {
+							fmt.Fprintf(&rules, " oifname %q ct state established,related ip6 saddr %s udp sport %d accept\n", iface, gw, dnsPort)
+							fmt.Fprintf(&rules, " oifname %q ct state established,related ip6 saddr %s tcp sport %d accept\n", iface, gw, dnsPort)
+						}
+					}
+				}
+			}
+		}
 		for _, iface := range managedNames {
 			direction := "iifname"
 			if hook == "output" {

@@ -25,6 +25,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
 	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
@@ -95,6 +96,48 @@ func ProvideFlowLogService(
 	clock sharedport.Clock,
 ) *obsapp.FlowLogService {
 	return obsapp.NewFlowLogService(repo, policyUOW, gatewayFlowReaderAdapter{gw: gw}, clock)
+}
+
+type gatewayDNSReaderAdapter struct {
+	gw *dataplane.Client
+}
+
+func (a gatewayDNSReaderAdapter) FetchDNSLogs(ctx context.Context, afterSeq uint64, limit int) ([]obsmodel.GatewayDNSEvent, uint64, error) {
+	events, nextSeq, err := dnsproxy.Fetch(ctx, a.gw, afterSeq, limit)
+	if err != nil {
+		return nil, afterSeq, err
+	}
+	out := make([]obsmodel.GatewayDNSEvent, len(events))
+	for i, ev := range events {
+		out[i] = obsmodel.GatewayDNSEvent{
+			Seq:         ev.Seq,
+			BucketStart: ev.BucketStart,
+			SrcIP:       ev.SrcIP.String(),
+			QName:       ev.QName,
+			QType:       ev.QType,
+			Action:      ev.Action,
+			Answer:      ev.Answer,
+			Hits:        ev.Hits,
+			FirstSeen:   ev.FirstSeen,
+			LastSeen:    ev.LastSeen,
+		}
+	}
+	return out, nextSeq, nil
+}
+
+// ProvideDNSLogRepository constructs the gateway DNS proxy config and DNS audit log repository.
+func ProvideDNSLogRepository(db *store.Store, committer *uow.PolicyCommitter) obsrepoContract.DNSLogRepository {
+	return obsrepo.NewDNSLogRepository(db, committer)
+}
+
+// ProvideDNSProxyService constructs the gateway DNS proxy config and DNS log collection service.
+func ProvideDNSProxyService(
+	repo obsrepoContract.DNSLogRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	gw *dataplane.Client,
+	clock sharedport.Clock,
+) *obsapp.DNSProxyService {
+	return obsapp.NewDNSProxyService(repo, policyUOW, gatewayDNSReaderAdapter{gw: gw}, clock)
 }
 
 // ProvideAnomalyRepository constructs the security anomaly repository.
@@ -205,6 +248,9 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvideFlowLogRepository,
 	ProvideFlowLogService,
 	obshandler.NewFlowHandler,
+	ProvideDNSLogRepository,
+	ProvideDNSProxyService,
+	obshandler.NewDNSProxyHandler,
 	ProvideAnomalyRepository,
 	ProvideAnomalyService,
 	obshandler.NewAnomalyHandler,

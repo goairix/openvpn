@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/policy"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
@@ -151,6 +153,41 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 	snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
 	if state.FlowAudit != nil && (state.FlowAudit.Mode == "deny" || state.FlowAudit.Mode == "all") {
 		snapshot.FlowAuditMode = state.FlowAudit.Mode
+	}
+	if state.DNSProxy != nil && state.DNSProxy.Enabled {
+		port := state.DNSProxy.ListenPort
+		if port == 0 {
+			port = 53
+		}
+		var gateways []netip.Addr
+		if state.Instance != nil {
+			if state.Instance.TunnelNetwork.IsValid() {
+				gateways = append(gateways, state.Instance.TunnelNetwork.Addr().Next())
+			}
+			if state.Instance.TunnelNetworkV6.IsValid() {
+				if gw6, ok := valueobject.TunnelGatewayIPv6(state.Instance.TunnelNetworkV6); ok {
+					gateways = append(gateways, gw6)
+				}
+			}
+		}
+		if state.WireGuard != nil && state.WireGuard.Enabled {
+			if state.WireGuard.TunnelNetwork.IsValid() {
+				gateways = append(gateways, state.WireGuard.TunnelNetwork.Addr().Next())
+			}
+			if state.WireGuard.TunnelNetworkV6.IsValid() {
+				if gw6, ok := valueobject.TunnelGatewayIPv6(state.WireGuard.TunnelNetworkV6); ok {
+					gateways = append(gateways, gw6)
+				}
+			}
+		}
+		snapshot.DNSProxy = &domain.DNSProxyPolicy{
+			Enabled:              true,
+			ListenPort:           port,
+			Upstreams:            slices.Clone(state.DNSProxy.Upstreams),
+			PrivateDomains:       slices.Clone(state.DNSProxy.PrivateDomains),
+			EnforceAuthorization: state.DNSProxy.EnforceAuthorization,
+			TunnelGateways:       gateways,
+		}
 	}
 	return snapshot, err
 }

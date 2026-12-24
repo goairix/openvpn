@@ -431,10 +431,11 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 	}
 
 	type compiledAccess struct {
-		l3     []netip.Prefix
-		l4     []valueobject.PortDestination
-		icmp   []netip.Prefix
-		routes []netip.Prefix
+		l3      []netip.Prefix
+		l4      []valueobject.PortDestination
+		icmp    []netip.Prefix
+		domains []string
+		routes  []netip.Prefix
 	}
 	userEntries := make(map[string][]grantedResourceEntry, len(input.Users))
 	userBaseAccess := make(map[string]compiledAccess, len(input.Users))
@@ -481,7 +482,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			if err != nil {
 				return model.PolicySnapshot{}, err
 			}
-			userBaseAccess[user.ID] = compiledAccess{l3: l3, l4: l4, icmp: icmp, routes: allRoutes}
+			userBaseAccess[user.ID] = compiledAccess{l3: l3, l4: l4, icmp: icmp, domains: collectResourceDomains(activeIDs, input.ResourceDomains), routes: allRoutes}
 		} else {
 			userBaseAccess[user.ID] = compiledAccess{routes: allRoutes}
 		}
@@ -503,7 +504,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 		if device.SiteID != "" || !device.Enabled || device.Pending || device.Revoked || !protocolEnabled(device) || !enabled {
 			continue
 		}
-		l3, l4, icmp := base.l3, base.l4, base.icmp
+		l3, l4, icmp, allowedDomains := base.l3, base.l4, base.icmp, base.domains
 		if userHasSourceCond[device.UserID] {
 			endpoint := input.DeviceEndpoints[device.ID]
 			entries := userEntries[device.UserID]
@@ -524,6 +525,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			if err != nil {
 				return model.PolicySnapshot{}, err
 			}
+			allowedDomains = collectResourceDomains(activeIDs, input.ResourceDomains)
 		}
 		var downKbps, upKbps uint32
 		if input.QoS != nil && input.QoS.Enabled {
@@ -554,6 +556,7 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			Destinations:     l3,
 			PortRules:        l4,
 			ICMPDestinations: icmp,
+			AllowedDomains:   allowedDomains,
 			DownlinkKbps:     downKbps,
 			UplinkKbps:       upKbps,
 		})
@@ -867,4 +870,24 @@ func compactPortDestinations(rules []valueobject.PortDestination) []valueobject.
 		out = append(out, rule)
 	}
 	return out
+}
+
+func collectResourceDomains(resourceIDs []string, resourceDomains map[string][]string) []string {
+	if len(resourceIDs) == 0 || len(resourceDomains) == 0 {
+		return nil
+	}
+	var out []string
+	for _, id := range resourceIDs {
+		for _, raw := range resourceDomains[id] {
+			d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+			if d != "" {
+				out = append(out, d)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

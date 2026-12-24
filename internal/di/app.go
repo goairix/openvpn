@@ -36,6 +36,7 @@ type AdminApp struct {
 	CloudDirectory        *idapp.CloudDirectoryService
 	FQDNResolver          *accessapp.FQDNResolverService
 	FlowLogs              *obsapp.FlowLogService
+	DNSProxy              *obsapp.DNSProxyService
 	Anomalies             *obsapp.AnomalyService
 	Backups               *obsapp.BackupService
 	HistoryMetrics        *obsapp.HistoryMetricsService
@@ -60,6 +61,7 @@ func NewAdminApp(
 	cloudDirectory *idapp.CloudDirectoryService,
 	fqdnResolver *accessapp.FQDNResolverService,
 	flowLogs *obsapp.FlowLogService,
+	dnsProxy *obsapp.DNSProxyService,
 	anomalies *obsapp.AnomalyService,
 	backups *obsapp.BackupService,
 	historyMetrics *obsapp.HistoryMetricsService,
@@ -82,6 +84,7 @@ func NewAdminApp(
 		CloudDirectory:        cloudDirectory,
 		FQDNResolver:          fqdnResolver,
 		FlowLogs:              flowLogs,
+		DNSProxy:              dnsProxy,
 		Anomalies:             anomalies,
 		Backups:               backups,
 		HistoryMetrics:        historyMetrics,
@@ -171,6 +174,12 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.FlowLogs.RunLoop(runCtx)
 	}()
 
+	dnsProxyDone := make(chan struct{})
+	go func() {
+		defer close(dnsProxyDone)
+		a.DNSProxy.RunLoop(runCtx)
+	}()
+
 	anomalyDone := make(chan struct{})
 	go func() {
 		defer close(anomalyDone)
@@ -217,6 +226,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-cloudSyncDone
 		<-fqdnDone
 		<-flowDone
+		<-dnsProxyDone
 		<-anomalyDone
 		<-backupDone
 		<-obsDone

@@ -61,6 +61,7 @@ type Deps struct {
 	SyslogHandler         *obshandler.SyslogHandler
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	FlowHandler           *obshandler.FlowHandler
+	DNSProxyHandler       *obshandler.DNSProxyHandler
 	AnomalyHandler        *obshandler.AnomalyHandler
 	BackupHandler         *obshandler.BackupHandler
 	StateHandler          *statehandler.Handler
@@ -263,6 +264,15 @@ func New(d Deps) http.Handler {
 		})
 		route("GET /api/flow-logs", d.FlowHandler.Query)
 		route("GET /api/flow-logs/export", d.FlowHandler.Export)
+	}
+	if d.DNSProxyHandler != nil {
+		route("GET /api/dns-proxy/config", d.DNSProxyHandler.ReadConfig)
+		route("PUT /api/dns-proxy/config", func(w http.ResponseWriter, r *http.Request) {
+			if d.DNSProxyHandler.SaveConfig(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/dns-logs", d.DNSProxyHandler.Query)
 	}
 	if d.AnomalyHandler != nil {
 		route("GET /api/anomalies", d.AnomalyHandler.List)
