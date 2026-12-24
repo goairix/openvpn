@@ -11,6 +11,8 @@ import { useAction } from '@/shared/useAction'
 import { WireGuardPeers } from '@/pages/wireguard/WireGuardPeers'
 import { GatewayDiagnosticsCard } from '@/pages/sessions/GatewayDiagnostics'
 import { SessionHistoryPanel } from '@/pages/sessions/SessionHistoryPanel'
+import { FlowLogsPanel } from '@/pages/sessions/FlowLogsPanel'
+import { AnomaliesPanel } from '@/pages/sessions/AnomaliesPanel'
 import { useSessions } from '@/pages/sessions/useSessions'
 
 const date = (value: string) => (value ? new Date(value).toLocaleString() : '—')
@@ -163,6 +165,16 @@ export function SessionsPage({ page }: { page: PageInfo }) {
             key: 'history',
             label: '连接历史',
             children: <SessionHistoryPanel send={request} />,
+          },
+          {
+            key: 'flows',
+            label: '流量审计日志',
+            children: <FlowLogsPanel send={request} />,
+          },
+          {
+            key: 'anomalies',
+            label: '安全异常',
+            children: <AnomaliesPanel send={request} />,
           },
         ]}
       />

@@ -595,6 +595,32 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       <Text code>-history-retention-days</Text> 调整。
                     </li>
                     <li>
+                      <strong>FQDN 域名资源、防 DNS Rebinding 与优雅保留期</strong>
+                      ：在「资源授权」中可直接填写内网完整域名（最多 16 个/资源），后台异步解析 A
+                      记录并通过摘要比对实现无风暴策略下发；自动拦截环回、云元数据（
+                      <Text code>169.254.169.254</Text>
+                      ）与隧道地址池，DNS 轮换时按配置的优雅保留期保留旧 IP 保护长连接。
+                    </li>
+                    <li>
+                      <strong>OpenVPN tls-crypt-v2、多接入点回退与 Per-User QoS</strong>
+                      ：在「VPN配置」可开启纯 Go 签发的每设备独立 <Text code>
+                        tls-crypt-v2
+                      </Text>{' '}
+                      隐藏握手特征并抵御探测，可配置最多 5 个备用{' '}
+                      <Text code>&lt;connection&gt;</Text> 接入点（如 UDP/1194 回退
+                      TCP/443），以及全局/按用户带宽限速（上行由 <Text code>nftables</Text>{' '}
+                      限流，下行由 Linux <Text code>tc</Text> HTB+fq_codel
+                      整形，专用接入节点始终豁免）。
+                    </li>
+                    <li>
+                      <strong>NFLOG 连接级流量审计与安全异常自动隔离</strong>
+                      ：超级管理员在「安全与告警 → 流量审计与异常检测」可开启仅拒绝或全量新建连接的
+                      NFLOG（仅拷贝前 64 字节 IPv4+L4 头，不抓业务载荷），并启用内网扫描、基于离线
+                      GeoIP
+                      的不可能旅行及非工作时段大流量规则。自动隔离仅作用于用户个人设备（绝不隔离接入节点），在「在线会话
+                      → 安全异常」可核查并一键解除隔离。
+                    </li>
+                    <li>
                       <strong>Prometheus 指标监控（/metrics）</strong>
                       ：配置 <Text code>-metrics-addr</Text>（如 <Text code>127.0.0.1:9090</Text>
                       ；非回环地址强制要求提供 <Text code>-metrics-token-file</Text>，至少 16

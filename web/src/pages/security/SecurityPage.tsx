@@ -23,6 +23,7 @@ import { useSession } from '@/auth/sessionContext'
 import { Icon } from '@/components/ui'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { GeoIPTab } from '@/pages/security/GeoIPTab'
+import { FlowAnomalyTab } from '@/pages/security/FlowAnomalyTab'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
@@ -77,6 +78,7 @@ const alertEventOptions = [
   { value: 'review.campaign_started', label: '定期权限复核活动启动' },
   { value: 'review.campaign_due_soon', label: '权限复核活动临期提醒' },
   { value: 'review.campaign_overdue', label: '权限复核活动逾期告警' },
+  { value: 'security.anomaly_detected', label: '检测到安全异常行为' },
 ]
 
 const formatOptions = [
@@ -684,6 +686,11 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                 key: 'geoip',
                 label: '离线地域 IP 库',
                 children: <GeoIPTab />,
+              },
+              {
+                key: 'flow-anomaly',
+                label: '流量审计与异常检测',
+                children: <FlowAnomalyTab />,
               },
             ]}
           />

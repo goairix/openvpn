@@ -464,6 +464,77 @@ export type QoSPolicy = {
   UserOverrides?: Record<string, BandwidthLimit> | null
 }
 
+export type FlowAuditConfig = {
+  Mode: 'off' | 'deny' | 'all'
+  RetentionDays: number
+}
+
+export type FlowLogRecord = {
+  ID: number
+  GatewayID: string
+  BucketStart: string
+  Action: 'allow' | 'deny'
+  Protocol: string
+  SrcTunnelIP: string
+  DstIP: string
+  DstPort: number
+  DeviceID: string
+  UserID: string
+  Username: string
+  DeviceName: string
+  Hits: number
+  FirstSeen: string
+  LastSeen: string
+}
+
+export type FlowLogPage = {
+  Items: FlowLogRecord[]
+  Total: number
+  Page: number
+  PageSize: number
+}
+
+export type AnomalyPolicy = {
+  Enabled: boolean
+  ScanDenyThreshold: number
+  ScanWindowMinutes: number
+  TravelWindowMinutes: number
+  OffHoursEnabled: boolean
+  OffHoursTimezone: string
+  WorkStartHour: number
+  WorkEndHour: number
+  OffHoursMBThreshold: number
+  AutoIsolateOnScan: boolean
+  AutoIsolateOnTravel: boolean
+}
+
+export type AnomalyEvent = {
+  ID: string
+  GatewayID: string
+  RuleKind: 'internal_scan' | 'impossible_travel' | 'offhours_exfil' | string
+  Severity: 'medium' | 'high' | 'critical' | string
+  UserID: string
+  Username: string
+  DeviceID: string
+  DeviceName: string
+  TunnelIP: string
+  Summary: string
+  DetailJSON: string
+  AutoIsolated: boolean
+  Status: 'open' | 'acknowledged' | 'resolved' | 'false_positive' | string
+  ResolvedBy?: string
+  ResolvedAt?: string
+  ResolveComment?: string
+  DetectedAt: string
+}
+
+export type AnomalyPage = {
+  Items: AnomalyEvent[]
+  Total: number
+  Page: number
+  PageSize: number
+}
+
 export type Config = {
   ListenIP: string
   Port: number
