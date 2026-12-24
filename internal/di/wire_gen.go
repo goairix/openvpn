@@ -183,7 +183,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	reconcileCollaborators := modules.ProvideReconcileCollaborators(mutex, facadeService, geoIPService, fqdnResolverService, siteHAService, gatewayClusterService, stepUpService, sessionService, mfaService, openVPNConfigService, grantService, accessRequestService, reviewService, credentialService, alertService)
 	runtimeService := service6.NewRuntimeService(runtimeQueryPort, runtimeReadRepository, publishCoordinator, reconcileCollaborators)
 	runtimeHandler := gateway.NewRuntimeHandler(runtimeService)
-	clusterHandler := gateway.NewClusterHandler(gatewayClusterService, publishCoordinator)
+	clusterHandler := gateway.NewClusterHandler(gatewayClusterService, publishCoordinator, networkConfigRepository)
 	auditRepository := modules.ProvideAuditRepository(facadeService)
 	auditFormatter := modules.ProvideAuditFormatter()
 	auditService := service2.NewAuditService(auditRepository, auditFormatter)

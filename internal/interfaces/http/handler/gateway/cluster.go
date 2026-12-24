@@ -7,6 +7,7 @@ import (
 
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	gwmodel "github.com/goairix/openvpn/internal/domain/gateway/model"
+	netrepo "github.com/goairix/openvpn/internal/domain/network/repository"
 	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
 	"github.com/goairix/openvpn/internal/interfaces/http/dto/response/api"
 )
@@ -15,11 +16,90 @@ import (
 type ClusterHandler struct {
 	svc         *gwapp.GatewayClusterService
 	coordinator *gwapp.PublishCoordinator
+	netRepo     netrepo.NetworkConfigRepository
 }
 
 // NewClusterHandler constructs a ClusterHandler.
-func NewClusterHandler(svc *gwapp.GatewayClusterService, coordinator *gwapp.PublishCoordinator) *ClusterHandler {
-	return &ClusterHandler{svc: svc, coordinator: coordinator}
+func NewClusterHandler(svc *gwapp.GatewayClusterService, coordinator *gwapp.PublishCoordinator, netRepo netrepo.NetworkConfigRepository) *ClusterHandler {
+	return &ClusterHandler{svc: svc, coordinator: coordinator, netRepo: netRepo}
+}
+
+// PublicGatewayView is the sanitized public gateway entry returned by GET /api/me/gateways.
+type PublicGatewayView struct {
+	ID               string `json:"ID"`
+	Name             string `json:"Name"`
+	Region           string `json:"Region,omitempty"`
+	Role             string `json:"Role"`
+	Status           string `json:"Status"`
+	PublicHost       string `json:"PublicHost"`
+	OpenVPNPort      uint16 `json:"OpenVPNPort,omitempty"`
+	OpenVPNProtocol  string `json:"OpenVPNProtocol,omitempty"`
+	WireGuardEnabled bool   `json:"WireGuardEnabled"`
+	WireGuardPort    uint16 `json:"WireGuardPort,omitempty"`
+	WireGuardMTU     int    `json:"WireGuardMTU,omitempty"`
+}
+
+// PublicGateways handles GET /api/me/gateways, returning only enabled gateways' public connection metadata.
+func (h *ClusterHandler) PublicGateways(w http.ResponseWriter, r *http.Request) {
+	ov, err := h.svc.Overview(r.Context())
+	if err != nil {
+		api.WriteError(w, err)
+		return
+	}
+	regions := make(map[string]string, len(ov.Groups))
+	for _, g := range ov.Groups {
+		regions[g.ID] = g.Region
+	}
+	var ovpnHost, ovpnProto string
+	var ovpnPort uint16
+	var wgHost string
+	var wgPort uint16
+	var wgMTU int
+	var wgEnabled bool
+	if h.netRepo != nil {
+		if cfg, err := h.netRepo.ReadOpenVPN(r.Context()); err == nil && cfg != nil {
+			ovpnHost = cfg.PublicHost
+			ovpnPort = cfg.Port
+			ovpnProto = cfg.Protocol
+		}
+		if wg, err := h.netRepo.ReadWireGuard(r.Context()); err == nil && wg != nil && wg.Enabled {
+			wgEnabled = true
+			wgHost = wg.PublicHost
+			wgPort = wg.Port
+			wgMTU = wg.MTU
+		}
+	}
+	out := make([]PublicGatewayView, 0, len(ov.Gateways))
+	for _, gw := range ov.Gateways {
+		if !gw.Enabled {
+			continue
+		}
+		host := gw.PublicHost
+		if host == "" && gw.ID == gwmodel.DefaultGatewayID {
+			if ovpnHost != "" {
+				host = ovpnHost
+			} else {
+				host = wgHost
+			}
+		}
+		if host == "" {
+			continue
+		}
+		out = append(out, PublicGatewayView{
+			ID:               gw.ID,
+			Name:             gw.Name,
+			Region:           regions[gw.GroupID],
+			Role:             gw.Role,
+			Status:           gw.Status,
+			PublicHost:       host,
+			OpenVPNPort:      ovpnPort,
+			OpenVPNProtocol:  ovpnProto,
+			WireGuardEnabled: wgEnabled,
+			WireGuardPort:    wgPort,
+			WireGuardMTU:     wgMTU,
+		})
+	}
+	api.WriteJSON(w, http.StatusOK, map[string]any{"Gateways": out})
 }
 
 // Overview handles GET /api/gateways.

@@ -8,7 +8,7 @@ import (
 func PersonalRoute(pattern string) bool {
 	switch pattern {
 	case "GET /api/session", "DELETE /api/session",
-		"GET /api/me", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
+		"GET /api/me", "GET /api/me/gateways", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
 		"GET /api/me/requestable", "GET /api/me/access-requests", "POST /api/me/access-requests", "POST /api/me/access-requests/{id}/cancel",
 		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
 		"GET /api/me/reviews", "POST /api/me/reviews/{itemId}/decide",
@@ -29,6 +29,7 @@ func PersonalSyncRoute(pattern string) bool {
 	switch pattern {
 	case "GET /api/session",
 		"GET /api/me",
+		"GET /api/me/gateways",
 		"GET /api/me/devices",
 		"POST /api/me/devices",
 		"POST /api/me/profile",

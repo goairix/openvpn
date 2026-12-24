@@ -572,6 +572,7 @@ func New(d Deps) http.Handler {
 		d.PublishHandler.Publish(w, r)
 	})
 	if d.ClusterHandler != nil {
+		route("GET /api/me/gateways", d.ClusterHandler.PublicGateways)
 		route("GET /api/gateways", d.ClusterHandler.Overview)
 		route("POST /api/gateway-groups", func(w http.ResponseWriter, r *http.Request) {
 			d.ClusterHandler.SaveGroup(w, r, middleware.Principal(r).ID)
