@@ -18,6 +18,8 @@ const (
 	ProtocolOpenVPN VPNProtocol = "openvpn"
 	// ProtocolWireGuard identifies a public-key-backed WireGuard peer identity.
 	ProtocolWireGuard VPNProtocol = "wireguard"
+	// ProtocolIPsec identifies a certificate-backed native IPsec/IKEv2 XFRM peer identity.
+	ProtocolIPsec VPNProtocol = "ipsec"
 )
 
 // Effective returns ProtocolOpenVPN for legacy empty values.
@@ -30,7 +32,7 @@ func (p VPNProtocol) Effective() VPNProtocol {
 
 // Valid reports whether p is a supported VPN protocol (including legacy empty OpenVPN).
 func (p VPNProtocol) Valid() bool {
-	return p.Effective() == ProtocolOpenVPN || p == ProtocolWireGuard
+	return p.Effective() == ProtocolOpenVPN || p == ProtocolWireGuard || p == ProtocolIPsec
 }
 
 // SiteAccessMode selects whether a WireGuard node exposes only its own tunnel /32 or LAN prefixes.

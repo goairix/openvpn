@@ -73,9 +73,31 @@ type WireGuardPolicy struct {
 	Peers  []WireGuardPeer
 }
 
+// IPsecSettings carries native IPsec/IKEv2 configuration inside published policy snapshots.
+type IPsecSettings struct {
+	Enabled         bool         `json:",omitempty"`
+	PublicHost      string       `json:",omitempty"`
+	ServerID        string       `json:",omitempty"`
+	IKEPort         uint16       `json:",omitempty"`
+	NATTPort        uint16       `json:",omitempty"`
+	TunnelNetwork   netip.Prefix `json:",omitzero"`
+	TunnelNetworkV6 netip.Prefix `json:",omitzero"`
+	InterfaceName   string       `json:",omitempty"`
+	XFRMInterfaceID uint32       `json:",omitempty"`
+	MTU             int          `json:",omitempty"`
+	DNS             []netip.Addr `json:",omitempty"`
+	DNSDomains      []string     `json:",omitempty"`
+}
+
+// IPsecPolicy carries compiled IPsec/IKEv2 policy in a snapshot.
+type IPsecPolicy struct {
+	Config IPsecSettings `json:",omitempty"`
+}
+
 // PolicySnapshot is the complete desired gateway authorization snapshot for a monotonic policy version.
 type PolicySnapshot struct {
 	WireGuard     *WireGuardPolicy `json:",omitempty"`
+	IPsec         *IPsecPolicy     `json:",omitempty"`
 	Sites         []SitePolicy     `json:",omitempty"`
 	Version       uint64
 	Devices       []DevicePolicy

@@ -191,6 +191,12 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 			TunnelGateways:       gateways,
 		}
 	}
+	if state.IPsec != nil && state.IPsec.Enabled {
+		cp := *state.IPsec
+		cp.DNS = slices.Clone(cp.DNS)
+		cp.DNSDomains = slices.Clone(cp.DNSDomains)
+		snapshot.IPsec = &domain.IPsecPolicy{Config: cp}
+	}
 	return snapshot, err
 }
 

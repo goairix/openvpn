@@ -36,6 +36,8 @@ type State struct {
 	NodeVersion int `json:",omitempty"`
 	// WireGuard is the optional independent IPv4 tunnel instance.
 	WireGuard *WireGuardConfig `json:",omitempty"`
+	// IPsec is the optional independent native IPsec/IKEv2 XFRM tunnel instance.
+	IPsec *IPsecConfig `json:",omitempty"`
 	// Sites and ResourceSites preserve remote network ownership independently of user accounts.
 	Sites         map[string]Site   `json:",omitempty"`
 	ResourceSites map[string]string `json:",omitempty"`
@@ -538,9 +540,31 @@ type AnomalyPolicy struct {
 	AutoIsolateOnTravel bool   `json:",omitempty"`
 }
 
+// IPsecConfig stores native IPsec/IKEv2 strongSwan + Linux XFRM instance settings.
+type IPsecConfig struct {
+	Enabled         bool         `json:",omitempty"`
+	PublicHost      string       `json:",omitempty"`
+	ServerID        string       `json:",omitempty"`
+	IKEPort         uint16       `json:",omitempty"`
+	NATTPort        uint16       `json:",omitempty"`
+	TunnelNetwork   netip.Prefix `json:",omitzero"`
+	TunnelNetworkV6 netip.Prefix `json:",omitzero"`
+	InterfaceName   string       `json:",omitempty"`
+	XFRMInterfaceID uint32       `json:",omitempty"`
+	MTU             int          `json:",omitempty"`
+	DNS             []netip.Addr `json:",omitempty"`
+	DNSDomains      []string     `json:",omitempty"`
+}
+
+// IPsecPolicy carries the compiled IPsec/IKEv2 instance config embedded in published gateway snapshots.
+type IPsecPolicy struct {
+	Config IPsecConfig `json:",omitempty"`
+}
+
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
 type Snapshot struct {
 	WireGuard *WireGuardPolicy `json:",omitempty"`
+	IPsec     *IPsecPolicy     `json:",omitempty"`
 	Sites     []SitePolicy     `json:",omitempty"`
 	Version   uint64
 	Devices   []DevicePolicy

@@ -14,6 +14,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/ipsec"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/qos"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
@@ -23,7 +24,7 @@ import (
 func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: iface, WireGuard: wireGuardInterface})
+	firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: iface, WireGuard: wireGuardInterface, IPsec: "xfrm-vpn"})
 	if err != nil {
 		return err
 	}
@@ -61,12 +62,18 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	wsSrv := wstunnel.NewServer(instanceDir + "/wireguard")
 	defer wsSrv.Close()
 	firewall.ApplyWSTunnel = wsSrv.ApplySnapshot
+	ipsecRt, err := ipsec.Open(instanceDir)
+	if err != nil {
+		return err
+	}
+	firewall.ApplyIPsec = ipsecRt.ApplySnapshot
 	mux := http.NewServeMux()
 	firewall.Register(mux)
 	runtime.Register(mux)
 	wg.Register(mux)
 	flowAgg.Register(mux)
 	dnsSrv.Register(mux)
+	ipsecRt.Register(mux)
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)

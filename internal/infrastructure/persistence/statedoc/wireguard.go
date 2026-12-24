@@ -16,6 +16,7 @@ type VPNProtocol string
 const (
 	ProtocolOpenVPN   VPNProtocol = "openvpn"   // Certificate-backed TUN identity.
 	ProtocolWireGuard VPNProtocol = "wireguard" // Public-key-backed WireGuard peer.
+	ProtocolIPsec     VPNProtocol = "ipsec"     // Native IPsec/IKEv2 XFRM identity.
 )
 
 func (p VPNProtocol) Effective() VPNProtocol {
@@ -24,7 +25,9 @@ func (p VPNProtocol) Effective() VPNProtocol {
 	}
 	return p
 }
-func (p VPNProtocol) Valid() bool { return p.Effective() == ProtocolOpenVPN || p == ProtocolWireGuard }
+func (p VPNProtocol) Valid() bool {
+	return p.Effective() == ProtocolOpenVPN || p == ProtocolWireGuard || p == ProtocolIPsec
+}
 
 // WireGuardConfig excludes default routes; optional SplitDNS/SplitDNSDomains are only emitted
 // on opt-in user profiles when the user is authorized to reach every configured DNS server.

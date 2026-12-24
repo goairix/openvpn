@@ -8,23 +8,31 @@ import (
 )
 
 // Interfaces binds logical protocol ownership to kernel interfaces, never request-supplied names.
-type Interfaces struct{ OpenVPN, WireGuard string }
+type Interfaces struct{ OpenVPN, WireGuard, IPsec string }
 
 func (i Interfaces) Validate() error {
-	if i.OpenVPN == "" && i.WireGuard == "" || i.OpenVPN != "" && !interfaceName.MatchString(i.OpenVPN) || i.WireGuard != "" && i.WireGuard != "wg-vpn" || i.OpenVPN != "" && i.OpenVPN == i.WireGuard {
+	if i.OpenVPN == "" && i.WireGuard == "" && i.IPsec == "" ||
+		i.OpenVPN != "" && !interfaceName.MatchString(i.OpenVPN) ||
+		i.WireGuard != "" && i.WireGuard != "wg-vpn" ||
+		i.IPsec != "" && i.IPsec != "xfrm-vpn" ||
+		i.OpenVPN != "" && (i.OpenVPN == i.WireGuard || i.OpenVPN == i.IPsec) {
 		return fmt.Errorf("invalid managed VPN interfaces")
 	}
 	return nil
 }
 func (i Interfaces) name(p domain.VPNProtocol) string {
-	if p == domain.ProtocolWireGuard {
+	switch p {
+	case domain.ProtocolWireGuard:
 		return i.WireGuard
+	case domain.ProtocolIPsec:
+		return i.IPsec
+	default:
+		return i.OpenVPN
 	}
-	return i.OpenVPN
 }
 func (i Interfaces) names() []string {
 	var names []string
-	for _, n := range []string{i.OpenVPN, i.WireGuard} {
+	for _, n := range []string{i.OpenVPN, i.WireGuard, i.IPsec} {
 		if n != "" {
 			names = append(names, n)
 		}

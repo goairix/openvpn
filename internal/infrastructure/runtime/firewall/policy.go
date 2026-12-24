@@ -49,8 +49,10 @@ type Firewall struct {
 	ApplyDNSProxy func(context.Context, Snapshot) error
 	// ApplyWSTunnel reconciles the gateway WireGuard-over-TLS WebSocket listener after nftables rules are confirmed.
 	ApplyWSTunnel func(context.Context, Snapshot) error
-	mu            sync.Mutex
-	interfaces    Interfaces
+	// ApplyIPsec reconciles the gateway native IPsec/IKEv2 XFRM interface and swanctl configuration.
+	ApplyIPsec func(context.Context, Snapshot) error
+	mu         sync.Mutex
+	interfaces Interfaces
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -178,6 +180,9 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	}
 	if err == nil && f.ApplyWSTunnel != nil {
 		err = f.ApplyWSTunnel(ctx, snapshot)
+	}
+	if err == nil && f.ApplyIPsec != nil {
+		err = f.ApplyIPsec(ctx, snapshot)
 	}
 	return f.withRuntime(ctx, actual), err
 }

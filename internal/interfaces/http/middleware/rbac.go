@@ -17,7 +17,8 @@ func PersonalRoute(pattern string) bool {
 		"GET /api/me/webauthn/credentials", "POST /api/me/webauthn/register/begin", "POST /api/me/webauthn/register/finish", "DELETE /api/me/webauthn/credentials/{id}",
 		"PUT /api/me/password",
 		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
-		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
+		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile",
+		"POST /api/me/ipsec/profile":
 		return true
 	default:
 		return false
@@ -107,7 +108,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleDirectory)
 	case "GET /api/audit", "GET /api/audit/export":
 		return user.Can(idmodel.ModuleAudit)
-	case "POST /api/config/preview", "PUT /api/config", "GET /api/qos", "PUT /api/qos":
+	case "POST /api/config/preview", "PUT /api/config", "GET /api/qos", "PUT /api/qos", "GET /api/ipsec", "PUT /api/ipsec":
 		return user.Can(idmodel.ModuleVPN)
 	case "POST /api/publish":
 		return user.Can(idmodel.ModuleSites) || user.Can(idmodel.ModuleResources) ||

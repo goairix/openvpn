@@ -14,6 +14,8 @@ type NetworkConfigRepository interface {
 	SaveOpenVPN(ctx context.Context, cfg *netmodel.OpenVPNConfig) error
 	ReadWireGuard(ctx context.Context) (*netmodel.WireGuardConfig, error)
 	SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardConfig) error
+	ReadIPsec(ctx context.Context) (*netmodel.IPsecConfig, error)
+	SaveIPsec(ctx context.Context, cfg *netmodel.IPsecConfig) error
 	ReadQoS(ctx context.Context) (netmodel.QoSPolicy, error)
 	SaveQoS(ctx context.Context, policy netmodel.QoSPolicy) error
 	ReadSiteHAConfig(ctx context.Context) (netmodel.SiteHAConfig, error)

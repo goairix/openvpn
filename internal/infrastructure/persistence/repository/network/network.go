@@ -84,6 +84,58 @@ func (r *Repository) SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardC
 	return nil
 }
 
+func (r *Repository) ReadIPsec(ctx context.Context) (*netmodel.IPsecConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil || state.IPsec == nil {
+		return nil, err
+	}
+	c := state.IPsec
+	out := &netmodel.IPsecConfig{
+		Enabled:         c.Enabled,
+		PublicHost:      c.PublicHost,
+		ServerID:        c.ServerID,
+		IKEPort:         c.IKEPort,
+		NATTPort:        c.NATTPort,
+		TunnelNetwork:   c.TunnelNetwork,
+		TunnelNetworkV6: c.TunnelNetworkV6,
+		InterfaceName:   c.InterfaceName,
+		XFRMInterfaceID: c.XFRMInterfaceID,
+		MTU:             c.MTU,
+		DNS:             slices.Clone(c.DNS),
+		DNSDomains:      slices.Clone(c.DNSDomains),
+	}
+	out.Normalize()
+	return out, nil
+}
+
+func (r *Repository) SaveIPsec(ctx context.Context, cfg *netmodel.IPsecConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveIPsec must be called inside WithinPolicyTx")
+	}
+	if cfg == nil {
+		state.IPsec = nil
+		return nil
+	}
+	cp := *cfg
+	cp.Normalize()
+	state.IPsec = &domain.IPsecConfig{
+		Enabled:         cp.Enabled,
+		PublicHost:      cp.PublicHost,
+		ServerID:        cp.ServerID,
+		IKEPort:         cp.IKEPort,
+		NATTPort:        cp.NATTPort,
+		TunnelNetwork:   cp.TunnelNetwork,
+		TunnelNetworkV6: cp.TunnelNetworkV6,
+		InterfaceName:   cp.InterfaceName,
+		XFRMInterfaceID: cp.XFRMInterfaceID,
+		MTU:             cp.MTU,
+		DNS:             slices.Clone(cp.DNS),
+		DNSDomains:      slices.Clone(cp.DNSDomains),
+	}
+	return nil
+}
+
 func (r *Repository) ReadQoS(ctx context.Context) (netmodel.QoSPolicy, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil || state.QoS == nil {

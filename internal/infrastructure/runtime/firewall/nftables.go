@@ -29,6 +29,9 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	if err := interfaces.Validate(); err != nil {
 		return "", PolicyStatus{}, err
 	}
+	if snapshot.IPsec == nil || !snapshot.IPsec.Config.Enabled {
+		interfaces.IPsec = ""
+	}
 	snapshot, digest, err := canonicalSnapshot(snapshot)
 	if err != nil {
 		return "", PolicyStatus{}, err

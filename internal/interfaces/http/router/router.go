@@ -54,6 +54,7 @@ type Deps struct {
 	SiteHandler           *nethandler.SiteHandler
 	SiteHAHandler         *nethandler.SiteHAHandler
 	RoutingHandler        *nethandler.RoutingHandler
+	IPsecHandler          *nethandler.IPsecHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -124,6 +125,18 @@ func New(d Deps) http.Handler {
 	route("DELETE /api/me/wireguard/profile", func(w http.ResponseWriter, r *http.Request) {
 		d.DeviceHandler.RevokeMyWireGuard(w, r, middleware.Principal(r).ID)
 	})
+	if d.IPsecHandler != nil {
+		route("GET /api/ipsec", d.IPsecHandler.Read)
+		route("PUT /api/ipsec", func(w http.ResponseWriter, r *http.Request) {
+			if d.IPsecHandler.Save(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("POST /api/me/ipsec/profile", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			d.IPsecHandler.ExportProfile(w, r, u.ID, u.Username)
+		})
+	}
 	if d.AccessRequestHandler != nil {
 		route("GET /api/me/requestable", func(w http.ResponseWriter, r *http.Request) {
 			d.AccessRequestHandler.ListRequestable(w, r, middleware.Principal(r).ID)

@@ -124,6 +124,24 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 			Peers: peers,
 		}
 	}
+	if snap.IPsec != nil {
+		out.IPsec = &accessmodel.IPsecPolicy{
+			Config: accessmodel.IPsecSettings{
+				Enabled:         snap.IPsec.Config.Enabled,
+				PublicHost:      snap.IPsec.Config.PublicHost,
+				ServerID:        snap.IPsec.Config.ServerID,
+				IKEPort:         snap.IPsec.Config.IKEPort,
+				NATTPort:        snap.IPsec.Config.NATTPort,
+				TunnelNetwork:   snap.IPsec.Config.TunnelNetwork,
+				TunnelNetworkV6: snap.IPsec.Config.TunnelNetworkV6,
+				InterfaceName:   snap.IPsec.Config.InterfaceName,
+				XFRMInterfaceID: snap.IPsec.Config.XFRMInterfaceID,
+				MTU:             snap.IPsec.Config.MTU,
+				DNS:             append([]netip.Addr(nil), snap.IPsec.Config.DNS...),
+				DNSDomains:      append([]string(nil), snap.IPsec.Config.DNSDomains...),
+			},
+		}
+	}
 	if len(snap.Sites) > 0 {
 		out.Sites = make([]accessmodel.SitePolicy, len(snap.Sites))
 		for i, s := range snap.Sites {
@@ -264,6 +282,24 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				WSTunnelPath:    snap.WireGuard.Config.WSTunnelPath,
 			},
 			Peers: peers,
+		}
+	}
+	if snap.IPsec != nil {
+		out.IPsec = &domain.IPsecPolicy{
+			Config: domain.IPsecConfig{
+				Enabled:         snap.IPsec.Config.Enabled,
+				PublicHost:      snap.IPsec.Config.PublicHost,
+				ServerID:        snap.IPsec.Config.ServerID,
+				IKEPort:         snap.IPsec.Config.IKEPort,
+				NATTPort:        snap.IPsec.Config.NATTPort,
+				TunnelNetwork:   snap.IPsec.Config.TunnelNetwork,
+				TunnelNetworkV6: snap.IPsec.Config.TunnelNetworkV6,
+				InterfaceName:   snap.IPsec.Config.InterfaceName,
+				XFRMInterfaceID: snap.IPsec.Config.XFRMInterfaceID,
+				MTU:             snap.IPsec.Config.MTU,
+				DNS:             append([]netip.Addr(nil), snap.IPsec.Config.DNS...),
+				DNSDomains:      append([]string(nil), snap.IPsec.Config.DNSDomains...),
+			},
 		}
 	}
 	if len(snap.Sites) > 0 {

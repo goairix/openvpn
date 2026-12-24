@@ -2,6 +2,8 @@ package modules
 
 import (
 	"context"
+	"net/netip"
+	"strings"
 
 	"github.com/google/wire"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/ipsec"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
@@ -97,6 +100,43 @@ func ProvideWireGuardPSKRotator(wg wireguard.Client) netapp.WireGuardPSKRotator 
 	return wireGuardPSKRotatorAdapter{wg: wg}
 }
 
+type ipsecProfileExporterAdapter struct {
+	client ipsec.Client
+}
+
+func (a ipsecProfileExporterAdapter) ExportProfile(ctx context.Context, cfg netmodel.IPsecConfig, username, format string, routes []netip.Prefix) (string, error) {
+	if a.client.Socket != nil {
+		if out, err := a.client.ExportProfile(ctx, ipsec.ProfileSocketRequest{
+			Username:   username,
+			Format:     format,
+			PublicHost: cfg.PublicHost,
+			ServerID:   cfg.ServerID,
+			Routes:     routes,
+			DNS:        cfg.DNS,
+			DNSDomains: cfg.DNSDomains,
+		}); err == nil {
+			return out, nil
+		}
+	}
+	in := ipsec.ProfileRenderInput{
+		Username:   username,
+		PublicHost: cfg.PublicHost,
+		ServerID:   cfg.ServerID,
+		Routes:     routes,
+		DNS:        cfg.DNS,
+		DNSDomains: cfg.DNSDomains,
+	}
+	if strings.EqualFold(format, "powershell") || strings.EqualFold(format, "ps1") {
+		return ipsec.RenderWindowsPowerShell(in), nil
+	}
+	return ipsec.RenderAppleMobileConfig(in), nil
+}
+
+// ProvideIPsecProfileExporter adapts gateway IPsec client + local fallback renderer to IPsecProfileExporter.
+func ProvideIPsecProfileExporter(gw *firewall.Client) netapp.IPsecProfileExporter {
+	return ipsecProfileExporterAdapter{client: ipsec.Client{Socket: gw}}
+}
+
 // ProvideOpenVPNConfigService constructs the OpenVPN configuration service.
 func ProvideOpenVPNConfigService(
 	repo netrepoContract.NetworkConfigRepository,
@@ -141,4 +181,7 @@ var NetworkModuleSet = wire.NewSet(
 	nethandler.NewSiteHAHandler,
 	netapp.NewRoutingService,
 	nethandler.NewRoutingHandler,
+	ProvideIPsecProfileExporter,
+	netapp.NewIPsecService,
+	nethandler.NewIPsecHandler,
 )
