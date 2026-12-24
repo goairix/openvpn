@@ -79,6 +79,24 @@ func (s *DirectoryService) ReadConfigRaw(ctx context.Context) (idmodel.LDAPConfi
 	return s.dirRepo.ReadLDAPConfigRaw(ctx)
 }
 
+// IsConfigured reports whether an LDAP URL is currently configured.
+func (s *DirectoryService) IsConfigured(ctx context.Context) (bool, error) {
+	cfg, err := s.ReadConfigRaw(ctx)
+	if err != nil {
+		return false, err
+	}
+	return cfg.URL != "", nil
+}
+
+// LDAPSourceID returns the configured LDAP source ID, or "" if LDAP is not configured.
+func (s *DirectoryService) LDAPSourceID(ctx context.Context) (string, error) {
+	cfg, err := s.ReadConfigDecrypted(ctx)
+	if err != nil || cfg.URL == "" {
+		return "", err
+	}
+	return cfg.ID, nil
+}
+
 // ReadConfigDecrypted returns stored LDAP settings with the bind password decrypted in memory.
 func (s *DirectoryService) ReadConfigDecrypted(ctx context.Context) (idmodel.LDAPConfig, error) {
 	cfg, err := s.dirRepo.ReadLDAPConfigRaw(ctx)

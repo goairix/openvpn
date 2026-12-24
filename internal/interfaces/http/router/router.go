@@ -1,0 +1,272 @@
+// Package router registers all HTTP API routes, security middleware, and SPA static assets.
+package router
+
+import (
+	"net/http"
+	"net/netip"
+	"sync"
+
+	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
+	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
+	credhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/credential"
+	gwhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/gateway"
+	idhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
+	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
+	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
+	statehandler "github.com/goairix/openvpn/internal/interfaces/http/handler/state"
+	"github.com/goairix/openvpn/internal/interfaces/http/middleware"
+)
+
+// Deps bundles every module handler and middleware dependency required to build the HTTP router.
+type Deps struct {
+	Authenticator         middleware.SessionAuthenticator
+	MutationMu            *sync.Mutex
+	TrustedProxies        []netip.Prefix
+	StaticDir             string
+	SessionHandler        *authhandler.SessionHandler
+	MFAHandler            *authhandler.MFAHandler
+	OIDCHandler           *authhandler.OIDCHandler
+	AccountHandler        *idhandler.AccountHandler
+	DirectoryHandler      *idhandler.DirectoryHandler
+	ResourceHandler       *accesshandler.ResourceHandler
+	GrantHandler          *accesshandler.GrantHandler
+	SimulateHandler       *accesshandler.SimulateHandler
+	OpenVPNHandler        *nethandler.OpenVPNHandler
+	WireGuardHandler      *nethandler.WireGuardHandler
+	SiteHandler           *nethandler.SiteHandler
+	DeviceHandler         *credhandler.DeviceHandler
+	SiteCredentialHandler *credhandler.SiteCredentialHandler
+	PublishHandler        *gwhandler.PublishHandler
+	RuntimeHandler        *gwhandler.RuntimeHandler
+	AuditHandler          *obshandler.AuditHandler
+	AlertHandler          *obshandler.AlertHandler
+	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
+	StateHandler          *statehandler.Handler
+}
+
+// New constructs the complete authenticated management/personal HTTP API and static asset handler.
+func New(d Deps) http.Handler {
+	mux := http.NewServeMux()
+	route := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, middleware.Guard(d.Authenticator, d.MutationMu, pattern, h))
+	}
+	clientIP := func(r *http.Request) string {
+		return middleware.ClientIP(r, d.TrustedProxies)
+	}
+	publishAfter := func(w http.ResponseWriter, r *http.Request) {
+		if d.PublishHandler != nil {
+			d.PublishHandler.Publish(w, r)
+		}
+	}
+
+	// Unauthenticated / pre-session endpoints.
+	mux.HandleFunc("GET /api/auth/providers", d.OIDCHandler.AuthProviders)
+	mux.HandleFunc("GET /api/auth/oidc/start", d.OIDCHandler.Start)
+	mux.HandleFunc("GET /api/auth/oidc/callback", func(w http.ResponseWriter, r *http.Request) {
+		d.OIDCHandler.Callback(w, r, clientIP(r))
+	})
+	mux.HandleFunc("POST /api/session", d.SessionHandler.Login)
+	mux.HandleFunc("POST /api/session/totp", d.SessionHandler.VerifyTOTP)
+
+	// Session & self-service account/VPN routes.
+	route("GET /api/session", d.SessionHandler.GetSession)
+	route("DELETE /api/session", d.SessionHandler.Logout)
+	route("PUT /api/me/password", d.SessionHandler.ChangeOwnPassword)
+	route("GET /api/me", d.StateHandler.MyVPN)
+	route("GET /api/me/devices", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.ListMyDevices(w, r, middleware.Principal(r).ID)
+	})
+	route("POST /api/me/devices", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.CreateOrDownloadMyDevice(w, r, middleware.Principal(r).ID)
+	})
+	route("DELETE /api/me/devices/{id}", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.RevokeMyDevice(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+	})
+	route("POST /api/me/profile", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.DownloadOpenVPNProfile(w, r, middleware.Principal(r).ID)
+	})
+	route("POST /api/me/wireguard/profile", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.DownloadWireGuardProfile(w, r, middleware.Principal(r).ID)
+	})
+	route("DELETE /api/me/wireguard/profile", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.RevokeMyWireGuard(w, r, middleware.Principal(r).ID)
+	})
+
+	// Self-service MFA routes.
+	route("GET /api/me/mfa", func(w http.ResponseWriter, r *http.Request) {
+		u := middleware.Principal(r)
+		d.MFAHandler.ReadMyMFA(w, r, u.ID, u.Admin)
+	})
+	route("POST /api/me/mfa/setup", func(w http.ResponseWriter, r *http.Request) {
+		u := middleware.Principal(r)
+		d.MFAHandler.SetupMyMFA(w, r, u.ID, u.Username)
+	})
+	route("POST /api/me/mfa/confirm", func(w http.ResponseWriter, r *http.Request) {
+		d.MFAHandler.ConfirmMyMFA(w, r, middleware.Principal(r).ID)
+	})
+	route("POST /api/me/mfa/disable", func(w http.ResponseWriter, r *http.Request) {
+		u := middleware.Principal(r)
+		d.MFAHandler.DisableMyMFA(w, r, u.ID, u.Admin, clientIP(r))
+	})
+	route("POST /api/me/mfa/recovery-codes", func(w http.ResponseWriter, r *http.Request) {
+		d.MFAHandler.RotateMyRecoveryCodes(w, r, middleware.Principal(r).ID, clientIP(r))
+	})
+
+	// Super-admin authentication, security policy & alert routes.
+	route("GET /api/auth/oidc", d.OIDCHandler.ReadConfig)
+	route("PUT /api/auth/oidc", func(w http.ResponseWriter, r *http.Request) {
+		d.OIDCHandler.SaveConfig(w, r, middleware.Principal(r).ID)
+	})
+	route("POST /api/auth/oidc/test", d.OIDCHandler.TestConfig)
+	route("GET /api/security/policy", func(w http.ResponseWriter, r *http.Request) {
+		d.MFAHandler.ReadSecurityPolicy(w, r, middleware.Principal(r).ID)
+	})
+	route("PUT /api/security/policy", func(w http.ResponseWriter, r *http.Request) {
+		d.MFAHandler.SaveSecurityPolicy(w, r, middleware.Principal(r).ID)
+	})
+	route("GET /api/alerts", d.AlertHandler.Read)
+	route("PUT /api/alerts", func(w http.ResponseWriter, r *http.Request) {
+		d.AlertHandler.Save(w, r, middleware.Principal(r).ID)
+	})
+	route("POST /api/alerts/test", d.AlertHandler.Test)
+	route("DELETE /api/users/{id}/mfa", func(w http.ResponseWriter, r *http.Request) {
+		d.MFAHandler.ResetUserMFA(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+	})
+
+	// Management overview & audit routes.
+	route("GET /api/state", d.StateHandler.ManagementState)
+	route("GET /api/audit", d.AuditHandler.Read)
+	route("GET /api/audit/export", d.AuditHandler.Export)
+
+	// WireGuard & OpenVPN config routes.
+	route("GET /api/wireguard", d.WireGuardHandler.Read)
+	route("PUT /api/wireguard", func(w http.ResponseWriter, r *http.Request) {
+		if d.WireGuardHandler.Save(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("POST /api/config/preview", d.OpenVPNHandler.Preview)
+	route("PUT /api/config", func(w http.ResponseWriter, r *http.Request) {
+		d.OpenVPNHandler.Save(w, r, middleware.Principal(r).ID)
+	})
+
+	// Dedicated site routes.
+	route("GET /api/sites", d.RuntimeHandler.SitesStatus)
+	route("POST /api/sites", func(w http.ResponseWriter, r *http.Request) {
+		if d.SiteHandler.Save(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("PUT /api/sites/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if d.SiteHandler.Save(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("DELETE /api/sites/{id}", func(w http.ResponseWriter, r *http.Request) {
+		actorID := middleware.Principal(r).ID
+		siteID := r.PathValue("id")
+		if !d.SiteHandler.Delete(w, r, actorID) {
+			return
+		}
+		if !d.SiteCredentialHandler.CleanupDeletedSite(w, r, actorID, siteID) {
+			return
+		}
+		publishAfter(w, r)
+	})
+	route("POST /api/sites/{id}/profile", func(w http.ResponseWriter, r *http.Request) {
+		d.SiteCredentialHandler.DownloadProfile(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+	})
+	route("DELETE /api/sites/{id}/profile", func(w http.ResponseWriter, r *http.Request) {
+		if d.SiteCredentialHandler.RevokeProfile(w, r, middleware.Principal(r).ID, r.PathValue("id")) {
+			publishAfter(w, r)
+		}
+	})
+
+	// Live sessions, peers, history & diagnostics routes.
+	route("GET /api/wireguard/peers", d.RuntimeHandler.WireGuardPeers)
+	route("GET /api/sessions", d.RuntimeHandler.LiveSessions)
+	route("GET /api/sessions/history", d.HistoryMetricsHandler.SessionHistory)
+	route("POST /api/sessions/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		d.RuntimeHandler.DisconnectSession(w, r, middleware.Principal(r).ID)
+	})
+	route("GET /api/diagnostics", d.RuntimeHandler.Diagnostics)
+
+	// Account & RBAC routes.
+	route("POST /api/users", func(w http.ResponseWriter, r *http.Request) {
+		d.AccountHandler.Create(w, r, middleware.Principal(r).ID)
+	})
+	route("PATCH /api/users/{id}", func(w http.ResponseWriter, r *http.Request) {
+		actor := middleware.Principal(r)
+		d.AccountHandler.Update(w, r, valueobject.Actor{ID: actor.ID, Username: actor.Username}, r.PathValue("id"))
+	})
+	route("GET /api/users/{id}", d.StateHandler.UserDetail)
+	route("PUT /api/users/{id}/modules", func(w http.ResponseWriter, r *http.Request) {
+		actor := middleware.Principal(r)
+		d.AccountHandler.SetAdminModules(w, r, valueobject.Actor{ID: actor.ID, Username: actor.Username}, r.PathValue("id"))
+	})
+	route("PUT /api/users/{id}/resources", func(w http.ResponseWriter, r *http.Request) {
+		if d.GrantHandler.SetUserResources(w, r, middleware.Principal(r).ID, r.PathValue("id")) {
+			publishAfter(w, r)
+		}
+	})
+	route("PUT /api/users/{id}/password", func(w http.ResponseWriter, r *http.Request) {
+		d.AccountHandler.ResetPassword(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+	})
+	route("DELETE /api/users/{id}", func(w http.ResponseWriter, r *http.Request) {
+		d.AccountHandler.Delete(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+	})
+	route("DELETE /api/users/{id}/devices/{deviceId}", func(w http.ResponseWriter, r *http.Request) {
+		d.DeviceHandler.RevokeUserDevice(w, r, middleware.Principal(r).ID, r.PathValue("id"), r.PathValue("deviceId"))
+	})
+
+	// Resource, grant & simulation routes.
+	route("POST /api/resources", func(w http.ResponseWriter, r *http.Request) {
+		if d.ResourceHandler.Save(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("PUT /api/resources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if d.ResourceHandler.Save(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("DELETE /api/resources/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if d.ResourceHandler.Remove(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("POST /api/grants", func(w http.ResponseWriter, r *http.Request) {
+		if d.GrantHandler.Add(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("DELETE /api/grants", func(w http.ResponseWriter, r *http.Request) {
+		if d.GrantHandler.Revoke(w, r, middleware.Principal(r).ID) {
+			publishAfter(w, r)
+		}
+	})
+	route("POST /api/policy/simulate", func(w http.ResponseWriter, r *http.Request) {
+		caller := middleware.Principal(r)
+		d.SimulateHandler.Simulate(w, r, caller.IsSuperAdmin(), caller.Can(idmodel.ModuleAccounts))
+	})
+
+	// Directory routes.
+	route("GET /api/directory", d.DirectoryHandler.Read)
+	route("PUT /api/directory", func(w http.ResponseWriter, r *http.Request) {
+		d.DirectoryHandler.Save(w, r, middleware.Principal(r).ID)
+	})
+	route("POST /api/directory/test", d.DirectoryHandler.Test)
+	route("POST /api/directory/sync", func(w http.ResponseWriter, r *http.Request) {
+		d.DirectoryHandler.Sync(w, r, middleware.Principal(r).ID)
+	})
+
+	// Policy publish route.
+	route("POST /api/publish", publishAfter)
+
+	// Static SPA fallback.
+	mux.HandleFunc("GET /", serveAssets(d.StaticDir))
+
+	return middleware.RealmGuard(mux)
+}

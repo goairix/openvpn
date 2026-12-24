@@ -1,0 +1,100 @@
+package middleware
+
+import (
+	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
+)
+
+// PersonalRoute reports whether pattern is a self-service personal portal endpoint.
+func PersonalRoute(pattern string) bool {
+	switch pattern {
+	case "GET /api/session", "DELETE /api/session",
+		"GET /api/me", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
+		"PUT /api/me/password",
+		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
+		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
+		return true
+	default:
+		return false
+	}
+}
+
+// Permitted enforces default-deny module RBAC for every authenticated API route.
+func Permitted(user idmodel.User, pattern string) bool {
+	if PersonalRoute(pattern) {
+		return true
+	}
+	switch pattern {
+	case "GET /api/state":
+		return user.Admin
+	case "PUT /api/users/{id}/modules", "DELETE /api/users/{id}/mfa",
+		"GET /api/auth/oidc", "PUT /api/auth/oidc", "POST /api/auth/oidc/test",
+		"GET /api/security/policy", "PUT /api/security/policy",
+		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
+		return user.IsSuperAdmin()
+	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
+		"POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile":
+		return user.Can(idmodel.ModuleSites)
+	case "GET /api/wireguard", "PUT /api/wireguard":
+		return user.Can(idmodel.ModuleWireGuard)
+	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
+		return user.Can(idmodel.ModuleSessions)
+	case "GET /api/diagnostics":
+		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleVPN)
+	case "POST /api/users", "PATCH /api/users/{id}", "GET /api/users/{id}", "DELETE /api/users/{id}",
+		"DELETE /api/users/{id}/devices/{deviceId}", "PUT /api/users/{id}/password":
+		return user.Can(idmodel.ModuleAccounts)
+	case "PUT /api/users/{id}/resources":
+		return user.Can(idmodel.ModuleAccounts) && user.Can(idmodel.ModuleResources)
+	case "POST /api/resources", "PUT /api/resources/{id}", "DELETE /api/resources/{id}",
+		"POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate":
+		return user.Can(idmodel.ModuleResources)
+	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":
+		return user.Can(idmodel.ModuleDirectory)
+	case "GET /api/audit", "GET /api/audit/export":
+		return user.Can(idmodel.ModuleAudit)
+	case "POST /api/config/preview", "PUT /api/config":
+		return user.Can(idmodel.ModuleVPN)
+	case "POST /api/publish":
+		return user.Can(idmodel.ModuleSites) || user.Can(idmodel.ModuleResources) ||
+			user.Can(idmodel.ModuleAccounts) || user.Can(idmodel.ModuleDirectory) ||
+			user.Can(idmodel.ModuleVPN) || user.Can(idmodel.ModuleWireGuard)
+	default:
+		return false
+	}
+}
+
+// MutationLockExempt reports whether a non-GET route manages its own locking or performs read-only/network probes.
+func MutationLockExempt(pattern string) bool {
+	switch pattern {
+	case "POST /api/directory/sync",
+		"POST /api/directory/test",
+		"POST /api/auth/oidc/test",
+		"POST /api/alerts/test",
+		"POST /api/policy/simulate",
+		"POST /api/config/preview":
+		return true
+	default:
+		return false
+	}
+}
+
+// PasswordChangeExempt reports routes allowed while MustChangePassword is true.
+func PasswordChangeExempt(pattern string) bool {
+	switch pattern {
+	case "GET /api/session", "DELETE /api/session", "PUT /api/me/password":
+		return true
+	default:
+		return false
+	}
+}
+
+// MFASetupExempt reports routes allowed while an administrator is required to enroll TOTP MFA.
+func MFASetupExempt(pattern string) bool {
+	switch pattern {
+	case "GET /api/session", "DELETE /api/session", "PUT /api/me/password",
+		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm":
+		return true
+	default:
+		return false
+	}
+}

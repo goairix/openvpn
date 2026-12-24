@@ -64,3 +64,18 @@ func (h *GrantHandler) Revoke(w http.ResponseWriter, r *http.Request, actorID st
 	}
 	return true
 }
+
+// SetUserResources replaces a user's direct resource grants, returning true when publish should follow.
+func (h *GrantHandler) SetUserResources(w http.ResponseWriter, r *http.Request, actorID, userID string) bool {
+	var input struct {
+		ResourceIDs []string
+	}
+	if !decodeStrictJSON(w, r, &input) {
+		return false
+	}
+	if err := h.svc.SetUserResources(r.Context(), actorID, userID, input.ResourceIDs); err != nil {
+		api.WriteError(w, err)
+		return false
+	}
+	return true
+}

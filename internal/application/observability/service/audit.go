@@ -39,6 +39,37 @@ func NewAuditService(repo obsrepo.AuditRepository, formatter *obsservice.AuditFo
 	}
 }
 
+// RecentFormatted returns up to limit recent audit events formatted in chronological order (oldest to newest),
+// matching the /api/state Audit payload.
+func (s *AuditService) RecentFormatted(ctx context.Context, limit int) ([]obsmodel.FormattedAuditEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	catalog, err := s.repo.Catalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var events []obsmodel.AuditEvent
+	if s.repo.SupportsSQLQuery() {
+		desc, _, err := s.repo.Query(ctx, obsmodel.AuditFilter{Limit: limit})
+		if err != nil {
+			return nil, err
+		}
+		slices.Reverse(desc)
+		events = desc
+	} else {
+		all, err := s.repo.All(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(all) > limit {
+			all = all[len(all)-limit:]
+		}
+		events = all
+	}
+	return s.formatter.Format(events, catalog), nil
+}
+
 // Query returns a paginated slice of human-readable audit entries matching cmd.
 func (s *AuditService) Query(ctx context.Context, cmd command.AuditQueryCommand) (response.AuditPageResponse, error) {
 	if !cmd.From.IsZero() && !cmd.To.IsZero() && cmd.From.After(cmd.To) {

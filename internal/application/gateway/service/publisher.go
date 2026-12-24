@@ -115,6 +115,51 @@ func (c *PublishCoordinator) LastResult() gwmodel.PublishResult {
 	return c.last
 }
 
+// PolicyOverview computes the /api/state "Policy" payload using live gateway status and desired snapshot.
+func (c *PublishCoordinator) PolicyOverview(ctx context.Context, superAdmin bool) (map[string]any, error) {
+	desired, err := c.repo.Latest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	last := c.LastResult()
+	active, activeErr := c.transport.ReadPolicy(ctx)
+	if activeErr == nil {
+		last.Active = active
+		digest, _ := c.transport.SnapshotDigest(desired)
+		if desired.Version == active.Version && digest == active.Digest && !active.Blocked &&
+			!active.ConfigPaused && len(active.Isolated) == 0 && c.planner.RuntimeConfirmed(desired, active) {
+			last.State = "applied"
+			last.Err = nil
+		} else if last.State == "" || last.DesiredVersion != desired.Version || last.State == "applied" {
+			last.State = "pending"
+			last.Err = nil
+		}
+	} else {
+		last.Active = gwmodel.PolicyStatus{}
+		last.State = "unavailable"
+		last.Err = activeErr
+	}
+	last.DesiredVersion = desired.Version
+	message := ""
+	if last.Err != nil {
+		message = last.Err.Error()
+	}
+	if last.Active.ConfigPaused {
+		last.State = "config-paused"
+		message = "VPN 转发已暂停。请检查网关运行状态并重试发布。"
+	}
+	var activeView any = map[string]any{"Version": last.Active.Version}
+	if superAdmin {
+		activeView = last.Active
+	}
+	return map[string]any{
+		"State":          last.State,
+		"Active":         activeView,
+		"DesiredVersion": last.DesiredVersion,
+		"Error":          message,
+	}, nil
+}
+
 func (c *PublishCoordinator) publishLocked(ctx context.Context) gwmodel.PublishResult {
 	c.publishMu.Lock()
 	defer c.publishMu.Unlock()
