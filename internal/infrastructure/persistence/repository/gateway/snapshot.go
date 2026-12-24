@@ -1,0 +1,252 @@
+// Package gateway implements persistence repositories for desired and historical policy snapshots.
+package gateway
+
+import (
+	"context"
+
+	"github.com/goairix/openvpn/internal/domain"
+	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
+	gwrepo "github.com/goairix/openvpn/internal/domain/gateway/repository"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+)
+
+// SnapshotBackend is the minimal storage backend needed to read and prune policy snapshots.
+type SnapshotBackend interface {
+	Latest(ctx context.Context) (domain.Snapshot, error)
+	Policy(ctx context.Context, version uint64) (domain.Snapshot, error)
+}
+
+type policyPruner interface {
+	PrunePolicies(ctx context.Context, keepRecent int, keepVersion uint64) (int64, error)
+}
+
+// SnapshotRepository implements domain/gateway/repository.PolicySnapshotRepository over SnapshotBackend.
+type SnapshotRepository struct {
+	backend SnapshotBackend
+}
+
+var _ gwrepo.PolicySnapshotRepository = (*SnapshotRepository)(nil)
+
+// NewSnapshotRepository wraps backend as a PolicySnapshotRepository.
+func NewSnapshotRepository(backend SnapshotBackend) *SnapshotRepository {
+	return &SnapshotRepository{backend: backend}
+}
+
+func (r *SnapshotRepository) Latest(ctx context.Context) (accessmodel.PolicySnapshot, error) {
+	snap, err := r.backend.Latest(ctx)
+	if err != nil {
+		return accessmodel.PolicySnapshot{}, err
+	}
+	return FromDomainSnapshot(snap), nil
+}
+
+func (r *SnapshotRepository) ByVersion(ctx context.Context, version uint64) (accessmodel.PolicySnapshot, error) {
+	snap, err := r.backend.Policy(ctx, version)
+	if err != nil {
+		return accessmodel.PolicySnapshot{}, err
+	}
+	return FromDomainSnapshot(snap), nil
+}
+
+func (r *SnapshotRepository) Prune(ctx context.Context, keepRecent int, keepVersion uint64) (int64, error) {
+	if pruner, ok := r.backend.(policyPruner); ok {
+		return pruner.PrunePolicies(ctx, keepRecent, keepVersion)
+	}
+	return 0, nil
+}
+
+// FromDomainSnapshot converts a legacy domain.Snapshot into access/model.PolicySnapshot.
+func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
+	out := accessmodel.PolicySnapshot{
+		Version: snap.Version,
+		NAT:     snap.NAT,
+	}
+	if snap.WireGuard != nil {
+		var mp *valueobject.UDPPortRange
+		if snap.WireGuard.Config.MappingPorts != nil {
+			r := valueobject.UDPPortRange{
+				Start: snap.WireGuard.Config.MappingPorts.Start,
+				End:   snap.WireGuard.Config.MappingPorts.End,
+			}
+			mp = &r
+		}
+		peers := make([]accessmodel.WireGuardPeer, len(snap.WireGuard.Peers))
+		for i, p := range snap.WireGuard.Peers {
+			var mappings []valueobject.PrefixMapping
+			if len(p.Mappings) > 0 {
+				mappings = make([]valueobject.PrefixMapping, len(p.Mappings))
+				for j, m := range p.Mappings {
+					mappings[j] = valueobject.PrefixMapping{Real: m.Real, Access: m.Access}
+				}
+			}
+			peers[i] = accessmodel.WireGuardPeer{
+				Mappings:     mappings,
+				MappingPort:  p.MappingPort,
+				SiteID:       p.SiteID,
+				AccessMode:   accessmodel.SiteAccessMode(p.AccessMode),
+				Destinations: p.Destinations,
+				DeviceID:     p.DeviceID,
+				PublicKey:    p.PublicKey,
+				TunnelIP:     p.TunnelIP,
+				SitePrefixes: p.SitePrefixes,
+			}
+		}
+		out.WireGuard = &accessmodel.WireGuardPolicy{
+			Config: accessmodel.WireGuardSettings{
+				MappingPorts:    mp,
+				Enabled:         snap.WireGuard.Config.Enabled,
+				Port:            snap.WireGuard.Config.Port,
+				PublicHost:      snap.WireGuard.Config.PublicHost,
+				TunnelNetwork:   snap.WireGuard.Config.TunnelNetwork,
+				MTU:             snap.WireGuard.Config.MTU,
+				SplitDNS:        snap.WireGuard.Config.SplitDNS,
+				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
+			},
+			Peers: peers,
+		}
+	}
+	if len(snap.Sites) > 0 {
+		out.Sites = make([]accessmodel.SitePolicy, len(snap.Sites))
+		for i, s := range snap.Sites {
+			var mappings []valueobject.PrefixMapping
+			if len(s.Mappings) > 0 {
+				mappings = make([]valueobject.PrefixMapping, len(s.Mappings))
+				for j, m := range s.Mappings {
+					mappings[j] = valueobject.PrefixMapping{Real: m.Real, Access: m.Access}
+				}
+			}
+			out.Sites[i] = accessmodel.SitePolicy{
+				Mappings:    mappings,
+				MappingPort: s.MappingPort,
+				Protocol:    valueobject.VPNProtocol(s.Protocol),
+				AccessMode:  accessmodel.SiteAccessMode(s.AccessMode),
+				ID:          s.ID,
+				DeviceID:    s.DeviceID,
+				TunnelIP:    s.TunnelIP,
+				Prefixes:    s.Prefixes,
+			}
+		}
+	}
+	if len(snap.Devices) > 0 {
+		out.Devices = make([]accessmodel.DevicePolicy, len(snap.Devices))
+		for i, d := range snap.Devices {
+			var portRules []valueobject.PortDestination
+			if len(d.PortRules) > 0 {
+				portRules = make([]valueobject.PortDestination, len(d.PortRules))
+				for j, pr := range d.PortRules {
+					portRules[j] = valueobject.PortDestination{
+						Prefix:   pr.Prefix,
+						Protocol: pr.Protocol,
+						From:     pr.From,
+						To:       pr.To,
+					}
+				}
+			}
+			out.Devices[i] = accessmodel.DevicePolicy{
+				Protocol:     valueobject.VPNProtocol(d.Protocol),
+				TunnelIP:     d.TunnelIP,
+				Destinations: d.Destinations,
+				PortRules:    portRules,
+			}
+		}
+	}
+	return out
+}
+
+// ToDomainSnapshot converts access/model.PolicySnapshot back to legacy domain.Snapshot.
+func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
+	out := domain.Snapshot{
+		Version: snap.Version,
+		NAT:     snap.NAT,
+	}
+	if snap.WireGuard != nil {
+		var mp *domain.UDPPortRange
+		if snap.WireGuard.Config.MappingPorts != nil {
+			r := domain.UDPPortRange{
+				Start: snap.WireGuard.Config.MappingPorts.Start,
+				End:   snap.WireGuard.Config.MappingPorts.End,
+			}
+			mp = &r
+		}
+		peers := make([]domain.WireGuardPeer, len(snap.WireGuard.Peers))
+		for i, p := range snap.WireGuard.Peers {
+			var mappings []domain.PrefixMapping
+			if len(p.Mappings) > 0 {
+				mappings = make([]domain.PrefixMapping, len(p.Mappings))
+				for j, m := range p.Mappings {
+					mappings[j] = domain.PrefixMapping{Real: m.Real, Access: m.Access}
+				}
+			}
+			peers[i] = domain.WireGuardPeer{
+				Mappings:     mappings,
+				MappingPort:  p.MappingPort,
+				SiteID:       p.SiteID,
+				AccessMode:   domain.SiteAccessMode(p.AccessMode),
+				Destinations: p.Destinations,
+				DeviceID:     p.DeviceID,
+				PublicKey:    p.PublicKey,
+				TunnelIP:     p.TunnelIP,
+				SitePrefixes: p.SitePrefixes,
+			}
+		}
+		out.WireGuard = &domain.WireGuardPolicy{
+			Config: domain.WireGuardConfig{
+				MappingPorts:    mp,
+				Enabled:         snap.WireGuard.Config.Enabled,
+				Port:            snap.WireGuard.Config.Port,
+				PublicHost:      snap.WireGuard.Config.PublicHost,
+				TunnelNetwork:   snap.WireGuard.Config.TunnelNetwork,
+				MTU:             snap.WireGuard.Config.MTU,
+				SplitDNS:        snap.WireGuard.Config.SplitDNS,
+				SplitDNSDomains: snap.WireGuard.Config.SplitDNSDomains,
+			},
+			Peers: peers,
+		}
+	}
+	if len(snap.Sites) > 0 {
+		out.Sites = make([]domain.SitePolicy, len(snap.Sites))
+		for i, s := range snap.Sites {
+			var mappings []domain.PrefixMapping
+			if len(s.Mappings) > 0 {
+				mappings = make([]domain.PrefixMapping, len(s.Mappings))
+				for j, m := range s.Mappings {
+					mappings[j] = domain.PrefixMapping{Real: m.Real, Access: m.Access}
+				}
+			}
+			out.Sites[i] = domain.SitePolicy{
+				Mappings:    mappings,
+				MappingPort: s.MappingPort,
+				Protocol:    domain.VPNProtocol(s.Protocol),
+				AccessMode:  domain.SiteAccessMode(s.AccessMode),
+				ID:          s.ID,
+				DeviceID:    s.DeviceID,
+				TunnelIP:    s.TunnelIP,
+				Prefixes:    s.Prefixes,
+			}
+		}
+	}
+	if len(snap.Devices) > 0 {
+		out.Devices = make([]domain.DevicePolicy, len(snap.Devices))
+		for i, d := range snap.Devices {
+			var portRules []domain.PortDestination
+			if len(d.PortRules) > 0 {
+				portRules = make([]domain.PortDestination, len(d.PortRules))
+				for j, pr := range d.PortRules {
+					portRules[j] = domain.PortDestination{
+						Prefix:   pr.Prefix,
+						Protocol: pr.Protocol,
+						From:     pr.From,
+						To:       pr.To,
+					}
+				}
+			}
+			out.Devices[i] = domain.DevicePolicy{
+				Protocol:     domain.VPNProtocol(d.Protocol),
+				TunnelIP:     d.TunnelIP,
+				Destinations: d.Destinations,
+				PortRules:    portRules,
+			}
+		}
+	}
+	return out
+}
