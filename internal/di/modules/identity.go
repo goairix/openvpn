@@ -59,6 +59,24 @@ func ProvideCloudDirectorySource() idport.CloudDirectorySource {
 	return idadapter.NewCloudDirectoryAdapter()
 }
 
+// ProvideSCIMRepository constructs the SCIM 2.0 configuration & directory mutation repository.
+func ProvideSCIMRepository(committer *uow.PolicyCommitter) idrepoContract.SCIMRepository {
+	return idrepo.NewSCIMRepository(committer)
+}
+
+// ProvideSCIMService wires the SCIM 2.0 provisioning application service.
+func ProvideSCIMService(
+	repo idrepoContract.SCIMRepository,
+	uow sharedport.PolicyUnitOfWork,
+	ids sharedport.IDGenerator,
+	sessions *authapp.SessionService,
+	mfa *authapp.MFAService,
+	publisher *gwapp.PublishCoordinator,
+	devices *credential.Service,
+) *idapp.SCIMService {
+	return idapp.NewSCIMService(repo, uow, ids, sessions, mfa, publisher, devices)
+}
+
 // ProvideCloudDirectoryService wires the cloud enterprise directory sync service.
 func ProvideCloudDirectoryService(
 	cloudRepo idrepoContract.CloudDirectoryRepository,
@@ -128,4 +146,7 @@ var IdentityModuleSet = wire.NewSet(
 	idhandler.NewDirectoryHandler,
 	ProvideCloudDirectoryService,
 	idhandler.NewCloudDirectoryHandler,
+	ProvideSCIMRepository,
+	ProvideSCIMService,
+	idhandler.NewSCIMHandler,
 )

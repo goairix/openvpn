@@ -36,6 +36,7 @@ type Deps struct {
 	AccountHandler        *idhandler.AccountHandler
 	DirectoryHandler      *idhandler.DirectoryHandler
 	CloudDirectoryHandler *idhandler.CloudDirectoryHandler
+	SCIMHandler           *idhandler.SCIMHandler
 	ResourceHandler       *accesshandler.ResourceHandler
 	FQDNHandler           *accesshandler.FQDNHandler
 	GovernanceHandler     *accesshandler.GovernanceHandler
@@ -509,6 +510,29 @@ func New(d Deps) http.Handler {
 		route("POST /api/directory/cloud/{id}/sync", func(w http.ResponseWriter, r *http.Request) {
 			d.CloudDirectoryHandler.Sync(w, r, middleware.Principal(r).ID, r.PathValue("id"))
 		})
+	}
+	if d.SCIMHandler != nil {
+		route("GET /api/scim/config", d.SCIMHandler.ReadConfig)
+		route("PUT /api/scim/config", func(w http.ResponseWriter, r *http.Request) {
+			d.SCIMHandler.SaveConfig(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/scim/token/rotate", func(w http.ResponseWriter, r *http.Request) {
+			d.SCIMHandler.RotateToken(w, r, middleware.Principal(r).ID)
+		})
+		// Standard RFC 7643/7644 SCIM 2.0 endpoints (authenticated by SCIM Bearer token).
+		mux.HandleFunc("GET /scim/v2/ServiceProviderConfig", d.SCIMHandler.ServiceProviderConfig)
+		mux.HandleFunc("GET /scim/v2/Users", d.SCIMHandler.ListUsers)
+		mux.HandleFunc("POST /scim/v2/Users", d.SCIMHandler.CreateUser)
+		mux.HandleFunc("GET /scim/v2/Users/{id}", d.SCIMHandler.GetUser)
+		mux.HandleFunc("PUT /scim/v2/Users/{id}", d.SCIMHandler.ReplaceUser)
+		mux.HandleFunc("PATCH /scim/v2/Users/{id}", d.SCIMHandler.PatchUser)
+		mux.HandleFunc("DELETE /scim/v2/Users/{id}", d.SCIMHandler.DeleteUser)
+		mux.HandleFunc("GET /scim/v2/Groups", d.SCIMHandler.ListGroups)
+		mux.HandleFunc("POST /scim/v2/Groups", d.SCIMHandler.CreateGroup)
+		mux.HandleFunc("GET /scim/v2/Groups/{id}", d.SCIMHandler.GetGroup)
+		mux.HandleFunc("PUT /scim/v2/Groups/{id}", d.SCIMHandler.ReplaceGroup)
+		mux.HandleFunc("PATCH /scim/v2/Groups/{id}", d.SCIMHandler.PatchGroup)
+		mux.HandleFunc("DELETE /scim/v2/Groups/{id}", d.SCIMHandler.DeleteGroup)
 	}
 
 	// Policy publish route.
