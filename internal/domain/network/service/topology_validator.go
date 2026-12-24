@@ -4,12 +4,15 @@ package service
 import (
 	"fmt"
 	"net/netip"
+	"regexp"
 	"slices"
 
 	neterr "github.com/goairix/openvpn/internal/domain/network/errors"
 	"github.com/goairix/openvpn/internal/domain/network/model"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 )
+
+var haGroupIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // TopologyValidator verifies global network, site, mapping port, resource, and credential invariants.
 type TopologyValidator struct{}
@@ -104,9 +107,19 @@ func (v *TopologyValidator) ValidateSites(snap model.TopologySnapshot) error {
 	if err := v.ValidateMappingPorts(snap); err != nil {
 		return err
 	}
+	haMembers := map[string][]model.Site{}
 	for id, site := range snap.Sites {
 		if site.Deleted {
 			continue
+		}
+		if site.HAGroupID != "" {
+			if !haGroupIDPattern.MatchString(site.HAGroupID) {
+				return neterr.ErrInvalidSite.WithMessage("HA 组 ID 仅支持小写字母、数字、横线与下划线（最长 64 字符）")
+			}
+			if site.AccessMode == model.SiteAccessTunnel || len(site.Mappings) > 0 {
+				return neterr.ErrInvalidSite.WithMessage("接入节点 HA 组仅支持非地址映射的内网资源模式（lan）节点")
+			}
+			haMembers[site.HAGroupID] = append(haMembers[site.HAGroupID], site)
 		}
 		if id != site.ID || !site.AccessMode.Valid() ||
 			(site.AccessMode.Effective() == model.SiteAccessLAN && len(site.Prefixes) == 0) ||
@@ -154,11 +167,32 @@ func (v *TopologyValidator) ValidateSites(snap model.TopologySnapshot) error {
 				if otherID == id || (other.Deleted && other.MappingPort == 0) {
 					continue
 				}
+				if site.HAGroupID != "" && site.HAGroupID == other.HAGroupID && !other.Deleted {
+					continue
+				}
 				for _, q := range other.AccessPrefixes() {
 					if p.Overlaps(q) {
 						return neterr.ErrTopologyConflict.WithMessage(fmt.Sprintf("节点网段与 %s 重叠", other.Name))
 					}
 				}
+			}
+		}
+	}
+	for gid, members := range haMembers {
+		if len(members) > 4 {
+			return neterr.ErrInvalidSite.WithMessage(fmt.Sprintf("HA 组 %s 最多包含 4 个接入节点", gid))
+		}
+		ref := members[0]
+		refPrefixes := slices.Clone(ref.Prefixes)
+		slices.SortFunc(refPrefixes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+		for _, m := range members[1:] {
+			if m.Protocol.Effective() != ref.Protocol.Effective() || m.AccessMode.Effective() != ref.AccessMode.Effective() {
+				return neterr.ErrTopologyConflict.WithMessage(fmt.Sprintf("HA 组 %s 内各节点必须使用相同的 VPN 协议与访问模式", gid))
+			}
+			mp := slices.Clone(m.Prefixes)
+			slices.SortFunc(mp, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+			if !slices.Equal(refPrefixes, mp) {
+				return neterr.ErrTopologyConflict.WithMessage(fmt.Sprintf("HA 组 %s 内各节点必须声明完全一致的承载网段", gid))
 			}
 		}
 	}
@@ -191,6 +225,9 @@ func (v *TopologyValidator) ValidateSites(snap model.TopologySnapshot) error {
 		}
 		for id, site := range snap.Sites {
 			if (site.Deleted && site.MappingPort == 0) || snap.ResourceSites[resource] == id {
+				continue
+			}
+			if owner := snap.ResourceSites[resource]; owner != "" && snap.Sites[owner].HAGroupID != "" && snap.Sites[owner].HAGroupID == site.HAGroupID && !site.Deleted {
 				continue
 			}
 			for _, original := range addresses {

@@ -38,11 +38,75 @@ type Site struct {
 	TunnelAddress netip.Addr                  `json:",omitempty"`
 	DeploymentID  string                      `json:",omitempty"`
 	Protocol      valueobject.VPNProtocol     `json:",omitempty"`
+	HAGroupID     string                      `json:",omitempty"`
+	HAPriority    int                         `json:",omitempty"`
 	ID            string
 	Name          string
 	Prefixes      []netip.Prefix
 	Enabled       bool
 	Deleted       bool
+}
+
+// EffectiveHAPriority returns 100 when HAPriority is unset.
+func (s Site) EffectiveHAPriority() int {
+	if s.HAPriority <= 0 {
+		return 100
+	}
+	return s.HAPriority
+}
+
+// SiteHAConfig governs automatic failover and failback behavior for access node HA groups.
+type SiteHAConfig struct {
+	FailoverSeconds         int
+	AutoFailback            bool
+	FailbackCooldownSeconds int
+}
+
+// DefaultSiteHAConfig returns conservative anti-flap defaults (30s failover, sticky mode).
+func DefaultSiteHAConfig() SiteHAConfig {
+	return SiteHAConfig{
+		FailoverSeconds:         30,
+		AutoFailback:            false,
+		FailbackCooldownSeconds: 300,
+	}
+}
+
+// NormalizeAndValidate fills defaults and validates bounds for SiteHAConfig.
+func (c *SiteHAConfig) NormalizeAndValidate() error {
+	if c.FailoverSeconds == 0 {
+		c.FailoverSeconds = 30
+	}
+	if c.FailoverSeconds < 10 || c.FailoverSeconds > 300 {
+		return neterr.ErrInvalidSite.WithMessage("接入节点 HA 故障切换时间须在 10–300 秒之间")
+	}
+	if c.FailbackCooldownSeconds == 0 {
+		c.FailbackCooldownSeconds = 300
+	}
+	if c.FailbackCooldownSeconds < 60 || c.FailbackCooldownSeconds > 3600 {
+		return neterr.ErrInvalidSite.WithMessage("接入节点 HA 自动回切冷却时间须在 60–3600 秒之间")
+	}
+	return nil
+}
+
+// SiteHAMemberStatus describes one member of an access node HA group.
+type SiteHAMemberStatus struct {
+	SiteID     string
+	Name       string
+	Priority   int
+	Enabled    bool
+	Healthy    bool
+	Active     bool
+	LastSwitch string `json:",omitempty"`
+}
+
+// SiteHAGroupStatus summarizes the live active election state of one HA group.
+type SiteHAGroupStatus struct {
+	GroupID      string
+	ActiveSiteID string
+	ActiveName   string
+	Protocol     valueobject.VPNProtocol
+	Prefixes     []netip.Prefix
+	Members      []SiteHAMemberStatus
 }
 
 // AccessPrefixes returns the externally reachable prefixes (mapped access prefixes when configured, else real prefixes).

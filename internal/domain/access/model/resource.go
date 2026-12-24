@@ -59,6 +59,8 @@ type SiteView struct {
 	Prefixes      []netip.Prefix
 	Mappings      []valueobject.PrefixMapping
 	MappingPort   uint16
+	HAGroupID     string
+	HAPriority    int
 	Enabled       bool
 	Deleted       bool
 }

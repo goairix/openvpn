@@ -47,6 +47,7 @@ func NewSiteService(
 // Save creates or updates a dedicated access node while enforcing mapping, port reservation, and protocol change guards.
 func (s *SiteService) Save(ctx context.Context, actorID string, site netmodel.Site) (netmodel.Site, error) {
 	site.Name = strings.TrimSpace(site.Name)
+	site.HAGroupID = strings.ToLower(strings.TrimSpace(site.HAGroupID))
 	if site.Name == "" || len(site.Name) > 256 ||
 		(site.AccessMode.Effective() == netmodel.SiteAccessLAN && len(site.Prefixes) == 0) ||
 		len(site.Prefixes) > 64 {

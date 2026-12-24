@@ -100,6 +100,7 @@ type CompileInput struct {
 	Now               time.Time
 	WireGuard         *WireGuardSettings
 	QoS               *QoSSettings
+	ActiveHASites     map[string]string
 	Sites             map[string]SiteView
 	ResourceSites     map[string]string
 	Users             []PolicyUser

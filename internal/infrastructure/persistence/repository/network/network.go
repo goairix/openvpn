@@ -137,6 +137,33 @@ func (r *Repository) SaveQoS(ctx context.Context, policy netmodel.QoSPolicy) err
 	return nil
 }
 
+func (r *Repository) ReadSiteHAConfig(ctx context.Context) (netmodel.SiteHAConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil || state.SiteHA == nil {
+		return netmodel.DefaultSiteHAConfig(), err
+	}
+	cfg := netmodel.SiteHAConfig{
+		FailoverSeconds:         state.SiteHA.FailoverSeconds,
+		AutoFailback:            state.SiteHA.AutoFailback,
+		FailbackCooldownSeconds: state.SiteHA.FailbackCooldownSeconds,
+	}
+	_ = cfg.NormalizeAndValidate()
+	return cfg, nil
+}
+
+func (r *Repository) SaveSiteHAConfig(ctx context.Context, cfg netmodel.SiteHAConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveSiteHAConfig must be called inside WithinPolicyTx")
+	}
+	state.SiteHA = &domain.SiteHAConfig{
+		FailoverSeconds:         cfg.FailoverSeconds,
+		AutoFailback:            cfg.AutoFailback,
+		FailbackCooldownSeconds: cfg.FailbackCooldownSeconds,
+	}
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {
@@ -475,6 +502,8 @@ func fromDomainSite(s domain.Site) netmodel.Site {
 		TunnelAddress: s.TunnelAddress,
 		DeploymentID:  s.DeploymentID,
 		Protocol:      valueobject.VPNProtocol(s.Protocol),
+		HAGroupID:     s.HAGroupID,
+		HAPriority:    s.HAPriority,
 		ID:            s.ID,
 		Name:          s.Name,
 		Prefixes:      slices.Clone(s.Prefixes),
@@ -498,6 +527,8 @@ func toDomainSite(s netmodel.Site) domain.Site {
 		TunnelAddress: s.TunnelAddress,
 		DeploymentID:  s.DeploymentID,
 		Protocol:      domain.VPNProtocol(s.Protocol),
+		HAGroupID:     s.HAGroupID,
+		HAPriority:    s.HAPriority,
 		ID:            s.ID,
 		Name:          s.Name,
 		Prefixes:      slices.Clone(s.Prefixes),

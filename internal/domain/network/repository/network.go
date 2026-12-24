@@ -16,6 +16,8 @@ type NetworkConfigRepository interface {
 	SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardConfig) error
 	ReadQoS(ctx context.Context) (netmodel.QoSPolicy, error)
 	SaveQoS(ctx context.Context, policy netmodel.QoSPolicy) error
+	ReadSiteHAConfig(ctx context.Context) (netmodel.SiteHAConfig, error)
+	SaveSiteHAConfig(ctx context.Context, cfg netmodel.SiteHAConfig) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

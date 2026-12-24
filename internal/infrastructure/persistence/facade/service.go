@@ -21,6 +21,7 @@ type DynamicPolicyInputs struct {
 	DeviceEndpoints map[string]netip.Addr
 	ActiveStepUp    map[string]time.Time
 	ResolvedDomains map[string][]netip.Prefix
+	ActiveHASites   map[string]string
 	CountryLookup   func(netip.Addr) string
 }
 
@@ -122,6 +123,7 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 		Now:                 inputs.Now,
 		WireGuard:           state.WireGuard,
 		QoS:                 state.QoS,
+		ActiveHASites:       inputs.ActiveHASites,
 		Users:               users,
 		Devices:             state.Devices,
 		DepartmentParents:   state.DepartmentParents,

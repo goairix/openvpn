@@ -45,6 +45,7 @@ type Deps struct {
 	QoSHandler            *nethandler.QoSHandler
 	WireGuardHandler      *nethandler.WireGuardHandler
 	SiteHandler           *nethandler.SiteHandler
+	SiteHAHandler         *nethandler.SiteHAHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -300,6 +301,17 @@ func New(d Deps) http.Handler {
 			publishAfter(w, r)
 		}
 	})
+	if d.SiteHAHandler != nil {
+		route("GET /api/sites/ha", d.SiteHAHandler.Overview)
+		route("PUT /api/sites/ha/config", func(w http.ResponseWriter, r *http.Request) {
+			d.SiteHAHandler.SaveConfig(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/sites/ha/{groupId}/switch", func(w http.ResponseWriter, r *http.Request) {
+			if d.SiteHAHandler.Switch(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+	}
 
 	// Live sessions, peers, history & diagnostics routes.
 	route("GET /api/wireguard/peers", d.RuntimeHandler.WireGuardPeers)

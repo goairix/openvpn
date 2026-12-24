@@ -120,6 +120,8 @@ func ProvideReconcileCollaborators(
 	mgmt *legacyapp.Service,
 	geoip *accessapp.GeoIPService,
 	fqdn *accessapp.FQDNResolverService,
+	siteHA *netapp.SiteHAService,
+	cluster *gwapp.GatewayClusterService,
 	stepup *authapp.StepUpService,
 	sessions *authapp.SessionService,
 	mfa *authapp.MFAService,
@@ -136,6 +138,7 @@ func ProvideReconcileCollaborators(
 		return legacyapp.DynamicPolicyInputs{
 			ActiveStepUp:    activeStepUp,
 			ResolvedDomains: resolvedDomains,
+			ActiveHASites:   siteHA.ActiveMap(),
 			CountryLookup:   geoip.Lookup,
 		}
 	})
@@ -154,6 +157,8 @@ func ProvideReconcileCollaborators(
 		ProcessReviewSchedule: func(ctx context.Context, now time.Time) (int, error) {
 			return reviews.ProcessSchedule(ctx, now, false)
 		},
+		ReconcileSiteHA:     siteHA.ReconcileHealth,
+		ProbeRemoteGateways: cluster.ProbeRemoteGateways,
 		SyncDynamicPolicy: func(ctx context.Context) (bool, uint64, error) {
 			return mgmt.SyncDynamicPolicy(ctx, "system", "reconcile")
 		},

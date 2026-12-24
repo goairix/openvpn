@@ -7,6 +7,7 @@ import (
 
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
+	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepoContract "github.com/goairix/openvpn/internal/domain/network/repository"
 	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
@@ -90,6 +91,18 @@ func ProvideOpenVPNConfigService(
 	return netapp.NewOpenVPNConfigService(repo, uow, normalizer, runtime, publisher)
 }
 
+// ProvideSiteHAService constructs the dedicated access node HA election & manual switch service.
+func ProvideSiteHAService(
+	sites netrepoContract.SiteRepository,
+	configs netrepoContract.NetworkConfigRepository,
+	uow sharedport.PolicyUnitOfWork,
+	alerts *obsapp.AlertService,
+	mgmt *legacyapp.Service,
+	clock sharedport.Clock,
+) *netapp.SiteHAService {
+	return netapp.NewSiteHAService(sites, configs, uow, alerts, mgmt.SyncDynamicPolicy, clock)
+}
+
 // NetworkModuleSet wires OpenVPN, WireGuard, and dedicated site services and HTTP handlers.
 var NetworkModuleSet = wire.NewSet(
 	ProvideNetworkRepository,
@@ -106,4 +119,6 @@ var NetworkModuleSet = wire.NewSet(
 	nethandler.NewWireGuardHandler,
 	netapp.NewSiteService,
 	nethandler.NewSiteHandler,
+	ProvideSiteHAService,
+	nethandler.NewSiteHAHandler,
 )

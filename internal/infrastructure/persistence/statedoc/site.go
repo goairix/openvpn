@@ -35,6 +35,8 @@ type Site struct {
 	TunnelAddress netip.Addr      `json:",omitempty"` // Reserved independently of key rotation; only WG nodes use it.
 	DeploymentID  string          `json:",omitempty"` // Stable safe service/configuration name, not the display name.
 	Protocol      VPNProtocol     `json:",omitempty"`
+	HAGroupID     string          `json:",omitempty"` // Optional HA group identifier shared by active/standby peers.
+	HAPriority    int             `json:",omitempty"` // Lower value = higher election priority (default 100).
 	ID            string
 	Name          string
 	Prefixes      []netip.Prefix
@@ -107,6 +109,9 @@ func (s State) ValidateSites() error {
 				if otherID == id || other.Deleted && other.MappingPort == 0 {
 					continue
 				}
+				if site.HAGroupID != "" && site.HAGroupID == other.HAGroupID && !other.Deleted {
+					continue
+				}
 				for _, q := range other.AccessPrefixes() {
 					if p.Overlaps(q) {
 						return fmt.Errorf("节点网段与 %s 重叠", other.Name)
@@ -144,6 +149,9 @@ func (s State) ValidateSites() error {
 		}
 		for id, site := range s.Sites {
 			if site.Deleted && site.MappingPort == 0 || s.ResourceSites[resource] == id {
+				continue
+			}
+			if owner := s.ResourceSites[resource]; owner != "" && s.Sites[owner].HAGroupID != "" && s.Sites[owner].HAGroupID == site.HAGroupID && !site.Deleted {
 				continue
 			}
 			for _, original := range addresses {

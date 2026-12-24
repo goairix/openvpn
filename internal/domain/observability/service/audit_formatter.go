@@ -122,6 +122,19 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 					entry.Detail = "地址映射：开启；节点 UDP 端口：" + params["mapping_port"] + "；真实网段 → 访问网段：" + params["mappings"]
 				}
 			}
+		case "site.ha.switch", "site.ha.failover", "site.ha.configure":
+			entry.Operation = map[string]string{
+				"site.ha.switch":    "手动切换接入节点 HA 主备",
+				"site.ha.failover":  "接入节点 HA 自动故障切换",
+				"site.ha.configure": "更新接入节点 HA 切换参数",
+			}[code]
+			entry.Target = id
+			if entry.Target == "" {
+				entry.Target = "接入节点 HA"
+			}
+			if params["to"] != "" {
+				entry.Detail = "切换：" + params["from"] + " → " + params["to"]
+			}
 		case "local-user.bootstrap", "local-user.create", "local-user.password", "user.delete":
 			entry.Operation = map[string]string{
 				"local-user.bootstrap": "初始化本地管理员",

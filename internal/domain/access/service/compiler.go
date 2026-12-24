@@ -280,6 +280,21 @@ func compileResourceIDsForPolicy(
 		siteID := input.ResourceSites[id]
 		site := input.Sites[siteID]
 		if siteID != "" {
+			if site.HAGroupID != "" {
+				// Route resources attached to any HA member through the group's currently elected Active site.
+				resolved := false
+				for activeID, activePolicy := range activeSites {
+					if input.Sites[activeID].HAGroupID == site.HAGroupID {
+						siteID = activePolicy.ID
+						site = input.Sites[activeID]
+						resolved = true
+						break
+					}
+				}
+				if !resolved {
+					continue
+				}
+			}
 			if _, ready := activeSites[siteID]; !site.Enabled || site.Deleted || !ready {
 				continue
 			}
@@ -338,11 +353,12 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			return model.PolicySnapshot{}, accesserr.ErrUnknownProtocol
 		}
 	}
+	haCandidates := make(map[string][]model.SitePolicy)
 	for _, d := range input.Devices {
 		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
 			site := input.Sites[d.SiteID]
 			if site.Enabled && !site.Deleted {
-				activeSites[d.SiteID] = model.SitePolicy{
+				sp := model.SitePolicy{
 					Mappings:    site.Mappings,
 					MappingPort: site.MappingPort,
 					Protocol:    d.Protocol,
@@ -352,8 +368,38 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 					TunnelIP:    d.TunnelIP,
 					Prefixes:    site.Prefixes,
 				}
+				if site.HAGroupID != "" {
+					haCandidates[site.HAGroupID] = append(haCandidates[site.HAGroupID], sp)
+				} else {
+					activeSites[d.SiteID] = sp
+				}
 			}
 		}
+	}
+	for gid, members := range haCandidates {
+		slices.SortFunc(members, func(a, b model.SitePolicy) int {
+			pa, pb := input.Sites[a.ID].HAPriority, input.Sites[b.ID].HAPriority
+			if pa <= 0 {
+				pa = 100
+			}
+			if pb <= 0 {
+				pb = 100
+			}
+			if pa != pb {
+				return pa - pb
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
+		chosen := members[0]
+		if preferred := input.ActiveHASites[gid]; preferred != "" {
+			for _, m := range members {
+				if m.ID == preferred {
+					chosen = m
+					break
+				}
+			}
+		}
+		activeSites[chosen.ID] = chosen
 	}
 	granted, err := indexGrantEntries(input)
 	if err != nil {

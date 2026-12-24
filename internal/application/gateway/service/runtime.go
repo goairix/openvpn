@@ -35,6 +35,8 @@ type ReconcileCollaborators struct {
 	ExpireGrants             func(context.Context, time.Time) (int, error)
 	ExpirePendingRequests    func(context.Context, time.Time) (int, error)
 	ProcessReviewSchedule    func(context.Context, time.Time) (int, error)
+	ReconcileSiteHA          func(context.Context, map[string]bool) (bool, error)
+	ProbeRemoteGateways      func(context.Context)
 	SyncDynamicPolicy        func(context.Context) (bool, uint64, error)
 	RevokeDevice             func(ctx context.Context, deviceID, actorID string) error
 	Alerts                   ReconcileAlertEmitter
@@ -208,6 +210,8 @@ func (s *RuntimeService) SitesStatus(ctx context.Context) (gwmodel.SitesStatus, 
 			Mappings:        site.Mappings,
 			MappingPort:     site.MappingPort,
 			TunnelAddress:   site.TunnelAddress,
+			HAGroupID:       site.HAGroupID,
+			HAPriority:      site.HAPriority,
 			Enabled:         site.Enabled,
 			Deleted:         site.Deleted,
 			CredentialState: "待签发",
@@ -359,6 +363,24 @@ func (s *RuntimeService) Reconcile(ctx context.Context) error {
 			}
 		}
 	}
+	if s.reconcile.ReconcileSiteHA != nil {
+		hasHA := false
+		for _, site := range snap.Sites {
+			if !site.Deleted && site.Enabled && site.HAGroupID != "" {
+				hasHA = true
+				break
+			}
+		}
+		if hasHA {
+			healthySites := s.collectSiteHealth(ctx, snap)
+			if _, haErr := s.reconcile.ReconcileSiteHA(ctx, healthySites); haErr != nil {
+				failures = append(failures, fmt.Errorf("reconcile site HA: %w", haErr))
+			}
+		}
+	}
+	if s.reconcile.ProbeRemoteGateways != nil {
+		s.reconcile.ProbeRemoteGateways(ctx)
+	}
 	if s.reconcile.RevokeDevice != nil {
 		now := time.Now().UTC()
 		for _, device := range snap.Devices {
@@ -385,6 +407,42 @@ func (s *RuntimeService) observeGatewayHealth(ctx context.Context, healthy bool,
 	if !healthy && !prevUnhealthy && s.reconcile.Alerts != nil {
 		s.reconcile.Alerts.NotifyGatewayUnhealthy(ctx, detail)
 	}
+}
+
+func (s *RuntimeService) collectSiteHealth(ctx context.Context, snap gwport.DeviceOwnerSnapshot) map[string]bool {
+	healthy := make(map[string]bool)
+	if s.runtime == nil {
+		return healthy
+	}
+	deviceSite := make(map[string]string)
+	for _, d := range snap.Devices {
+		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked {
+			deviceSite[d.ID] = d.SiteID
+		}
+	}
+	if s.runtime.HasSessions() {
+		if live, err := s.runtime.Sessions(ctx); err == nil {
+			for _, sess := range live {
+				if sid := deviceSite[sess.CommonName]; sid != "" {
+					healthy[sid] = true
+				}
+			}
+		}
+	}
+	if s.runtime.HasWireGuardPeers() {
+		now := time.Now().UTC()
+		if peers, err := s.runtime.WireGuardPeers(ctx); err == nil {
+			for _, peer := range peers {
+				if peer.LastHandshake.IsZero() || now.Sub(peer.LastHandshake) > 180*time.Second {
+					continue
+				}
+				if sid := deviceSite[peer.DeviceID]; sid != "" {
+					healthy[sid] = true
+				}
+			}
+		}
+	}
+	return healthy
 }
 
 func (s *RuntimeService) collectDeviceEndpoints(ctx context.Context) map[string]netip.Addr {

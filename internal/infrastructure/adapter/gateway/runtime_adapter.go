@@ -163,6 +163,8 @@ func (r *RuntimeReadRepositoryAdapter) ReadDeviceOwnerSnapshot(ctx context.Conte
 			Mappings:      mappings,
 			MappingPort:   s.MappingPort,
 			TunnelAddress: s.TunnelAddress,
+			HAGroupID:     s.HAGroupID,
+			HAPriority:    s.HAPriority,
 			Enabled:       s.Enabled,
 			Deleted:       s.Deleted,
 		}

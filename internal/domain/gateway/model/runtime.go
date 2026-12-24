@@ -96,6 +96,8 @@ type SiteStatusRow struct {
 	Mappings        []valueobject.PrefixMapping `json:"Mappings,omitempty"`
 	MappingPort     uint16                      `json:"MappingPort,omitempty"`
 	TunnelAddress   netip.Addr                  `json:"TunnelAddress,omitempty"`
+	HAGroupID       string                      `json:"HAGroupID,omitempty"`
+	HAPriority      int                         `json:"HAPriority,omitempty"`
 	Enabled         bool                        `json:"Enabled"`
 	Deleted         bool                        `json:"Deleted,omitempty"`
 	TunnelIP        string                      `json:"TunnelIP"`

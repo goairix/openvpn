@@ -37,6 +37,7 @@ type State struct {
 	Now                 time.Time
 	WireGuard           *domain.WireGuardConfig
 	QoS                 *domain.QoSPolicy
+	ActiveHASites       map[string]string
 	Sites               map[string]domain.Site
 	ResourceSites       map[string]string
 	Users               []User
@@ -256,6 +257,7 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		Now:                 state.Now,
 		WireGuard:           wg,
 		QoS:                 qosCfg,
+		ActiveHASites:       state.ActiveHASites,
 		Sites:               sites,
 		ResourceSites:       state.ResourceSites,
 		Users:               users,
@@ -466,6 +468,8 @@ func toSiteView(s domain.Site) accessmodel.SiteView {
 		Prefixes:      s.Prefixes,
 		Mappings:      mappings,
 		MappingPort:   s.MappingPort,
+		HAGroupID:     s.HAGroupID,
+		HAPriority:    s.HAPriority,
 		Enabled:       s.Enabled,
 		Deleted:       s.Deleted,
 	}

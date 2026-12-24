@@ -42,7 +42,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
-		"POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile":
+		"POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile",
+		"GET /api/sites/ha", "POST /api/sites/ha/{groupId}/switch", "PUT /api/sites/ha/config":
 		return user.Can(idmodel.ModuleSites)
 	case "GET /api/wireguard", "PUT /api/wireguard":
 		return user.Can(idmodel.ModuleWireGuard)

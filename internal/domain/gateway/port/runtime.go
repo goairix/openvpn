@@ -47,6 +47,8 @@ type SiteSummary struct {
 	Mappings      []valueobject.PrefixMapping
 	MappingPort   uint16
 	TunnelAddress netip.Addr
+	HAGroupID     string
+	HAPriority    int
 	Enabled       bool
 	Deleted       bool
 }
