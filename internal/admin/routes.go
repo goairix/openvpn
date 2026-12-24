@@ -22,18 +22,24 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/application"
+	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/credential"
 	"github.com/goairix/openvpn/internal/directory"
 	"github.com/goairix/openvpn/internal/domain"
+	authrepoContract "github.com/goairix/openvpn/internal/domain/auth/repository"
+	authservice "github.com/goairix/openvpn/internal/domain/auth/service"
 	obsservice "github.com/goairix/openvpn/internal/domain/observability/service"
 	"github.com/goairix/openvpn/internal/gateway"
+	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
+	authrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/auth"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/instance"
+	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/policy"
@@ -106,10 +112,9 @@ type app struct {
 	mux                   *http.ServeMux
 	mu                    sync.Mutex
 	mutation              sync.Mutex
-	sessions              map[string]session
-	sessionStore          domain.SessionStore
-	mfaStore              domain.MFAStore
-	historyStore          domain.SessionHistoryStore
+	sessionService        *authapp.SessionService
+	mfaService            *authapp.MFAService
+	mfaHandler            *authhandler.MFAHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
@@ -139,6 +144,26 @@ func New(options Options) *app {
 	cipher := sharedadapter.NewSecretCipher(options.SecretBox)
 	clock := sharedadapter.NewSystemClock()
 	ids := sharedadapter.NewCryptoIDGenerator()
+	limiter := newLoginLimiter()
+
+	sessSvc := authapp.NewSessionService(authrepo.NewSessionRepository(resolveSessionStore(options)), ids, clock)
+	var mfaRepo authrepoContract.MFARepository
+	if ms := resolveMFAStore(options); ms != nil {
+		mfaRepo = authrepo.NewMFARepository(ms)
+	}
+	authSettingsRepo := authrepo.NewAuthSettingsRepository(committer, options.DB, options.Directory)
+	mfaSvc := authapp.NewMFAService(
+		mfaRepo,
+		authSettingsRepo,
+		committer,
+		authadapter.NewTOTPAdapter(),
+		authservice.NewMFAPolicyService(),
+		limiter,
+		sessSvc,
+		cipher,
+		ids,
+		clock,
+	)
 
 	auditSvc := obsapp.NewAuditService(obsrepo.NewAuditRepository(options.DB), obsservice.NewAuditFormatter())
 	alertSvc := obsapp.NewAlertService(
@@ -151,18 +176,17 @@ func New(options Options) *app {
 	)
 
 	a := &app{
-		options:      options,
-		mux:          http.NewServeMux(),
-		sessions:     make(map[string]session),
-		sessionStore: resolveSessionStore(options),
-		mfaStore:     resolveMFAStore(options),
-		historyStore: historyStore,
-		auditHandler: obshandler.NewAuditHandler(auditSvc),
-		alertService: alertSvc,
-		alertHandler: obshandler.NewAlertHandler(alertSvc),
-		oidcClient:   oidcClient,
-		notifier:     notifier,
-		limiter:      newLoginLimiter(),
+		options:        options,
+		mux:            http.NewServeMux(),
+		sessionService: sessSvc,
+		mfaService:     mfaSvc,
+		mfaHandler:     authhandler.NewMFAHandler(mfaSvc, options.SecureCookie),
+		auditHandler:   obshandler.NewAuditHandler(auditSvc),
+		alertService:   alertSvc,
+		alertHandler:   obshandler.NewAlertHandler(alertSvc),
+		oidcClient:     oidcClient,
+		notifier:       notifier,
+		limiter:        limiter,
 	}
 	var histRepo *obsrepo.SessionHistoryRepository
 	if historyStore != nil {

@@ -8,14 +8,14 @@ import (
 )
 
 const (
-	// loginIPWindow bounds the sliding window for per-IP login failure tracking.
-	loginIPWindow = 5 * time.Minute
-	// loginIPMaxFailures is the maximum failed attempts allowed per IP within loginIPWindow.
-	loginIPMaxFailures = 30
-	// loginAccountMaxFailures is the consecutive failed attempts per (IP, key) before lockout.
-	loginAccountMaxFailures = 5
-	// loginAccountLockout is the lockout duration after loginAccountMaxFailures consecutive failures.
-	loginAccountLockout = time.Minute
+	// LoginIPWindow bounds the sliding window for per-IP login failure tracking.
+	LoginIPWindow = 5 * time.Minute
+	// LoginIPMaxFailures is the maximum failed attempts allowed per IP within LoginIPWindow.
+	LoginIPMaxFailures = 30
+	// LoginAccountMaxFailures is the consecutive failed attempts per (IP, key) before lockout.
+	LoginAccountMaxFailures = 5
+	// LoginAccountLockout is the lockout duration after LoginAccountMaxFailures consecutive failures.
+	LoginAccountLockout = time.Minute
 	// loginLimiterMaxBuckets caps in-memory buckets against spoofed source floods.
 	loginLimiterMaxBuckets = 4096
 )
@@ -72,17 +72,17 @@ func (l *LoginGuard) allowLocked(ip, key string, now time.Time) bool {
 			if bucket.inFlight == 0 {
 				delete(l.accounts, acctKey)
 			}
-		} else if bucket.failures+bucket.inFlight >= loginAccountMaxFailures {
+		} else if bucket.failures+bucket.inFlight >= LoginAccountMaxFailures {
 			return false
 		}
 	}
 	if bucket, ok := l.ips[ip]; ok {
-		bucket.failures = pruneOlderThan(bucket.failures, now.Add(-loginIPWindow))
+		bucket.failures = pruneOlderThan(bucket.failures, now.Add(-LoginIPWindow))
 		if len(bucket.failures) == 0 && bucket.inFlight == 0 {
 			delete(l.ips, ip)
 			return true
 		}
-		if len(bucket.failures)+bucket.inFlight >= loginIPMaxFailures {
+		if len(bucket.failures)+bucket.inFlight >= LoginIPMaxFailures {
 			return false
 		}
 	}
@@ -175,8 +175,8 @@ func (l *LoginGuard) recordFailureLocked(ip, key string, now time.Time) {
 	}
 	acct.failures++
 	acct.lastSeen = now
-	if acct.failures >= loginAccountMaxFailures {
-		acct.lockedUntil = now.Add(loginAccountLockout)
+	if acct.failures >= LoginAccountMaxFailures {
+		acct.lockedUntil = now.Add(LoginAccountLockout)
 		acct.failures = 0
 	}
 
@@ -188,7 +188,7 @@ func (l *LoginGuard) recordFailureLocked(ip, key string, now time.Time) {
 		ib = &ipBucket{}
 		l.ips[ip] = ib
 	}
-	ib.failures = pruneOlderThan(ib.failures, now.Add(-loginIPWindow))
+	ib.failures = pruneOlderThan(ib.failures, now.Add(-LoginIPWindow))
 	ib.failures = append(ib.failures, now)
 	ib.lastSeen = now
 }
@@ -221,7 +221,7 @@ func (l *LoginGuard) evictAccounts(now time.Time) {
 		if bucket.inFlight > 0 {
 			continue
 		}
-		if now.Sub(bucket.lastSeen) > loginIPWindow && !now.Before(bucket.lockedUntil) {
+		if now.Sub(bucket.lastSeen) > LoginIPWindow && !now.Before(bucket.lockedUntil) {
 			delete(l.accounts, key)
 			continue
 		}
@@ -235,7 +235,7 @@ func (l *LoginGuard) evictAccounts(now time.Time) {
 }
 
 func (l *LoginGuard) evictIPs(now time.Time) {
-	cutoff := now.Add(-loginIPWindow)
+	cutoff := now.Add(-LoginIPWindow)
 	var oldestKey string
 	var oldestTime time.Time
 	for key, bucket := range l.ips {
