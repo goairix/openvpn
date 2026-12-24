@@ -72,6 +72,12 @@ type State struct {
 	OIDC *OIDCConfig `json:",omitempty"`
 	// Alerts holds configured outbound webhook alert destinations.
 	Alerts []AlertWebhook `json:",omitempty"`
+	// ManagementPKI holds the isolated control-plane mTLS CA and client credentials (keys AES-256-GCM sealed).
+	ManagementPKI *ManagementPKI `json:",omitempty"`
+	// SiteHA holds global failover/failback timing parameters for dedicated access node HA groups.
+	SiteHA *SiteHAConfig `json:",omitempty"`
+	// Backup holds scheduled encrypted backup & optional S3-compatible object storage settings.
+	Backup *BackupConfig `json:",omitempty"`
 }
 
 const (
@@ -137,7 +143,43 @@ const (
 	AlertReviewDueSoon       AlertEvent = "review.campaign_due_soon"
 	AlertReviewOverdue       AlertEvent = "review.campaign_overdue"
 	AlertSecurityAnomaly     AlertEvent = "security.anomaly_detected"
+	AlertGatewayNodeOffline  AlertEvent = "gateway.node_offline"
+	AlertSiteHAFailover      AlertEvent = "site.ha_failover"
+	AlertBackupFailed        AlertEvent = "backup.failed"
 )
+
+// ManagementPKI stores the isolated control-plane mTLS CA and client certificate (private keys encrypted at rest).
+type ManagementPKI struct {
+	CACertPEM          string `json:",omitempty"`
+	EncryptedCAKey     string `json:",omitempty"`
+	ClientCertPEM      string `json:",omitempty"`
+	EncryptedClientKey string `json:",omitempty"`
+}
+
+// SiteHAConfig configures failover and optional failback timing for dedicated access node HA groups.
+type SiteHAConfig struct {
+	FailoverSeconds         int  `json:",omitempty"`
+	AutoFailback            bool `json:",omitempty"`
+	FailbackCooldownSeconds int  `json:",omitempty"`
+}
+
+// BackupConfig configures automated encrypted local/S3 backups.
+type BackupConfig struct {
+	Enabled             bool   `json:",omitempty"`
+	Schedule            string `json:",omitempty"` // "off", "daily", "weekly"
+	LocalDir            string `json:",omitempty"`
+	RetentionCount      int    `json:",omitempty"`
+	IncludeGatewayPKI   bool   `json:",omitempty"`
+	EncryptedPassphrase string `json:",omitempty"`
+	S3Enabled           bool   `json:",omitempty"`
+	S3Endpoint          string `json:",omitempty"`
+	S3Region            string `json:",omitempty"`
+	S3Bucket            string `json:",omitempty"`
+	S3Prefix            string `json:",omitempty"`
+	S3AccessKeyID       string `json:",omitempty"`
+	S3EncryptedSecret   string `json:",omitempty"`
+	S3PathStyle         bool   `json:",omitempty"`
+}
 
 // AlertWebhook configures one outbound webhook notification target.
 type AlertWebhook struct {

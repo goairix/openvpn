@@ -32,12 +32,16 @@ var zeroTrustGovernanceSchema string
 //go:embed migrations/005_flow_logs_and_anomalies.sql
 var flowLogsAndAnomaliesSchema string
 
+//go:embed migrations/006_multi_gateway_and_ha.sql
+var multiGatewayAndHASchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
 	sessionHistorySchema,
 	zeroTrustGovernanceSchema,
 	flowLogsAndAnomaliesSchema,
+	multiGatewayAndHASchema,
 }
 
 // Store owns the SQL connection pool and transaction dialect.
@@ -330,4 +334,18 @@ func (s *Store) normalizeAuditTimestamps(ctx context.Context, exec sqlExecQuerie
 		}
 	}
 	return nil
+}
+
+// IsPostgres reports whether this store is backed by PostgreSQL rather than SQLite.
+func (s *Store) IsPostgres() bool {
+	return s != nil && s.postgres
+}
+
+// SQLiteVacuumInto writes a consistent online SQLite snapshot to destPath without blocking active readers.
+func (s *Store) SQLiteVacuumInto(ctx context.Context, destPath string) error {
+	if s.postgres {
+		return errors.New("SQLiteVacuumInto is only supported for SQLite stores")
+	}
+	_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", destPath)
+	return err
 }

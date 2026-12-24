@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
@@ -13,7 +15,7 @@ import (
 // wireGuardInterface is the main WireGuard interface in the gateway firewall.
 const wireGuardInterface = "wg-vpn"
 
-const usage = "usage: openvpn-gateway serve IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]"
+const usage = "usage: openvpn-gateway serve [--mtls-listen ADDR --mtls-ca FILE --mtls-cert FILE --mtls-key FILE] IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -28,8 +30,25 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "serve":
-		if len(args) == 5 {
-			return serve(args[1], args[2], args[3], args[4])
+		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+		mtlsCfg := gateway.MTLSConfig{
+			ListenAddr:      strings.TrimSpace(os.Getenv("GW_MTLS_LISTEN")),
+			CAFile:          strings.TrimSpace(os.Getenv("GW_MTLS_CA")),
+			CertFile:        strings.TrimSpace(os.Getenv("GW_MTLS_CERT")),
+			KeyFile:         strings.TrimSpace(os.Getenv("GW_MTLS_KEY")),
+			AllowedClientCN: strings.TrimSpace(os.Getenv("GW_MTLS_CLIENT_CN")),
+		}
+		fs.StringVar(&mtlsCfg.ListenAddr, "mtls-listen", mtlsCfg.ListenAddr, "optional TLS 1.3 mTLS listen address (e.g. 0.0.0.0:9443)")
+		fs.StringVar(&mtlsCfg.CAFile, "mtls-ca", mtlsCfg.CAFile, "management-plane CA certificate PEM path")
+		fs.StringVar(&mtlsCfg.CertFile, "mtls-cert", mtlsCfg.CertFile, "gateway mTLS server certificate PEM path")
+		fs.StringVar(&mtlsCfg.KeyFile, "mtls-key", mtlsCfg.KeyFile, "gateway mTLS server private key PEM path")
+		fs.StringVar(&mtlsCfg.AllowedClientCN, "mtls-client-cn", mtlsCfg.AllowedClientCN, "allowed control-plane client certificate CN")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		rest := fs.Args()
+		if len(rest) == 4 {
+			return serve(rest[0], rest[1], rest[2], rest[3], mtlsCfg)
 		}
 	case "bootstrap":
 		if len(args) == 2 {

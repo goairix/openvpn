@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,7 +18,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 )
 
-func serve(iface, socket, instanceDir, publicHost string) error {
+func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: iface, WireGuard: wireGuardInterface})
@@ -60,5 +61,22 @@ func serve(iface, socket, instanceDir, publicHost string) error {
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)
-	return gateway.Serve(ctx, socket, mux)
+
+	if !mtlsCfg.Enabled() {
+		return gateway.Serve(ctx, socket, mux)
+	}
+
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	errCh := make(chan error, 2)
+	go func() {
+		errCh <- gateway.Serve(runCtx, socket, mux)
+	}()
+	go func() {
+		errCh <- gateway.ServeMTLS(runCtx, mtlsCfg, mux)
+	}()
+	firstErr := <-errCh
+	cancelRun()
+	secondErr := <-errCh
+	return errors.Join(firstErr, secondErr)
 }
