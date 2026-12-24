@@ -166,14 +166,15 @@ npm --prefix web run build
 VPN 数据通路集成测试需要具备网络管理权限的隔离 Linux 环境，不能以普通单元测试结果代替实际隧道验证。
 
 ```text
-cmd/                  服务入口
-internal/domain/      领域模型与仓储契约
-internal/application/ 应用用例
-internal/store/       SQLite 与 PostgreSQL 仓储
-internal/runtime/     网关、OpenVPN 与 WireGuard 运行时
-web/                  管理端与个人门户
-deploy/               Docker、Linux 与节点部署文件
-docs/operations/      部署与运维文档
+cmd/                       服务入口（openvpn-admin / openvpn-gateway）
+internal/domain/           纯领域模型、值对象、领域错误、领域服务与端口契约
+internal/application/      应用服务与用例编排
+internal/interfaces/       HTTP 路由、Realm/CSRF/RBAC 中间件与响应映射
+internal/infrastructure/   持久化（SQLite/PostgreSQL/UoW）、外部适配器、HTTP/TLS 服务与 Linux 数据面运行时
+internal/di/               google/wire 控制面依赖装配与生命周期管理（修改后运行 make wire）
+web/                       管理端与个人门户
+deploy/                    Docker、Linux 与节点部署文件
+docs/operations/           部署与运维文档
 ```
 
 ## 参与贡献
