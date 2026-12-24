@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Form, Input, InputNumber, Space, Switch } from 'antd'
+import { Alert, Button, Card, Form, Input, InputNumber, Popconfirm, Space, Switch, Tag } from 'antd'
 import type { ApiRequest } from '@/api/client'
 import type { UDPPortRange } from '@/api/types'
 
@@ -11,6 +11,8 @@ type WireGuardAPIConfig = {
   TunnelNetwork: string
   TunnelNetworkV6?: string
   MTU: number
+  EnablePSK?: boolean
+  PSKGeneration?: number
   SplitDNS?: string[] | null
   SplitDNSDomains?: string[] | null
 }
@@ -23,6 +25,7 @@ type FormValues = {
   TunnelNetwork: string
   TunnelNetworkV6?: string
   MTU: number
+  EnablePSK?: boolean
   SplitDNSText?: string
   SplitDNSDomainsText?: string
 }
@@ -34,6 +37,7 @@ const defaults: FormValues = {
   TunnelNetwork: '',
   TunnelNetworkV6: '',
   MTU: 1420,
+  EnablePSK: false,
   MappingPorts: { Start: 52000, End: 52199 },
   SplitDNSText: '',
   SplitDNSDomainsText: '',
@@ -56,6 +60,8 @@ export function WireGuardSettings({
   const [form] = Form.useForm<FormValues>(),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false),
+    [pskGen, setPskGen] = useState(0),
+    [pskEnabledSaved, setPskEnabledSaved] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('')
   useEffect(() => {
@@ -65,6 +71,8 @@ export function WireGuardSettings({
       .then((c: WireGuardAPIConfig | null) => {
         if (active) {
           if (c) {
+            setPskGen(c.PSKGeneration || 0)
+            setPskEnabledSaved(Boolean(c.Enabled && c.EnablePSK))
             form.setFieldsValue({
               Enabled: c.Enabled,
               Port: c.Port,
@@ -72,6 +80,7 @@ export function WireGuardSettings({
               TunnelNetwork: c.TunnelNetwork,
               TunnelNetworkV6: c.TunnelNetworkV6 || '',
               MTU: c.MTU,
+              EnablePSK: Boolean(c.EnablePSK),
               MappingPorts: c.MappingPorts || defaults.MappingPorts,
               SplitDNSText: (c.SplitDNS || []).join('\n'),
               SplitDNSDomainsText: (c.SplitDNSDomains || []).join('\n'),
@@ -89,6 +98,25 @@ export function WireGuardSettings({
       active = false
     }
   }, [form, send])
+
+  const rotatePSK = async () => {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await send('wireguard/psk/rotate', 'POST', {})
+      const refreshed: WireGuardAPIConfig | null = await (await send('wireguard', 'GET')).json()
+      setPskGen(refreshed?.PSKGeneration || pskGen + 1)
+      setNotice(
+        '已轮换所有 WireGuard 设备的抗量子预共享密钥并发布至网关，客户端需重新下载或通过 openvpn-sync 同步最新配置。',
+      )
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '轮换 PSK 失败')
+    } finally {
+      await refresh().catch(() => {})
+      setBusy(false)
+    }
+  }
   return (
     <Card title="WireGuard 网关">
       <Space orientation="vertical" size="large" style={{ width: '100%' }}>
@@ -120,11 +148,13 @@ export function WireGuardSettings({
                   ? { TunnelNetworkV6: values.TunnelNetworkV6.trim() }
                   : {}),
                 MTU: values.MTU,
+                EnablePSK: Boolean(values.EnablePSK),
                 MappingPorts: values.MappingPorts,
                 SplitDNS: splitDNS.length > 0 ? splitDNS : [],
                 SplitDNSDomains: splitDomains.length > 0 ? splitDomains : [],
               }
               await send('wireguard', 'PUT', payload)
+              setPskEnabledSaved(Boolean(payload.Enabled && payload.EnablePSK))
               setNotice('配置已保存，发布结果以网关状态为准。')
             } catch (e) {
               setError(e instanceof Error ? e.message : '保存失败')
@@ -224,6 +254,30 @@ export function WireGuardSettings({
           >
             <InputNumber min={1280} max={1500} />
           </Form.Item>
+          <Form.Item
+            name="EnablePSK"
+            label="抗量子预共享密钥（Per-Peer PQ-PSK）"
+            valuePropName="checked"
+            extra="开启后网关为每个 WireGuard Peer 生成独立 256-bit PresharedKey（仅存于网关 0600 文件，不落库），抵御未来量子计算机「先截获后解密」攻击。开启或轮换后客户端需重新下载或通过 openvpn-sync 同步配置。"
+          >
+            <Switch checkedChildren="已启用" unCheckedChildren="关闭" />
+          </Form.Item>
+          {pskEnabledSaved && (
+            <Space style={{ marginBottom: 16 }} wrap>
+              <Tag color="purple">PSK 代次：v{pskGen}</Tag>
+              <Popconfirm
+                title="轮换所有 WireGuard 设备的预共享密钥？"
+                description="轮换后网关立即生效新 PSK，现有 WireGuard 客户端需重新下载 .conf 或运行 openvpn-sync 才能继续通信。"
+                okText="确认轮换"
+                cancelText="取消"
+                onConfirm={() => void rotatePSK()}
+              >
+                <Button danger disabled={busy}>
+                  一键轮换全量 PSK
+                </Button>
+              </Popconfirm>
+            </Space>
+          )}
 
           <Alert
             style={{ marginBottom: 16 }}

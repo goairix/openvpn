@@ -12,6 +12,7 @@ import { WireGuardPeers } from '@/pages/wireguard/WireGuardPeers'
 import { GatewayDiagnosticsCard } from '@/pages/sessions/GatewayDiagnostics'
 import { SessionHistoryPanel } from '@/pages/sessions/SessionHistoryPanel'
 import { FlowLogsPanel } from '@/pages/sessions/FlowLogsPanel'
+import { DNSLogsPanel } from '@/pages/sessions/DNSLogsPanel'
 import { AnomaliesPanel } from '@/pages/sessions/AnomaliesPanel'
 import { useSessions } from '@/pages/sessions/useSessions'
 
@@ -170,6 +171,11 @@ export function SessionsPage({ page }: { page: PageInfo }) {
             key: 'flows',
             label: '流量审计日志',
             children: <FlowLogsPanel send={request} />,
+          },
+          {
+            key: 'dns-logs',
+            label: 'DNS 查询日志',
+            children: <DNSLogsPanel send={request} />,
           },
           {
             key: 'anomalies',

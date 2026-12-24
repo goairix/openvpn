@@ -18,6 +18,7 @@ export type ResourceDraft = {
   MaxGrantTTLHours?: number
   RequireStepUp?: boolean
   GatewayGroupID?: string
+  AllowICMP?: boolean
 }
 
 export function ResourceForm({
@@ -70,6 +71,7 @@ export function ResourceForm({
           MaxGrantTTLHours: values.MaxGrantTTLHours || 0,
           RequireStepUp: Boolean(values.RequireStepUp),
           GatewayGroupID: (values.GatewayGroupID || '').trim(),
+          AllowICMP: Boolean(values.AllowICMP),
         },
       )
       onSaved()
@@ -144,6 +146,14 @@ export function ResourceForm({
           extra="留空表示不限制协议和端口；填写格式如 tcp:5432、tcp:80,443、tcp:8000-8080 或 udp:53（每行一条）。"
         >
           <Input.TextArea rows={2} placeholder={'留空表示允许全部端口\n例如：tcp:5432'} />
+        </Form.Item>
+        <Form.Item
+          name="AllowICMP"
+          label="允许 ICMP 探测（Ping / Echo）"
+          valuePropName="checked"
+          extra="即使上面限制了 TCP/UDP 端口，开启此项也会在网关防火墙精确放行 ICMPv4/ICMPv6 Echo Request & Reply，便于运维排障（核心数据库建议保持关闭）。"
+        >
+          <Switch checkedChildren="允许 Ping" unCheckedChildren="禁止" />
         </Form.Item>
         <Divider plain>零信任治理属性（可选）</Divider>
         <Form.Item name="Description" label="业务说明">

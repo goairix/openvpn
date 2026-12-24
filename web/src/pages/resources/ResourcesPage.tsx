@@ -137,13 +137,14 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                 <Typography.Text type="secondary">{meta.Description}</Typography.Text>
               </div>
             )}
-            {meta?.Tags?.length || meta?.Requestable || meta?.RequireStepUp ? (
+            {meta?.Tags?.length || meta?.Requestable || meta?.RequireStepUp || meta?.AllowICMP ? (
               <Space size={4} wrap style={{ marginTop: 4 }}>
                 {(meta?.Tags || []).map((t) => (
                   <Tag color="geekblue" key={t}>
                     {t}
                   </Tag>
                 ))}
+                {meta?.AllowICMP && <Tag color="cyan">允许 ICMP</Tag>}
                 {meta?.Requestable && <Tag color="green">可申请</Tag>}
                 {meta?.RequireStepUp && <Tag color="volcano">需 Step-Up</Tag>}
               </Space>
@@ -210,6 +211,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                   MaxGrantTTLHours: meta?.MaxGrantTTLHours || 0,
                   RequireStepUp: Boolean(meta?.RequireStepUp),
                   GatewayGroupID: meta?.GatewayGroupID || '',
+                  AllowICMP: Boolean(meta?.AllowICMP),
                 })
               }
             >

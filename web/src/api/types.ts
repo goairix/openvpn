@@ -85,6 +85,7 @@ export type ResourceMeta = {
   MaxGrantTTLHours?: number
   RequireStepUp?: boolean
   GatewayGroupID?: string
+  AllowICMP?: boolean
 }
 
 export type ResourceGroup = {
@@ -98,6 +99,7 @@ export type ResourceGroup = {
   MaxGrantTTLHours?: number
   RequireStepUp?: boolean
   GatewayGroupID?: string
+  AllowICMP?: boolean
 }
 
 export type TimeWindow = {
@@ -237,6 +239,40 @@ export type Grant = {
   ExpiresAt?: string
   TemplateID?: string
   Condition?: AccessCondition
+}
+
+export type DNSProxyConfig = {
+  Enabled: boolean
+  ListenPort: number
+  Upstreams: string[]
+  PrivateDomains: string[]
+  EnforceAuthorization: boolean
+  RetentionDays: number
+}
+
+export type DNSQueryLogRecord = {
+  ID: number
+  GatewayID: string
+  BucketStart: string
+  SrcTunnelIP: string
+  QName: string
+  QType: string
+  Action: 'allow' | 'nxdomain' | 'upstream_error' | string
+  Answer?: string
+  DeviceID?: string
+  UserID?: string
+  Username?: string
+  DeviceName?: string
+  Hits: number
+  FirstSeen: string
+  LastSeen: string
+}
+
+export type DNSQueryLogPage = {
+  Items: DNSQueryLogRecord[]
+  Total: number
+  Page: number
+  PageSize: number
 }
 
 export type SimulationRequest = {
