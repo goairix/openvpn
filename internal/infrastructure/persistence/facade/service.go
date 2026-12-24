@@ -19,6 +19,7 @@ import (
 type DynamicPolicyInputs struct {
 	Now             time.Time
 	DeviceEndpoints map[string]netip.Addr
+	ActiveStepUp    map[string]time.Time
 	CountryLookup   func(netip.Addr) string
 }
 
@@ -117,20 +118,22 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 		})
 	}
 	snapshot, err := policy.BuildSnapshot(version, policy.State{
-		Now:               inputs.Now,
-		WireGuard:         state.WireGuard,
-		Users:             users,
-		Devices:           state.Devices,
-		DepartmentParents: state.DepartmentParents,
-		Resources:         state.Resources,
-		ResourcePorts:     state.ResourcePorts,
-		ResourceGroups:    state.ResourceGroups,
-		ResourceMetadata:  state.ResourceMetadata,
-		Grants:            state.Grants,
-		Sites:             state.Sites,
-		ResourceSites:     state.ResourceSites,
-		DeviceEndpoints:   inputs.DeviceEndpoints,
-		CountryLookup:     inputs.CountryLookup,
+		Now:                 inputs.Now,
+		WireGuard:           state.WireGuard,
+		Users:               users,
+		Devices:             state.Devices,
+		DepartmentParents:   state.DepartmentParents,
+		Resources:           state.Resources,
+		ResourcePorts:       state.ResourcePorts,
+		ResourceGroups:      state.ResourceGroups,
+		ResourceMetadata:    state.ResourceMetadata,
+		Grants:              state.Grants,
+		Sites:               state.Sites,
+		ResourceSites:       state.ResourceSites,
+		DeviceEndpoints:     inputs.DeviceEndpoints,
+		CountryLookup:       inputs.CountryLookup,
+		GlobalRequireStepUp: state.SecurityPolicy.DataPlaneReAuthHours > 0,
+		ActiveStepUp:        inputs.ActiveStepUp,
 	})
 	snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
 	return snapshot, err

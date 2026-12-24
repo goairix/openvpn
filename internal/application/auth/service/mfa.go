@@ -543,6 +543,16 @@ func (s *MFAService) SaveSecurityPolicy(
 			return response.SecurityPolicyResponse{}, autherr.ErrInvalidMaxDevices
 		}
 	}
+	if cmd.DataPlaneReAuthHours != nil {
+		if *cmd.DataPlaneReAuthHours < 0 || *cmd.DataPlaneReAuthHours > authmodel.MaxDataPlaneReAuthHours {
+			return response.SecurityPolicyResponse{}, autherr.ErrInvalidStepUpPolicy.WithMessage("全局数据面重认证周期须在 0–168 小时之间")
+		}
+	}
+	if cmd.StepUpTTLHours != nil {
+		if *cmd.StepUpTTLHours < 0 || *cmd.StepUpTTLHours > authmodel.MaxStepUpTTLHours {
+			return response.SecurityPolicyResponse{}, autherr.ErrInvalidStepUpPolicy.WithMessage("单次重认证有效时长须在 0–72 小时之间")
+		}
+	}
 	if cmd.RequireAdminMFA != nil && *cmd.RequireAdminMFA {
 		if s.cipher == nil || !s.cipher.Configured() {
 			return response.SecurityPolicyResponse{}, autherr.ErrEncryptionRequired.WithMessage("开启强制管理员 2FA 前必须先配置静态加密主密钥（-encryption-key-file）")
@@ -556,7 +566,13 @@ func (s *MFAService) SaveSecurityPolicy(
 		}
 	}
 	if err := s.uow.WithinPolicyTx(ctx, actorID, "security.policy", func(txCtx context.Context) error {
-		return s.settings.SaveSecurityPolicy(txCtx, cmd.RequireAdminMFA, cmd.MaxDevicesPerProtocol)
+		return s.settings.SaveSecurityPolicy(txCtx, authrepo.SecurityPolicyPatch{
+			RequireAdminMFA:       cmd.RequireAdminMFA,
+			MaxDevicesPerProtocol: cmd.MaxDevicesPerProtocol,
+			DataPlaneReAuthHours:  cmd.DataPlaneReAuthHours,
+			StepUpTTLHours:        cmd.StepUpTTLHours,
+			StepUpRequireMFA:      cmd.StepUpRequireMFA,
+		})
 	}); err != nil {
 		return response.SecurityPolicyResponse{}, err
 	}

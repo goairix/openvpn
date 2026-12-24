@@ -144,6 +144,18 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 		case "mfa.reset":
 			entry.Operation = "重置用户两步验证（2FA）"
 			entry.Target = userName(id)
+		case "stepup.verify", "stepup.revoke":
+			entry.Operation = map[string]string{
+				"stepup.verify": "完成数据面重认证（Step-Up）",
+				"stepup.revoke": "吊销数据面重认证通行证",
+			}[code]
+			entry.Target = userName(id)
+			if code == "stepup.verify" && params["method"] != "" {
+				entry.Detail = "认证方式：" + params["method"]
+				if params["ttl"] != "" {
+					entry.Detail += "；有效期：" + params["ttl"]
+				}
+			}
 		case "security.policy":
 			entry.Operation = "更新全局安全策略"
 			entry.Target = "安全策略"

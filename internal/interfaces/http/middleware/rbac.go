@@ -11,6 +11,7 @@ func PersonalRoute(pattern string) bool {
 		"GET /api/me", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
 		"GET /api/me/requestable", "GET /api/me/access-requests", "POST /api/me/access-requests", "POST /api/me/access-requests/{id}/cancel",
 		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
+		"GET /api/me/stepup", "POST /api/me/stepup/verify", "DELETE /api/me/stepup",
 		"PUT /api/me/password",
 		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
 		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
@@ -43,6 +44,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleSessions)
 	case "GET /api/diagnostics":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleVPN)
+	case "DELETE /api/users/{id}/stepup":
+		return user.Can(idmodel.ModuleAccounts) || user.Can(idmodel.ModuleSessions)
 	case "POST /api/users", "PATCH /api/users/{id}", "GET /api/users/{id}", "DELETE /api/users/{id}",
 		"DELETE /api/users/{id}/devices/{deviceId}", "PUT /api/users/{id}/password":
 		return user.Can(idmodel.ModuleAccounts)

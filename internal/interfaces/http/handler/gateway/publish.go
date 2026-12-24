@@ -2,6 +2,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
@@ -25,4 +26,12 @@ func (h *PublishHandler) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.WriteJSON(w, http.StatusOK, struct{}{})
+}
+
+// PublishSilent triggers a best-effort policy publish after a response has already been written.
+func (h *PublishHandler) PublishSilent(ctx context.Context) {
+	if h == nil || h.coordinator == nil {
+		return
+	}
+	_ = h.coordinator.Publish(ctx)
 }

@@ -132,8 +132,9 @@ func parsePort(raw string) (uint16, error) {
 }
 
 type grantedResourceEntry struct {
-	resourceID string
-	condition  *model.AccessCondition
+	resourceID    string
+	condition     *model.AccessCondition
+	requireStepUp bool
 }
 
 func indexGrantEntries(input model.CompileInput) (map[subjectKey][]grantedResourceEntry, error) {
@@ -174,9 +175,11 @@ func indexGrantEntries(input model.CompileInput) (map[subjectKey][]grantedResour
 			if err := validateResource(grant.ResourceID); err != nil {
 				return nil, err
 			}
+			reqStepUp := input.GlobalRequireStepUp || input.ResourceMetadata[grant.ResourceID].RequireStepUp
 			granted[key] = append(granted[key], grantedResourceEntry{
-				resourceID: grant.ResourceID,
-				condition:  grant.Condition,
+				resourceID:    grant.ResourceID,
+				condition:     grant.Condition,
+				requireStepUp: reqStepUp,
 			})
 		case model.TargetGroup:
 			group, ok := input.ResourceGroups[grant.ResourceID]
@@ -187,9 +190,11 @@ func indexGrantEntries(input model.CompileInput) (map[subjectKey][]grantedResour
 				if err := validateResource(resID); err != nil {
 					return nil, err
 				}
+				reqStepUp := input.GlobalRequireStepUp || group.RequireStepUp || input.ResourceMetadata[resID].RequireStepUp
 				granted[key] = append(granted[key], grantedResourceEntry{
-					resourceID: resID,
-					condition:  grant.Condition,
+					resourceID:    resID,
+					condition:     grant.Condition,
+					requireStepUp: reqStepUp,
 				})
 			}
 		default:
@@ -348,8 +353,12 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 		}
 		userHasSourceCond[user.ID] = needsPerDevice
 		if !needsPerDevice {
+			stepUpActive := input.ActiveStepUp[user.ID].After(now)
 			activeIDs := make([]string, 0, len(entries))
 			for _, e := range entries {
+				if e.requireStepUp && !stepUpActive {
+					continue
+				}
 				if ok, _ := EvaluateCondition(e.condition, now, netip.Addr{}, input.CountryLookup); ok {
 					activeIDs = append(activeIDs, e.resourceID)
 				}
@@ -386,8 +395,12 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 		if userHasSourceCond[device.UserID] {
 			endpoint := input.DeviceEndpoints[device.ID]
 			entries := userEntries[device.UserID]
+			stepUpActive := input.ActiveStepUp[device.UserID].After(now)
 			activeIDs := make([]string, 0, len(entries))
 			for _, e := range entries {
+				if e.requireStepUp && !stepUpActive {
+					continue
+				}
 				if ok, _ := EvaluateCondition(e.condition, now, endpoint, input.CountryLookup); ok {
 					activeIDs = append(activeIDs, e.resourceID)
 				}

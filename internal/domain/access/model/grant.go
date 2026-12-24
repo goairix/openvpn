@@ -100,5 +100,9 @@ type CompileInput struct {
 	DeviceEndpoints map[string]netip.Addr
 	// CountryLookup resolves a public IP to its 2-letter uppercase ISO country code.
 	CountryLookup func(netip.Addr) string
-	NAT           bool
+	// GlobalRequireStepUp enforces active Step-Up re-authentication across all resources.
+	GlobalRequireStepUp bool
+	// ActiveStepUp maps userID to the latest active Step-Up expiration timestamp.
+	ActiveStepUp map[string]time.Time
+	NAT          bool
 }

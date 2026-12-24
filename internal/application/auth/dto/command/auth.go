@@ -30,6 +30,9 @@ type RotateRecoveryCodesCommand struct {
 type SaveSecurityPolicyCommand struct {
 	RequireAdminMFA       *bool `json:"RequireAdminMFA"`
 	MaxDevicesPerProtocol *int  `json:"MaxDevicesPerProtocol"`
+	DataPlaneReAuthHours  *int  `json:"DataPlaneReAuthHours"`
+	StepUpTTLHours        *int  `json:"StepUpTTLHours"`
+	StepUpRequireMFA      *bool `json:"StepUpRequireMFA"`
 }
 
 // OIDCConfigInput represents OIDC settings submitted by a super administrator.

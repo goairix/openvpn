@@ -6,6 +6,7 @@ import (
 	"github.com/google/wire"
 
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
+	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	credapp "github.com/goairix/openvpn/internal/application/credential/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
@@ -91,8 +92,9 @@ func ProvideSimulateService(
 	coordinator *gwapp.PublishCoordinator,
 	clock sharedport.Clock,
 	geoip *accessapp.GeoIPService,
+	stepup *authapp.StepUpService,
 ) *accessapp.SimulateService {
-	return accessapp.NewSimulateService(grants, coordinator, clock, geoip)
+	return accessapp.NewSimulateService(grants, coordinator, clock, geoip, stepup)
 }
 
 // ProvidePortalViewService constructs the module-scoped management/personal/user view service.

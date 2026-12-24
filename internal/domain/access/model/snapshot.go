@@ -87,6 +87,8 @@ type SimulationContext struct {
 	ResourceMetadata     map[string]ResourceMeta
 	Grants               []Grant
 	CountryLookup        func(netip.Addr) string
+	GlobalRequireStepUp  bool
+	ActiveStepUp         map[string]time.Time
 }
 
 // SimulationRequest describes a read-only access check for one user and IPv4 target.
@@ -130,6 +132,8 @@ type MatchedGrant struct {
 	SiteReady        bool
 	ConditionMatched bool
 	ConditionReason  string `json:",omitempty"`
+	StepUpRequired   bool   `json:",omitempty"`
+	StepUpActive     bool   `json:",omitempty"`
 }
 
 // RoutePathInfo explains how traffic to TargetIP exits the gateway.

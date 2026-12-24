@@ -88,6 +88,12 @@ func (s State) EffectiveMaxDevicesPerProtocol() int {
 type SecurityPolicy struct {
 	// RequireAdminMFA enforces TOTP 2FA enrollment for all administrator accounts.
 	RequireAdminMFA bool `json:",omitempty"`
+	// DataPlaneReAuthHours enforces periodic Step-Up re-authentication for all resources (0=disabled, 1..168).
+	DataPlaneReAuthHours int `json:",omitempty"`
+	// StepUpTTLHours configures Step-Up pass lifetime in hours (0=default 8, 1..72).
+	StepUpTTLHours int `json:",omitempty"`
+	// StepUpRequireMFA requires TOTP 2FA enrollment before activating data-plane Step-Up.
+	StepUpRequireMFA bool `json:",omitempty"`
 }
 
 // OIDCConfig stores OpenID Connect provider settings. EncryptedClientSecret is AES-256-GCM sealed.

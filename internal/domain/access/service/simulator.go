@@ -168,7 +168,10 @@ func SimulateAccess(
 		unreadySite       *model.SiteView
 		conditionRejected string
 		anyConditionOK    bool
+		stepUpBlocked     bool
+		anyStepUpOK       bool
 	)
+	userStepUpActive := simCtx.ActiveStepUp[user.ID].After(now)
 
 	for _, g := range simCtx.Grants {
 		if g.IsExpired(now) {
@@ -211,6 +214,7 @@ func SimulateAccess(
 			targetResourceIDs []string
 			groupID           string
 			groupName         string
+			groupRequireStep  bool
 		)
 		switch g.TargetKind.Effective() {
 		case model.TargetResource:
@@ -225,6 +229,7 @@ func SimulateAccess(
 			if groupName == "" {
 				groupName = grp.ID
 			}
+			groupRequireStep = grp.RequireStepUp
 			targetResourceIDs = grp.ResourceIDs
 		default:
 			continue
@@ -265,6 +270,7 @@ func SimulateAccess(
 
 				portMatched := matchPortRules(rules, proto, req.Port)
 				condOK, condReason := EvaluateCondition(g.Condition, now, req.SourceIP, simCtx.CountryLookup)
+				stepUpReq := simCtx.GlobalRequireStepUp || groupRequireStep || simCtx.ResourceMetadata[resID].RequireStepUp
 				mg := model.MatchedGrant{
 					ResourceID:       resID,
 					ResourceName:     resName,
@@ -283,6 +289,8 @@ func SimulateAccess(
 					SiteReady:        siteReady,
 					ConditionMatched: condOK,
 					ConditionReason:  condReason,
+					StepUpRequired:   stepUpReq,
+					StepUpActive:     !stepUpReq || userStepUpActive,
 				}
 				if access != real {
 					mg.RealPrefix = real.String()
@@ -301,6 +309,11 @@ func SimulateAccess(
 					continue
 				}
 				anyConditionOK = true
+				if stepUpReq && !userStepUpActive {
+					stepUpBlocked = true
+					continue
+				}
+				anyStepUpOK = true
 				if siteID == "" {
 					result.RoutePath = model.RoutePathInfo{Kind: "direct", SiteReady: true}
 				} else {
@@ -366,6 +379,10 @@ func SimulateAccess(
 
 	if !anyConditionOK && conditionRejected != "" {
 		result.Reason = "拒绝：" + conditionRejected
+		return result, nil
+	}
+	if !anyStepUpOK && stepUpBlocked {
+		result.Reason = "拒绝：该资源要求数据面重认证（Step-Up），用户当前缺少有效重认证通行证，请先在个人门户完成验证"
 		return result, nil
 	}
 

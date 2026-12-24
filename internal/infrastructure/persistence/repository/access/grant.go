@@ -290,5 +290,6 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 		ResourceGroups:       groups,
 		ResourceMetadata:     metadata,
 		Grants:               grants,
+		GlobalRequireStepUp:  state.SecurityPolicy.DataPlaneReAuthHours > 0,
 	}, nil
 }

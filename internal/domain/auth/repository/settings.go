@@ -14,10 +14,19 @@ type AuthSettingsSnapshot struct {
 	LDAPConfigured        bool
 }
 
+// SecurityPolicyPatch carries optional fields to update on SecurityPolicy and MaxDevicesPerProtocol.
+type SecurityPolicyPatch struct {
+	RequireAdminMFA       *bool
+	MaxDevicesPerProtocol *int
+	DataPlaneReAuthHours  *int
+	StepUpTTLHours        *int
+	StepUpRequireMFA      *bool
+}
+
 // AuthSettingsRepository reads and updates global security policy, OIDC config, and user candidates for auth flows.
 type AuthSettingsRepository interface {
 	ReadSettings(ctx context.Context) (AuthSettingsSnapshot, error)
-	SaveSecurityPolicy(ctx context.Context, requireAdminMFA *bool, maxDevicesPerProtocol *int) error
+	SaveSecurityPolicy(ctx context.Context, patch SecurityPolicyPatch) error
 	SaveOIDCConfig(ctx context.Context, cfg authmodel.OIDCConfig) error
 	ListOIDCUsers(ctx context.Context) ([]authmodel.OIDCUserCandidate, error)
 	FindUserByID(ctx context.Context, userID string) (authmodel.OIDCUserCandidate, bool, error)

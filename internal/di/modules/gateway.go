@@ -82,6 +82,7 @@ func ProvideReconcileCollaborators(
 	mutationMu *sync.Mutex,
 	mgmt *legacyapp.Service,
 	geoip *accessapp.GeoIPService,
+	stepup *authapp.StepUpService,
 	sessions *authapp.SessionService,
 	mfa *authapp.MFAService,
 	ovpn *netapp.OpenVPNConfigService,
@@ -90,14 +91,19 @@ func ProvideReconcileCollaborators(
 	devices *credential.Service,
 	alerts *obsapp.AlertService,
 ) gwapp.ReconcileCollaborators {
-	mgmt.SetDynamicProvider(func(_ context.Context) legacyapp.DynamicPolicyInputs {
+	mgmt.SetDynamicProvider(func(ctx context.Context) legacyapp.DynamicPolicyInputs {
+		activeStepUp, _ := stepup.ActiveMap(ctx)
 		return legacyapp.DynamicPolicyInputs{
+			ActiveStepUp:  activeStepUp,
 			CountryLookup: geoip.Lookup,
 		}
 	})
 	return gwapp.ReconcileCollaborators{
-		MutationMu:               mutationMu,
-		PurgeExpiredSessions:     func(ctx context.Context) { _ = sessions.PurgeExpired(ctx) },
+		MutationMu: mutationMu,
+		PurgeExpiredSessions: func(ctx context.Context) {
+			_ = sessions.PurgeExpired(ctx)
+			stepup.PurgeExpired(ctx)
+		},
 		PurgeExpiredChallenges:   mfa.PurgeExpiredChallenges,
 		HasSourceConditionGrants: mgmt.HasSourceConditionGrants,
 		UpdateDeviceEndpoints:    mgmt.UpdateDeviceEndpoints,

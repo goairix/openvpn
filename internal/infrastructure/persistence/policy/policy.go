@@ -34,20 +34,22 @@ type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {
-	Now               time.Time
-	WireGuard         *domain.WireGuardConfig
-	Sites             map[string]domain.Site
-	ResourceSites     map[string]string
-	Users             []User
-	Devices           []Device
-	DepartmentParents map[string]string
-	Resources         map[string]domain.ResourceAddresses
-	ResourcePorts     map[string][]domain.PortRule
-	ResourceGroups    map[string]domain.ResourceGroup
-	ResourceMetadata  map[string]domain.ResourceMeta
-	Grants            []Grant
-	DeviceEndpoints   map[string]netip.Addr
-	CountryLookup     func(netip.Addr) string
+	Now                 time.Time
+	WireGuard           *domain.WireGuardConfig
+	Sites               map[string]domain.Site
+	ResourceSites       map[string]string
+	Users               []User
+	Devices             []Device
+	DepartmentParents   map[string]string
+	Resources           map[string]domain.ResourceAddresses
+	ResourcePorts       map[string][]domain.PortRule
+	ResourceGroups      map[string]domain.ResourceGroup
+	ResourceMetadata    map[string]domain.ResourceMeta
+	Grants              []Grant
+	DeviceEndpoints     map[string]netip.Addr
+	CountryLookup       func(netip.Addr) string
+	GlobalRequireStepUp bool
+	ActiveStepUp        map[string]time.Time
 }
 
 // Resource carries the identity and display name of an authorized network resource.
@@ -228,20 +230,22 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		}
 	}
 	return accessmodel.CompileInput{
-		Now:               state.Now,
-		WireGuard:         wg,
-		Sites:             sites,
-		ResourceSites:     state.ResourceSites,
-		Users:             users,
-		Devices:           devices,
-		DepartmentParents: state.DepartmentParents,
-		Resources:         resources,
-		ResourcePorts:     ports,
-		ResourceGroups:    groups,
-		ResourceMetadata:  metadata,
-		Grants:            grants,
-		DeviceEndpoints:   state.DeviceEndpoints,
-		CountryLookup:     state.CountryLookup,
+		Now:                 state.Now,
+		WireGuard:           wg,
+		Sites:               sites,
+		ResourceSites:       state.ResourceSites,
+		Users:               users,
+		Devices:             devices,
+		DepartmentParents:   state.DepartmentParents,
+		Resources:           resources,
+		ResourcePorts:       ports,
+		ResourceGroups:      groups,
+		ResourceMetadata:    metadata,
+		Grants:              grants,
+		DeviceEndpoints:     state.DeviceEndpoints,
+		CountryLookup:       state.CountryLookup,
+		GlobalRequireStepUp: state.GlobalRequireStepUp,
+		ActiveStepUp:        state.ActiveStepUp,
 	}
 }
 

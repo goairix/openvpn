@@ -29,6 +29,7 @@ type Deps struct {
 	StaticDir             string
 	SessionHandler        *authhandler.SessionHandler
 	MFAHandler            *authhandler.MFAHandler
+	StepUpHandler         *authhandler.StepUpHandler
 	OIDCHandler           *authhandler.OIDCHandler
 	AccountHandler        *idhandler.AccountHandler
 	DirectoryHandler      *idhandler.DirectoryHandler
@@ -144,6 +145,28 @@ func New(d Deps) http.Handler {
 	route("POST /api/me/mfa/recovery-codes", func(w http.ResponseWriter, r *http.Request) {
 		d.MFAHandler.RotateMyRecoveryCodes(w, r, middleware.Principal(r).ID, clientIP(r))
 	})
+	if d.StepUpHandler != nil {
+		route("GET /api/me/stepup", func(w http.ResponseWriter, r *http.Request) {
+			d.StepUpHandler.ReadMyStepUp(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/me/stepup/verify", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			if d.StepUpHandler.VerifyMyStepUp(w, r, u, clientIP(r)) && d.PublishHandler != nil {
+				// Best-effort immediate push to gateway after writing JSON response.
+				d.PublishHandler.PublishSilent(r.Context())
+			}
+		})
+		route("DELETE /api/me/stepup", func(w http.ResponseWriter, r *http.Request) {
+			if d.StepUpHandler.RevokeMyStepUp(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("DELETE /api/users/{id}/stepup", func(w http.ResponseWriter, r *http.Request) {
+			if d.StepUpHandler.ForceRevokeUser(w, r, middleware.Principal(r), r.PathValue("id")) {
+				publishAfter(w, r)
+			}
+		})
+	}
 
 	// Super-admin authentication, security policy & alert routes.
 	route("GET /api/auth/oidc", d.OIDCHandler.ReadConfig)
@@ -156,6 +179,9 @@ func New(d Deps) http.Handler {
 	})
 	route("PUT /api/security/policy", func(w http.ResponseWriter, r *http.Request) {
 		d.MFAHandler.SaveSecurityPolicy(w, r, middleware.Principal(r).ID)
+		if d.PublishHandler != nil {
+			d.PublishHandler.PublishSilent(r.Context())
+		}
 	})
 	if d.GeoIPHandler != nil {
 		route("GET /api/security/geoip/status", d.GeoIPHandler.Status)
@@ -170,7 +196,15 @@ func New(d Deps) http.Handler {
 	})
 	route("POST /api/alerts/test", d.AlertHandler.Test)
 	route("DELETE /api/users/{id}/mfa", func(w http.ResponseWriter, r *http.Request) {
-		d.MFAHandler.ResetUserMFA(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		actorID := middleware.Principal(r).ID
+		targetID := r.PathValue("id")
+		d.MFAHandler.ResetUserMFA(w, r, actorID, targetID)
+		if d.StepUpHandler != nil {
+			d.StepUpHandler.RevokeUserSilent(r.Context(), targetID, actorID)
+			if d.PublishHandler != nil {
+				d.PublishHandler.PublishSilent(r.Context())
+			}
+		}
 	})
 
 	// Management overview & audit routes.
@@ -250,10 +284,20 @@ func New(d Deps) http.Handler {
 		}
 	})
 	route("PUT /api/users/{id}/password", func(w http.ResponseWriter, r *http.Request) {
-		d.AccountHandler.ResetPassword(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		actorID := middleware.Principal(r).ID
+		targetID := r.PathValue("id")
+		d.AccountHandler.ResetPassword(w, r, actorID, targetID)
+		if d.StepUpHandler != nil {
+			d.StepUpHandler.RevokeUserSilent(r.Context(), targetID, actorID)
+		}
 	})
 	route("DELETE /api/users/{id}", func(w http.ResponseWriter, r *http.Request) {
-		d.AccountHandler.Delete(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		actorID := middleware.Principal(r).ID
+		targetID := r.PathValue("id")
+		d.AccountHandler.Delete(w, r, actorID, targetID)
+		if d.StepUpHandler != nil {
+			d.StepUpHandler.RevokeUserSilent(r.Context(), targetID, actorID)
+		}
 	})
 	route("DELETE /api/users/{id}/devices/{deviceId}", func(w http.ResponseWriter, r *http.Request) {
 		d.DeviceHandler.RevokeUserDevice(w, r, middleware.Principal(r).ID, r.PathValue("id"), r.PathValue("deviceId"))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/goairix/openvpn/internal/application/access/dto/command"
 	accesserr "github.com/goairix/openvpn/internal/domain/access/errors"
@@ -21,26 +22,34 @@ type GatewayIsolationReader interface {
 // CountryLookupFunc resolves a public IP to its 2-letter ISO country code.
 type CountryLookupFunc func(netip.Addr) string
 
+// StepUpActiveReader supplies active user Step-Up expirations for policy simulation.
+type StepUpActiveReader interface {
+	ActiveMap(ctx context.Context) (map[string]time.Time, error)
+}
+
 // SimulateService orchestrates read-only access policy simulation with role-scoped field clipping.
 type SimulateService struct {
 	grants    accessrepo.GrantRepository
 	isolation GatewayIsolationReader
 	clock     sharedport.Clock
 	geoip     *GeoIPService
+	stepup    StepUpActiveReader
 }
 
-// NewSimulateService constructs a SimulateService. isolation and geoip may be nil.
+// NewSimulateService constructs a SimulateService. isolation, geoip, and stepup may be nil.
 func NewSimulateService(
 	grants accessrepo.GrantRepository,
 	isolation GatewayIsolationReader,
 	clock sharedport.Clock,
 	geoip *GeoIPService,
+	stepup StepUpActiveReader,
 ) *SimulateService {
 	return &SimulateService{
 		grants:    grants,
 		isolation: isolation,
 		clock:     clock,
 		geoip:     geoip,
+		stepup:    stepup,
 	}
 }
 
@@ -65,6 +74,11 @@ func (s *SimulateService) Simulate(ctx context.Context, cmd command.SimulatePoli
 	}
 	if s.geoip != nil {
 		simCtx.CountryLookup = s.geoip.Lookup
+	}
+	if s.stepup != nil {
+		if activeMap, err := s.stepup.ActiveMap(ctx); err == nil {
+			simCtx.ActiveStepUp = activeMap
+		}
 	}
 
 	var isolated []netip.Addr

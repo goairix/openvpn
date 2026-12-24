@@ -66,7 +66,10 @@ func (r *AuthSettingsRepository) ReadSettings(ctx context.Context) (authrepo.Aut
 	}
 	return authrepo.AuthSettingsSnapshot{
 		SecurityPolicy: authmodel.SecurityPolicy{
-			RequireAdminMFA: state.SecurityPolicy.RequireAdminMFA,
+			RequireAdminMFA:      state.SecurityPolicy.RequireAdminMFA,
+			DataPlaneReAuthHours: state.SecurityPolicy.DataPlaneReAuthHours,
+			StepUpTTLHours:       state.SecurityPolicy.StepUpTTLHours,
+			StepUpRequireMFA:     state.SecurityPolicy.StepUpRequireMFA,
 		},
 		MaxDevicesPerProtocol: state.MaxDevicesPerProtocol,
 		OIDC:                  oidcCfg,
@@ -76,18 +79,26 @@ func (r *AuthSettingsRepository) ReadSettings(ctx context.Context) (authrepo.Aut
 
 func (r *AuthSettingsRepository) SaveSecurityPolicy(
 	ctx context.Context,
-	requireAdminMFA *bool,
-	maxDevicesPerProtocol *int,
+	patch authrepo.SecurityPolicyPatch,
 ) error {
 	state, ok := uow.StateFromContext(ctx)
 	if !ok {
 		return errors.New("AuthSettingsRepository.SaveSecurityPolicy must be called inside WithinPolicyTx")
 	}
-	if requireAdminMFA != nil {
-		state.SecurityPolicy.RequireAdminMFA = *requireAdminMFA
+	if patch.RequireAdminMFA != nil {
+		state.SecurityPolicy.RequireAdminMFA = *patch.RequireAdminMFA
 	}
-	if maxDevicesPerProtocol != nil {
-		state.MaxDevicesPerProtocol = *maxDevicesPerProtocol
+	if patch.MaxDevicesPerProtocol != nil {
+		state.MaxDevicesPerProtocol = *patch.MaxDevicesPerProtocol
+	}
+	if patch.DataPlaneReAuthHours != nil {
+		state.SecurityPolicy.DataPlaneReAuthHours = *patch.DataPlaneReAuthHours
+	}
+	if patch.StepUpTTLHours != nil {
+		state.SecurityPolicy.StepUpTTLHours = *patch.StepUpTTLHours
+	}
+	if patch.StepUpRequireMFA != nil {
+		state.SecurityPolicy.StepUpRequireMFA = *patch.StepUpRequireMFA
 	}
 	return nil
 }

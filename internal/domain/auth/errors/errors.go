@@ -23,6 +23,8 @@ const (
 	CodeUnknownRealm         = "AUTH_UNKNOWN_REALM"
 	CodeAccountNotFound      = "AUTH_ACCOUNT_NOT_FOUND"
 	CodeAccountDisabled      = "AUTH_ACCOUNT_DISABLED"
+	CodeMFAEnrollmentReq     = "MFA_ENROLLMENT_REQUIRED"
+	CodeInvalidStepUpPolicy  = "AUTH_INVALID_STEPUP_POLICY"
 )
 
 // Auth sentinel domain errors.
@@ -45,4 +47,6 @@ var (
 	ErrUnknownRealm         = sharederr.NewDomainError(sharederr.DomainAuth, CodeUnknownRealm, sharederr.KindValidation, "未知的登录端", nil)
 	ErrAccountNotFound      = sharederr.NewDomainError(sharederr.DomainAuth, CodeAccountNotFound, sharederr.KindNotFound, "账号不存在", nil)
 	ErrAccountDisabled      = sharederr.NewDomainError(sharederr.DomainAuth, CodeAccountDisabled, sharederr.KindUnauthorized, "账号已停用", nil)
+	ErrMFAEnrollmentReq     = sharederr.NewDomainError(sharederr.DomainAuth, CodeMFAEnrollmentReq, sharederr.KindForbidden, "请先绑定两步验证（2FA）后再激活数据面重认证", nil)
+	ErrInvalidStepUpPolicy  = sharederr.NewDomainError(sharederr.DomainAuth, CodeInvalidStepUpPolicy, sharederr.KindValidation, "数据面重认证策略参数无效", nil)
 )

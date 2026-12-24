@@ -1,6 +1,8 @@
 package modules
 
 import (
+	"context"
+
 	"github.com/google/wire"
 
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
@@ -15,6 +17,7 @@ import (
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
 	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
 	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/policy"
 	authrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/auth"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
@@ -31,6 +34,67 @@ func ProvideSessionRepository(db *store.Store) authrepoContract.SessionRepositor
 // ProvideMFARepository binds the SQL store to auth MFARepository.
 func ProvideMFARepository(db *store.Store) authrepoContract.MFARepository {
 	return authrepo.NewMFARepository(db)
+}
+
+// ProvideStepUpRepository binds the SQL store to auth StepUpRepository.
+func ProvideStepUpRepository(db *store.Store) authrepoContract.StepUpRepository {
+	return authrepo.NewStepUpRepository(db)
+}
+
+// ProvideStepUpService constructs the data-plane Step-Up re-authentication service.
+func ProvideStepUpService(
+	repo authrepoContract.StepUpRepository,
+	mfa authrepoContract.MFARepository,
+	settings authrepoContract.AuthSettingsRepository,
+	users idrepoContract.UserRepository,
+	totp authport.TOTPProvider,
+	hasher idport.PasswordHasher,
+	guard *authsvc.LoginGuard,
+	accessCtrl *idsvc.AccessControlService,
+	cipher sharedport.SecretCipher,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+	committer *uow.PolicyCommitter,
+	mgmt *legacyapp.Service,
+) *authapp.StepUpService {
+	countRes := func(ctx context.Context, userID string, globalRequired bool) (int, error) {
+		state, err := committer.ReadState(ctx)
+		if err != nil {
+			return 0, err
+		}
+		user := state.User(userID)
+		resources, err := policy.UserResources(state, user)
+		if err != nil {
+			return 0, err
+		}
+		if globalRequired {
+			return len(resources), nil
+		}
+		count := 0
+		for _, r := range resources {
+			if state.ResourceMetadata[r.ID].RequireStepUp {
+				count++
+				continue
+			}
+			for _, g := range state.ResourceGroups {
+				if !g.RequireStepUp {
+					continue
+				}
+				for _, member := range g.ResourceIDs {
+					if member == r.ID {
+						count++
+						break
+					}
+				}
+			}
+		}
+		return count, nil
+	}
+	syncPolicy := func(ctx context.Context, actor, reason string) error {
+		_, _, err := mgmt.SyncDynamicPolicy(ctx, actor, reason)
+		return err
+	}
+	return authapp.NewStepUpService(repo, mfa, settings, users, totp, hasher, guard, accessCtrl, cipher, ids, clock, countRes, syncPolicy)
 }
 
 // ProvideAuthSettingsRepository binds PolicyCommitter and default LDAP config to AuthSettingsRepository.
@@ -108,12 +172,15 @@ var AuthModuleSet = wire.NewSet(
 	ProvideSessionRepository,
 	authapp.NewSessionService,
 	ProvideMFARepository,
+	ProvideStepUpRepository,
 	ProvideAuthSettingsRepository,
 	ProvideTOTPProvider,
 	ProvideOIDCProvider,
 	ProvideMFAPolicyService,
 	authapp.NewMFAService,
 	ProvideMFAHandler,
+	ProvideStepUpService,
+	authhandler.NewStepUpHandler,
 	authapp.NewOIDCService,
 	ProvideOIDCHandler,
 	ProvideAuthFlowService,

@@ -17,6 +17,7 @@ import (
 	"github.com/goairix/openvpn/internal/di/modules"
 	"github.com/goairix/openvpn/internal/di/provider"
 	"github.com/goairix/openvpn/internal/interfaces/http/handler/access"
+	"github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	"github.com/goairix/openvpn/internal/interfaces/http/handler/credential"
 	"github.com/goairix/openvpn/internal/interfaces/http/handler/gateway"
 	"github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
@@ -100,11 +101,14 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	sessionAuthenticator := modules.ProvideSessionAuthenticator(authFlowService)
 	mfaHandler := modules.ProvideMFAHandler(mfaService, secureCookieFlag)
 	sessionHandler := modules.ProvideSessionHandler(authFlowService, mfaHandler, secureCookieFlag, trustedProxies)
+	stepUpRepository := modules.ProvideStepUpRepository(store)
+	accessControlService := modules.ProvideAccessControlService()
+	stepUpService := modules.ProvideStepUpService(stepUpRepository, mfaRepository, authSettingsRepository, userRepository, totpProvider, passwordHasher, loginGuard, accessControlService, secretCipher, idGenerator, clock, policyCommitter, facadeService)
+	stepUpHandler := auth.NewStepUpHandler(stepUpService)
 	oidcClient := provider.ProvideOIDCClient()
 	oidcProvider := modules.ProvideOIDCProvider(oidcClient)
 	oidcService := service.NewOIDCService(authSettingsRepository, policyUnitOfWork, oidcProvider, mfaPolicyService, sessionService, mfaService, secretCipher, idGenerator, clock)
 	oidcHandler := modules.ProvideOIDCHandler(oidcService, mfaHandler, secureCookieFlag)
-	accessControlService := modules.ProvideAccessControlService()
 	accountService := modules.ProvideAccountService(userRepository, policyUnitOfWork, accessControlService, passwordPolicyService, passwordHasher, sessionService, mfaService, publishCoordinator, credentialService, alertService)
 	accountHandler := identity.NewAccountHandler(accountService)
 	directoryHandler := identity.NewDirectoryHandler(directoryService)
@@ -124,7 +128,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	accessRequestHandler := access.NewAccessRequestHandler(accessRequestService)
 	grantService := service3.NewGrantService(resourceRepository, grantRepository, policyUnitOfWork, clock)
 	grantHandler := access.NewGrantHandler(grantService)
-	simulateService := modules.ProvideSimulateService(grantRepository, publishCoordinator, clock, geoIPService)
+	simulateService := modules.ProvideSimulateService(grantRepository, publishCoordinator, clock, geoIPService, stepUpService)
 	simulateHandler := access.NewSimulateHandler(simulateService)
 	repository := modules.ProvideNetworkRepository(policyCommitter, facadeService)
 	networkConfigRepository := modules.ProvideNetworkConfigRepository(repository)
@@ -148,7 +152,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	publishHandler := gateway.NewPublishHandler(publishCoordinator)
 	runtimeQueryPort := modules.ProvideRuntimeQueryPort(client, vpnClient, wireguardClient)
 	runtimeReadRepository := modules.ProvideRuntimeReadRepository(policyCommitter, facadeService)
-	reconcileCollaborators := modules.ProvideReconcileCollaborators(mutex, facadeService, geoIPService, sessionService, mfaService, openVPNConfigService, grantService, accessRequestService, credentialService, alertService)
+	reconcileCollaborators := modules.ProvideReconcileCollaborators(mutex, facadeService, geoIPService, stepUpService, sessionService, mfaService, openVPNConfigService, grantService, accessRequestService, credentialService, alertService)
 	runtimeService := service6.NewRuntimeService(runtimeQueryPort, runtimeReadRepository, publishCoordinator, reconcileCollaborators)
 	runtimeHandler := gateway.NewRuntimeHandler(runtimeService)
 	auditRepository := modules.ProvideAuditRepository(facadeService)
@@ -160,7 +164,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	portalViewRepository := modules.ProvidePortalViewRepository(policyCommitter)
 	portalViewService := modules.ProvidePortalViewService(portalViewRepository, auditService, directoryService, publishCoordinator, deviceService)
 	handler := state.NewHandler(portalViewService)
-	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, governanceHandler, geoIPHandler, accessRequestHandler, grantHandler, simulateHandler, openVPNHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, handler)
+	deps := ProvideRouterDeps(cfg, sessionAuthenticator, mutex, trustedProxies, sessionHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, resourceHandler, governanceHandler, geoIPHandler, accessRequestHandler, grantHandler, simulateHandler, openVPNHandler, wireGuardHandler, siteHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, auditHandler, alertHandler, historyMetricsHandler, handler)
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
 	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, historyMetricsService, historyMetricsHandler, liveTelemetrySource, dispatcher, metricsToken, metricsListener, owner)
