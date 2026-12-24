@@ -1,7 +1,7 @@
 # M1：零信任访问治理与自助审批详细设计规格
 
 **日期**：2026-12-24
-**状态**：待评审（Draft for Review）
+**状态**：已实现并完成本机验证（Implemented & Unit/Race Verified）
 **所属路线图**：[2026-12-24-enterprise-evolution-roadmap.md](2026-12-24-enterprise-evolution-roadmap.md)（Milestone 1）
 **覆盖需求**：
 - `M1-FR-001`：资源元数据增强、资源组（ResourceGroup）与访问模板（AccessTemplate）
@@ -356,24 +356,24 @@ type AccessCondition struct {
 ## 6. 关键验收标准（Acceptance Criteria）
 
 ### M1-P1（资源组 & 模板）
-- [ ] Given 用户获得资源组 G 的授权，when 管理员向资源组 G 新增资源 R2，then 无需新建授权，网关新策略自动放行 R2；从 G 移除 R2 后网关立即阻断 R2。
-- [ ] Given 删除资源组 G，then 所有指向 G 的授权被原子清理且网关撤销对应访问。
-- [ ] Given 应用含 3 个资源的访问模板给某部门，when 部门内某成员已有其中一个资源的永久直授，then 不降级已有直授且其余资源获得模板配置的 TTL。
+- [x] Given 用户获得资源组 G 的授权，when 管理员向资源组 G 新增资源 R2，then 无需新建授权，网关新策略自动放行 R2；从 G 移除 R2 后网关立即阻断 R2。
+- [x] Given 删除资源组 G，then 所有指向 G 的授权被原子清理且网关撤销对应访问。
+- [x] Given 应用含 3 个资源的访问模板给某部门，when 部门内某成员已有其中一个资源的永久直授，then 不降级已有直授且其余资源获得模板配置的 TTL。
 
 ### M1-P2（条件访问 & 动态无风暴发布）
-- [ ] Given 某授权配置 `Asia/Shanghai` 工作日 `09:00–18:00` 时间窗，when 系统时间跨过 `18:00` 且 `Reconcile` 执行，then 5 秒内网关自动下发新版本阻断该资源（含已有 TCP/UDP 长连接），且在窗内无变化期间多次 `Reconcile` 不递增 `desired_policies.version`。
-- [ ] Given 某授权限制 `AllowedCountries=["CN"]` 且已导入离线库，when 设备从非 `CN` 公网 IP 接入或未观测到公网 IP，then 该资源在 `nftables` 中不被放行；同一设备的无条件限制资源仍可正常访问。
-- [ ] Given 使用跨午夜时间窗 `22:00–02:00` 仅限周一，when 模拟周二 `01:00`，then 正确判定为命中周一的跨午夜窗口；周二 `23:00` 判定为拒绝。
+- [x] Given 某授权配置 `Asia/Shanghai` 工作日 `09:00–18:00` 时间窗，when 系统时间跨过 `18:00` 且 `Reconcile` 执行，then 5 秒内网关自动下发新版本阻断该资源（含已有 TCP/UDP 长连接），且在窗内无变化期间多次 `Reconcile` 不递增 `desired_policies.version`。
+- [x] Given 某授权限制 `AllowedCountries=["CN"]` 且已导入离线库，when 设备从非 `CN` 公网 IP 接入或未观测到公网 IP，then 该资源在 `nftables` 中不被放行；同一设备的无条件限制资源仍可正常访问。
+- [x] Given 使用跨午夜时间窗 `22:00–02:00` 仅限周一，when 模拟周二 `01:00`，then 正确判定为命中周一的跨午夜窗口；周二 `23:00` 判定为拒绝。
 
 ### M1-P3（JIT 自助申请与审批）
-- [ ] Given 普通用户访问 `GET /api/me/requestable`，then 仅返回 `Requestable=true` 的条目且响应中绝对不包含任何内网 IP/CIDR 或端口配置。
-- [ ] Given 用户 A 是资源 R 的 Owner 且自己发起了对 R 的申请，when A 尝试审批自己的申请，then 返回 403 拒绝自批；另一位 Owner 或管理员审批通过后，立即签发带 `ExpiresAt` 的直授、下发网关策略并在到期后自动撤权。
-- [ ] Given 两名审批人并发批准同一申请单，then 仅一次成功，第二次返回 409 冲突。
+- [x] Given 普通用户访问 `GET /api/me/requestable`，then 仅返回 `Requestable=true` 的条目且响应中绝对不包含任何内网 IP/CIDR 或端口配置。
+- [x] Given 用户 A 是资源 R 的 Owner 且自己发起了对 R 的申请，when A 尝试审批自己的申请，then 返回 403 拒绝自批；另一位 Owner 或管理员审批通过后，立即签发带 `ExpiresAt` 的直授、下发网关策略并在到期后自动撤权。
+- [x] Given 两名审批人并发批准同一申请单，then 仅一次成功，第二次返回 409 冲突。
 
 ### M1-P4（Step-Up 重认证 & 定期复核）
-- [ ] Given 资源 R 标记 `RequireStepUp=true` 且用户已获授权，when 用户未完成 Step-Up 验证时连接 VPN，then 无法访问 R（网关 `nftables` 拦截），但可正常访问非 Step-Up 资源；when 用户在门户完成 TOTP Step-Up 验证，then 1 秒内下发新策略放行 R；when 通行证到期或管理员点击强制失效，then 5 秒内/立即拦截 R 的后续报文。
-- [ ] Given 开启 `StepUpRequireMFA=true` 且用户未绑定 TOTP，when 调用 `POST /api/me/stepup/verify`，then 返回 `403 MFA_ENROLLMENT_REQUIRED`。
-- [ ] Given 创建复核活动并存在 2 条永久授权，when 复核人将条目 1 标记 `keep`、条目 2 标记 `revoke`，then 条目 2 立即撤权并下发网关、活动自动变为 `completed`，导出 CSV 包含防公式注入转义后的完整审计记录。
+- [x] Given 资源 R 标记 `RequireStepUp=true` 且用户已获授权，when 用户未完成 Step-Up 验证时连接 VPN，then 无法访问 R（网关 `nftables` 拦截），但可正常访问非 Step-Up 资源；when 用户在门户完成 TOTP Step-Up 验证，then 1 秒内下发新策略放行 R；when 通行证到期或管理员点击强制失效，then 5 秒内/立即拦截 R 的后续报文。
+- [x] Given 开启 `StepUpRequireMFA=true` 且用户未绑定 TOTP，when 调用 `POST /api/me/stepup/verify`，then 返回 `403 MFA_ENROLLMENT_REQUIRED`。
+- [x] Given 创建复核活动并存在 2 条永久授权，when 复核人将条目 1 标记 `keep`、条目 2 标记 `revoke`，then 条目 2 立即撤权并下发网关、活动自动变为 `completed`，导出 CSV 包含防公式注入转义后的完整审计记录。
 
 ---
 
