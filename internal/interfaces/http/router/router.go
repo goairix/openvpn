@@ -42,6 +42,7 @@ type Deps struct {
 	GrantHandler          *accesshandler.GrantHandler
 	SimulateHandler       *accesshandler.SimulateHandler
 	OpenVPNHandler        *nethandler.OpenVPNHandler
+	QoSHandler            *nethandler.QoSHandler
 	WireGuardHandler      *nethandler.WireGuardHandler
 	SiteHandler           *nethandler.SiteHandler
 	DeviceHandler         *credhandler.DeviceHandler
@@ -236,6 +237,14 @@ func New(d Deps) http.Handler {
 	route("PUT /api/config", func(w http.ResponseWriter, r *http.Request) {
 		d.OpenVPNHandler.Save(w, r, middleware.Principal(r).ID)
 	})
+	if d.QoSHandler != nil {
+		route("GET /api/qos", d.QoSHandler.Read)
+		route("PUT /api/qos", func(w http.ResponseWriter, r *http.Request) {
+			if d.QoSHandler.Save(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+	}
 
 	// Dedicated site routes.
 	route("GET /api/sites", d.RuntimeHandler.SitesStatus)

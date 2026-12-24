@@ -43,8 +43,10 @@ type Firewall struct {
 	PrepareRuntime  func(context.Context, Snapshot) (bool, error)
 	CompleteRuntime func(context.Context) error
 	ReadRuntime     func(context.Context) (RuntimeStatus, error)
-	mu              sync.Mutex
-	interfaces      Interfaces
+	// ApplyQoS enforces per-device downlink tc shaping after nftables rules are confirmed.
+	ApplyQoS   func(context.Context, Snapshot) error
+	mu         sync.Mutex
+	interfaces Interfaces
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -163,6 +165,9 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 		if err == nil {
 			actual, _, err = readPolicy(ctx)
 		}
+	}
+	if err == nil && f.ApplyQoS != nil {
+		err = f.ApplyQoS(ctx, snapshot)
 	}
 	return f.withRuntime(ctx, actual), err
 }

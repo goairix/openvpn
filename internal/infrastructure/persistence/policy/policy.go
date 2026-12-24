@@ -36,6 +36,7 @@ type Device = domain.Device
 type State struct {
 	Now                 time.Time
 	WireGuard           *domain.WireGuardConfig
+	QoS                 *domain.QoSPolicy
 	Sites               map[string]domain.Site
 	ResourceSites       map[string]string
 	Users               []User
@@ -231,9 +232,30 @@ func toCompileInput(state State) accessmodel.CompileInput {
 			Condition:  toModelCondition(g.Condition),
 		}
 	}
+	var qosCfg *accessmodel.QoSSettings
+	if state.QoS != nil {
+		q := &accessmodel.QoSSettings{Enabled: state.QoS.Enabled}
+		if state.QoS.DefaultLimit != nil {
+			q.DefaultLimit = &accessmodel.BandwidthLimit{
+				DownlinkKbps: state.QoS.DefaultLimit.DownlinkKbps,
+				UplinkKbps:   state.QoS.DefaultLimit.UplinkKbps,
+			}
+		}
+		if len(state.QoS.UserOverrides) > 0 {
+			q.UserOverrides = make(map[string]accessmodel.BandwidthLimit, len(state.QoS.UserOverrides))
+			for uid, lim := range state.QoS.UserOverrides {
+				q.UserOverrides[uid] = accessmodel.BandwidthLimit{
+					DownlinkKbps: lim.DownlinkKbps,
+					UplinkKbps:   lim.UplinkKbps,
+				}
+			}
+		}
+		qosCfg = q
+	}
 	return accessmodel.CompileInput{
 		Now:                 state.Now,
 		WireGuard:           wg,
+		QoS:                 qosCfg,
 		Sites:               sites,
 		ResourceSites:       state.ResourceSites,
 		Users:               users,
@@ -561,6 +583,8 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 				TunnelIP:     d.TunnelIP,
 				Destinations: d.Destinations,
 				PortRules:    portRules,
+				DownlinkKbps: d.DownlinkKbps,
+				UplinkKbps:   d.UplinkKbps,
 			}
 		}
 	}

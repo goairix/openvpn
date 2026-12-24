@@ -54,6 +54,7 @@ type State struct {
 	ResourceGroups    map[string]ResourceGroup  `json:",omitempty"`
 	AccessTemplates   map[string]AccessTemplate `json:",omitempty"`
 	FQDN              *FQDNConfig               `json:",omitempty"`
+	QoS               *QoSPolicy                `json:",omitempty"`
 	Grants            []Grant
 	ResourceNames     map[string]string
 	Instance          *Config
@@ -326,12 +327,27 @@ type Device struct {
 	CreatedAt time.Time `json:",omitempty"`
 }
 
+// BandwidthLimit caps per-device downlink and uplink rates in kbps (0 = unlimited).
+type BandwidthLimit struct {
+	DownlinkKbps uint32 `json:",omitempty"`
+	UplinkKbps   uint32 `json:",omitempty"`
+}
+
+// QoSPolicy configures global default and per-user bandwidth caps; dedicated sites are exempt.
+type QoSPolicy struct {
+	Enabled       bool                      `json:",omitempty"`
+	DefaultLimit  *BandwidthLimit           `json:",omitempty"`
+	UserOverrides map[string]BandwidthLimit `json:",omitempty"`
+}
+
 // DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
 type DevicePolicy struct {
 	Protocol     VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
 	Destinations []netip.Prefix
 	PortRules    []PortDestination `json:",omitempty"`
+	DownlinkKbps uint32            `json:",omitempty"`
+	UplinkKbps   uint32            `json:",omitempty"`
 }
 
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.

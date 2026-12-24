@@ -84,6 +84,59 @@ func (r *Repository) SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardC
 	return nil
 }
 
+func (r *Repository) ReadQoS(ctx context.Context) (netmodel.QoSPolicy, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil || state.QoS == nil {
+		return netmodel.QoSPolicy{}, err
+	}
+	out := netmodel.QoSPolicy{Enabled: state.QoS.Enabled}
+	if state.QoS.DefaultLimit != nil {
+		out.DefaultLimit = &netmodel.BandwidthLimit{
+			DownlinkKbps: state.QoS.DefaultLimit.DownlinkKbps,
+			UplinkKbps:   state.QoS.DefaultLimit.UplinkKbps,
+		}
+	}
+	if len(state.QoS.UserOverrides) > 0 {
+		out.UserOverrides = make(map[string]netmodel.BandwidthLimit, len(state.QoS.UserOverrides))
+		for uid, lim := range state.QoS.UserOverrides {
+			out.UserOverrides[uid] = netmodel.BandwidthLimit{
+				DownlinkKbps: lim.DownlinkKbps,
+				UplinkKbps:   lim.UplinkKbps,
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *Repository) SaveQoS(ctx context.Context, policy netmodel.QoSPolicy) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveQoS must be called inside WithinPolicyTx")
+	}
+	if !policy.Enabled && policy.DefaultLimit == nil && len(policy.UserOverrides) == 0 {
+		state.QoS = nil
+		return nil
+	}
+	stored := &domain.QoSPolicy{Enabled: policy.Enabled}
+	if policy.DefaultLimit != nil {
+		stored.DefaultLimit = &domain.BandwidthLimit{
+			DownlinkKbps: policy.DefaultLimit.DownlinkKbps,
+			UplinkKbps:   policy.DefaultLimit.UplinkKbps,
+		}
+	}
+	if len(policy.UserOverrides) > 0 {
+		stored.UserOverrides = make(map[string]domain.BandwidthLimit, len(policy.UserOverrides))
+		for uid, lim := range policy.UserOverrides {
+			stored.UserOverrides[uid] = domain.BandwidthLimit{
+				DownlinkKbps: lim.DownlinkKbps,
+				UplinkKbps:   lim.UplinkKbps,
+			}
+		}
+	}
+	state.QoS = stored
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {

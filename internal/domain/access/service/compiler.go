@@ -454,11 +454,21 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 				return model.PolicySnapshot{}, err
 			}
 		}
+		var downKbps, upKbps uint32
+		if input.QoS != nil && input.QoS.Enabled {
+			if ov, ok := input.QoS.UserOverrides[device.UserID]; ok {
+				downKbps, upKbps = ov.DownlinkKbps, ov.UplinkKbps
+			} else if input.QoS.DefaultLimit != nil {
+				downKbps, upKbps = input.QoS.DefaultLimit.DownlinkKbps, input.QoS.DefaultLimit.UplinkKbps
+			}
+		}
 		snapshot.Devices = append(snapshot.Devices, model.DevicePolicy{
 			Protocol:     device.Protocol,
 			TunnelIP:     device.TunnelIP,
 			Destinations: l3,
 			PortRules:    l4,
+			DownlinkKbps: downKbps,
+			UplinkKbps:   upKbps,
 		})
 	}
 	if snapshot.WireGuard != nil && snapshot.WireGuard.Config.Enabled {

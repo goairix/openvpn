@@ -68,7 +68,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleDirectory)
 	case "GET /api/audit", "GET /api/audit/export":
 		return user.Can(idmodel.ModuleAudit)
-	case "POST /api/config/preview", "PUT /api/config":
+	case "POST /api/config/preview", "PUT /api/config", "GET /api/qos", "PUT /api/qos":
 		return user.Can(idmodel.ModuleVPN)
 	case "POST /api/publish":
 		return user.Can(idmodel.ModuleSites) || user.Can(idmodel.ModuleResources) ||

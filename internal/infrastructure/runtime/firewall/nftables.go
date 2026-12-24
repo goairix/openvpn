@@ -79,6 +79,13 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		}
 		writePrefixSet(&rules, "site_networks", all)
 		rules.WriteString(" chain site_forward {\n ip saddr @isolated drop\n ip daddr @isolated drop\n")
+		for _, d := range snapshot.Devices {
+			if (len(d.Destinations) == 0 && len(d.PortRules) == 0) || d.UplinkKbps == 0 {
+				continue
+			}
+			kbytes, burst := uplinkRateParams(d.UplinkKbps)
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", interfaces.name(d.Protocol), d.TunnelIP, kbytes, burst)
+		}
 		for n, d := range snapshot.Devices {
 			if len(d.Destinations) == 0 && len(d.PortRules) == 0 {
 				continue
@@ -123,6 +130,10 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			continue
 		}
 		iface := interfaces.name(d.Protocol)
+		if d.UplinkKbps > 0 {
+			kbytes, burst := uplinkRateParams(d.UplinkKbps)
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s limit rate over %d kbytes/second burst %d kbytes drop\n", iface, d.TunnelIP, kbytes, burst)
+		}
 		if len(d.Destinations) > 0 {
 			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr @device_%d accept\n", iface, d.TunnelIP, n)
 			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr @device_%d accept\n", iface, d.TunnelIP, n)
@@ -162,6 +173,18 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	}
 	rules.WriteString("}\n")
 	return rules.String(), PolicyStatus{Version: snapshot.Version, Digest: digest}, nil
+}
+
+func uplinkRateParams(kbps uint32) (kbytesPerSec, burstKBytes uint32) {
+	kbytesPerSec = (kbps + 7) / 8
+	if kbytesPerSec == 0 {
+		kbytesPerSec = 1
+	}
+	burstKBytes = kbytesPerSec / 2
+	if burstKBytes < 64 {
+		burstKBytes = 64
+	}
+	return kbytesPerSec, burstKBytes
 }
 
 func formatNFTPort(from, to uint16) string {

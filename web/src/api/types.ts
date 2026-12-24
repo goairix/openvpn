@@ -453,6 +453,17 @@ export type RemoteEndpoint = {
   Protocol: 'udp' | 'tcp'
 }
 
+export type BandwidthLimit = {
+  DownlinkKbps?: number
+  UplinkKbps?: number
+}
+
+export type QoSPolicy = {
+  Enabled?: boolean
+  DefaultLimit?: BandwidthLimit | null
+  UserOverrides?: Record<string, BandwidthLimit> | null
+}
+
 export type Config = {
   ListenIP: string
   Port: number

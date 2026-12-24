@@ -370,6 +370,16 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 				"openvpn.reconcile": "同步网关配置",
 			}[code]
 			entry.Target, entry.Detail = "VPN 配置", "此记录不代表网关最终生效状态，请以当前 VPN 状态为准"
+		case "qos.configure":
+			entry.Operation = "更新带宽限速策略（QoS）"
+			entry.Target = "带宽限速"
+			if params["enabled"] != "" {
+				stateText := "关闭"
+				if params["enabled"] == "true" {
+					stateText = "开启"
+				}
+				entry.Detail = "状态：" + stateText + "；默认下行：" + params["default_down"] + " kbps，默认上行：" + params["default_up"] + " kbps；自定义用户：" + params["overrides"] + " 人"
+			}
 		case "access.migrate":
 			entry.Operation, entry.Target = "升级管理员权限规则", "系统"
 		case "node.migrate":

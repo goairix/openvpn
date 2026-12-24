@@ -121,6 +121,7 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 	snapshot, err := policy.BuildSnapshot(version, policy.State{
 		Now:                 inputs.Now,
 		WireGuard:           state.WireGuard,
+		QoS:                 state.QoS,
 		Users:               users,
 		Devices:             state.Devices,
 		DepartmentParents:   state.DepartmentParents,

@@ -14,6 +14,8 @@ type NetworkConfigRepository interface {
 	SaveOpenVPN(ctx context.Context, cfg *netmodel.OpenVPNConfig) error
 	ReadWireGuard(ctx context.Context) (*netmodel.WireGuardConfig, error)
 	SaveWireGuard(ctx context.Context, cfg *netmodel.WireGuardConfig) error
+	ReadQoS(ctx context.Context) (netmodel.QoSPolicy, error)
+	SaveQoS(ctx context.Context, policy netmodel.QoSPolicy) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

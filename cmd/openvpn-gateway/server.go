@@ -8,8 +8,10 @@ import (
 	"syscall"
 	"time"
 
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
 	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/qos"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 )
@@ -42,6 +44,12 @@ func serve(iface, socket, instanceDir, publicHost string) error {
 	firewall.PrepareRuntime = coordinator.Prepare
 	firewall.CompleteRuntime = coordinator.Complete
 	firewall.ReadRuntime = coordinator.Status
+	firewall.ApplyQoS = func(applyCtx context.Context, snap gateway.Snapshot) error {
+		return qos.Apply(applyCtx, map[domain.VPNProtocol]string{
+			domain.ProtocolOpenVPN:   iface,
+			domain.ProtocolWireGuard: wireGuardInterface,
+		}, qos.DeviceRatesFromSnapshot(snap))
+	}
 	mux := http.NewServeMux()
 	firewall.Register(mux)
 	runtime.Register(mux)

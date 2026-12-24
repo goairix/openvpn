@@ -13,6 +13,8 @@ type DevicePolicy struct {
 	TunnelIP     netip.Addr
 	Destinations []netip.Prefix
 	PortRules    []valueobject.PortDestination `json:",omitempty"`
+	DownlinkKbps uint32                        `json:",omitempty"`
+	UplinkKbps   uint32                        `json:",omitempty"`
 }
 
 // SitePolicy describes an active dedicated access node and its advertised/mapped networks.

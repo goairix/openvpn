@@ -81,11 +81,25 @@ type WireGuardSettings struct {
 	SplitDNSDomains []string     `json:",omitempty"`
 }
 
+// BandwidthLimit caps per-device downlink and uplink rates in kbps (0 = unlimited).
+type BandwidthLimit struct {
+	DownlinkKbps uint32
+	UplinkKbps   uint32
+}
+
+// QoSSettings carries global default and per-user bandwidth overrides into policy compilation.
+type QoSSettings struct {
+	Enabled       bool
+	DefaultLimit  *BandwidthLimit
+	UserOverrides map[string]BandwidthLimit
+}
+
 // CompileInput supplies the complete consistent view required to compile an authorization snapshot.
 type CompileInput struct {
 	// Now overrides the clock used to filter expired grants; zero defaults to time.Now().UTC().
 	Now               time.Time
 	WireGuard         *WireGuardSettings
+	QoS               *QoSSettings
 	Sites             map[string]SiteView
 	ResourceSites     map[string]string
 	Users             []PolicyUser

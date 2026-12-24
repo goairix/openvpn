@@ -100,6 +100,8 @@ var NetworkModuleSet = wire.NewSet(
 	ProvideOpenVPNRuntimePort,
 	ProvideOpenVPNConfigService,
 	nethandler.NewOpenVPNHandler,
+	netapp.NewQoSService,
+	nethandler.NewQoSHandler,
 	netapp.NewWireGuardConfigService,
 	nethandler.NewWireGuardHandler,
 	netapp.NewSiteService,
