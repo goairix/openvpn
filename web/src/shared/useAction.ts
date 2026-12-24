@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { errorMessage } from '@/api/client'
 
 export function useAction() {
@@ -7,26 +7,29 @@ export function useAction() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  function clear() {
+  const clear = useCallback(() => {
     setError('')
     setNotice('')
-  }
+  }, [])
 
-  async function act(work: () => Promise<unknown>, message = '') {
-    if (running.current) return
-    running.current = true
-    setBusy(true)
-    clear()
-    try {
-      await work()
-      setNotice(message)
-    } catch (failure) {
-      setError(errorMessage(failure))
-    } finally {
-      running.current = false
-      setBusy(false)
-    }
-  }
+  const act = useCallback(
+    async (work: () => Promise<unknown>, message = '') => {
+      if (running.current) return
+      running.current = true
+      setBusy(true)
+      clear()
+      try {
+        await work()
+        setNotice(message)
+      } catch (failure) {
+        setError(errorMessage(failure))
+      } finally {
+        running.current = false
+        setBusy(false)
+      }
+    },
+    [clear],
+  )
 
   return { act, busy, error, notice, clear }
 }

@@ -9,37 +9,55 @@ export function FlowLogsPanel({ send }: { send: ApiRequest }) {
   const [protocol, setProtocol] = useState('')
   const [userID, setUserID] = useState('')
   const [dstIP, setDstIP] = useState('')
+  const [appliedUserID, setAppliedUserID] = useState('')
+  const [appliedDstIP, setAppliedDstIP] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
   const [data, setData] = useState<FlowLogPage>({ Items: [], Total: 0, Page: 1, PageSize: 50 })
   const { act, busy, error } = useAction()
 
   const buildQuery = useCallback(
-    (p = page, ps = pageSize) => {
+    (p = page, ps = pageSize, uid = appliedUserID, dip = appliedDstIP) => {
       const params = new URLSearchParams()
       if (actionFilter) params.set('action', actionFilter)
       if (protocol) params.set('protocol', protocol)
-      if (userID.trim()) params.set('userId', userID.trim())
-      if (dstIP.trim()) params.set('dstIp', dstIP.trim())
+      if (uid.trim()) params.set('userId', uid.trim())
+      if (dip.trim()) params.set('dstIp', dip.trim())
       params.set('page', String(p))
       params.set('pageSize', String(ps))
       return params.toString()
     },
-    [actionFilter, protocol, userID, dstIP, page, pageSize],
+    [actionFilter, appliedDstIP, appliedUserID, page, pageSize, protocol],
   )
 
   const load = useCallback(
-    (p = page, ps = pageSize) =>
+    (p = page, ps = pageSize, uid = appliedUserID, dip = appliedDstIP) =>
       void act(async () => {
-        const res: FlowLogPage = await (await send('flow-logs?' + buildQuery(p, ps))).json()
+        const res: FlowLogPage = await (
+          await send('flow-logs?' + buildQuery(p, ps, uid, dip))
+        ).json()
         setData(res)
       }),
-    [act, buildQuery, page, pageSize, send],
+    [act, appliedDstIP, appliedUserID, buildQuery, page, pageSize, send],
   )
 
   useEffect(() => {
-    load(page, pageSize)
-  }, [load, page, pageSize])
+    load(page, pageSize, appliedUserID, appliedDstIP)
+  }, [appliedDstIP, appliedUserID, load, page, pageSize])
+
+  const submitSearch = () => {
+    const nextUID = userID.trim()
+    const nextDst = dstIP.trim()
+    setAppliedUserID(nextUID)
+    setAppliedDstIP(nextDst)
+    if (page !== 1) {
+      setPage(1)
+      return
+    }
+    if (nextUID === appliedUserID && nextDst === appliedDstIP) {
+      load(1, pageSize, nextUID, nextDst)
+    }
+  }
 
   const exportCSV = () =>
     void act(async () => {
@@ -68,8 +86,8 @@ export function FlowLogsPanel({ send }: { send: ApiRequest }) {
         </Space>
       }
     >
-      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
-      <Space wrap style={{ marginBottom: 12 }}>
+      {error && <Alert type="error" showIcon title={error} className="table-card-alert" />}
+      <div className="table-toolbar">
         <Select
           style={{ width: 130 }}
           value={actionFilter}
@@ -102,32 +120,19 @@ export function FlowLogsPanel({ send }: { send: ApiRequest }) {
           placeholder="用户名或用户 ID"
           value={userID}
           onChange={(e) => setUserID(e.target.value)}
-          onPressEnter={() => {
-            setPage(1)
-            load(1, pageSize)
-          }}
+          onPressEnter={submitSearch}
         />
         <Input
-          style={{ width: 160 }}
-          placeholder="目标 IPv4"
+          style={{ width: 180 }}
+          placeholder="目标 IP（IPv4/IPv6）"
           value={dstIP}
           onChange={(e) => setDstIP(e.target.value)}
-          onPressEnter={() => {
-            setPage(1)
-            load(1, pageSize)
-          }}
+          onPressEnter={submitSearch}
         />
-        <Button
-          type="primary"
-          onClick={() => {
-            setPage(1)
-            load(1, pageSize)
-          }}
-          loading={busy}
-        >
+        <Button type="primary" onClick={submitSearch} loading={busy}>
           查询
         </Button>
-      </Space>
+      </div>
       <Table<FlowLogRecord>
         size="small"
         rowKey="ID"

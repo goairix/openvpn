@@ -101,9 +101,9 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
         </Button>
       }
     >
-      {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
-      {notice && <Alert type="success" showIcon title={notice} style={{ marginBottom: 12 }} />}
-      <Space wrap style={{ marginBottom: 12 }}>
+      {error && <Alert type="error" showIcon title={error} className="table-card-alert" />}
+      {notice && <Alert type="success" showIcon title={notice} className="table-card-alert" />}
+      <div className="table-toolbar">
         <Select
           style={{ width: 150 }}
           value={statusFilter}
@@ -133,7 +133,7 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
             { value: 'offhours_exfil', label: ruleLabels.offhours_exfil },
           ]}
         />
-      </Space>
+      </div>
       <Table<AnomalyEvent>
         size="small"
         rowKey="ID"
