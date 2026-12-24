@@ -132,6 +132,8 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 		OpenVPNTunnelNetworkV6: ovpnNetV6,
 		WireGuard:              state.WireGuard,
 		QoS:                    state.QoS,
+		ExitNode:               state.ExitNode,
+		SiteRoutes:             state.SiteRoutes,
 		ActiveHASites:          inputs.ActiveHASites,
 		Users:                  users,
 		Devices:                state.Devices,

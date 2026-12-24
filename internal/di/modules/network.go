@@ -139,4 +139,6 @@ var NetworkModuleSet = wire.NewSet(
 	nethandler.NewSiteHandler,
 	ProvideSiteHAService,
 	nethandler.NewSiteHAHandler,
+	netapp.NewRoutingService,
+	nethandler.NewRoutingHandler,
 )

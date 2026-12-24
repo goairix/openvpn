@@ -164,6 +164,109 @@ func (r *Repository) SaveSiteHAConfig(ctx context.Context, cfg netmodel.SiteHACo
 	return nil
 }
 
+func (r *Repository) ReadExitNode(ctx context.Context) (netmodel.ExitNodeConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil || state.ExitNode == nil {
+		return netmodel.ExitNodeConfig{}, err
+	}
+	return netmodel.ExitNodeConfig{
+		Enabled:            state.ExitNode.Enabled,
+		AllowedUsers:       slices.Clone(state.ExitNode.AllowedUsers),
+		AllowedDepartments: slices.Clone(state.ExitNode.AllowedDepartments),
+		AllowedGroups:      slices.Clone(state.ExitNode.AllowedGroups),
+		EnableIPv6:         state.ExitNode.EnableIPv6,
+	}, nil
+}
+
+func (r *Repository) SaveExitNode(ctx context.Context, cfg netmodel.ExitNodeConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveExitNode must be called inside WithinPolicyTx")
+	}
+	cfg.Normalize()
+	if !cfg.Enabled && len(cfg.AllowedUsers) == 0 && len(cfg.AllowedDepartments) == 0 && len(cfg.AllowedGroups) == 0 {
+		state.ExitNode = nil
+		return nil
+	}
+	state.ExitNode = &domain.ExitNodeConfig{
+		Enabled:            cfg.Enabled,
+		AllowedUsers:       slices.Clone(cfg.AllowedUsers),
+		AllowedDepartments: slices.Clone(cfg.AllowedDepartments),
+		AllowedGroups:      slices.Clone(cfg.AllowedGroups),
+		EnableIPv6:         cfg.EnableIPv6,
+	}
+	return nil
+}
+
+func (r *Repository) ListSiteRoutes(ctx context.Context) ([]netmodel.SiteRoute, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netmodel.SiteRoute, len(state.SiteRoutes))
+	for i, sr := range state.SiteRoutes {
+		ports := make([]valueobject.PortRule, len(sr.Ports))
+		for j, p := range sr.Ports {
+			ports[j] = valueobject.PortRule{Protocol: p.Protocol, From: p.From, To: p.To}
+		}
+		out[i] = netmodel.SiteRoute{
+			ID:            sr.ID,
+			Name:          sr.Name,
+			SourceSiteID:  sr.SourceSiteID,
+			DestSiteID:    sr.DestSiteID,
+			Ports:         ports,
+			Bidirectional: sr.Bidirectional,
+			Enabled:       sr.Enabled,
+			Description:   sr.Description,
+		}
+	}
+	return out, nil
+}
+
+func (r *Repository) SaveSiteRoute(ctx context.Context, route netmodel.SiteRoute) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveSiteRoute must be called inside WithinPolicyTx")
+	}
+	ports := make([]domain.PortRule, len(route.Ports))
+	for i, p := range route.Ports {
+		ports[i] = domain.PortRule{Protocol: p.Protocol, From: p.From, To: p.To}
+	}
+	stored := domain.SiteRoute{
+		ID:            route.ID,
+		Name:          route.Name,
+		SourceSiteID:  route.SourceSiteID,
+		DestSiteID:    route.DestSiteID,
+		Ports:         ports,
+		Bidirectional: route.Bidirectional,
+		Enabled:       route.Enabled,
+		Description:   route.Description,
+	}
+	for i := range state.SiteRoutes {
+		if state.SiteRoutes[i].ID == stored.ID {
+			state.SiteRoutes[i] = stored
+			return nil
+		}
+	}
+	state.SiteRoutes = append(state.SiteRoutes, stored)
+	return nil
+}
+
+func (r *Repository) DeleteSiteRoute(ctx context.Context, id string) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.DeleteSiteRoute must be called inside WithinPolicyTx")
+	}
+	next := state.SiteRoutes[:0]
+	for _, sr := range state.SiteRoutes {
+		if sr.ID != id {
+			next = append(next, sr)
+		}
+	}
+	state.SiteRoutes = next
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {

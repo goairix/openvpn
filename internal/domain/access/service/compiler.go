@@ -440,9 +440,13 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 	userEntries := make(map[string][]grantedResourceEntry, len(input.Users))
 	userBaseAccess := make(map[string]compiledAccess, len(input.Users))
 	userHasSourceCond := make(map[string]bool, len(input.Users))
+	userExitAllowed := make(map[string]bool, len(input.Users))
 	for _, user := range input.Users {
 		if !user.Enabled {
 			continue
+		}
+		if userAllowsExitNode(input.ExitNode, input.DepartmentParents, user) {
+			userExitAllowed[user.ID] = true
 		}
 		entries, err := userGrantEntries(granted, input.DepartmentParents, user)
 		if err != nil {
@@ -499,6 +503,30 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 		snapshot.Sites = append(snapshot.Sites, site)
 	}
 	slices.SortFunc(snapshot.Sites, func(a, b model.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
+	for _, sr := range input.SiteRoutes {
+		if !sr.Enabled || sr.SourceSiteID == "" || sr.DestSiteID == "" || sr.SourceSiteID == sr.DestSiteID {
+			continue
+		}
+		srcSite, ok1 := activeSites[sr.SourceSiteID]
+		dstSite, ok2 := activeSites[sr.DestSiteID]
+		if !ok1 || !ok2 {
+			continue
+		}
+		if len(srcSite.Prefixes) == 0 && len(srcSite.Mappings) == 0 {
+			continue
+		}
+		if len(dstSite.Prefixes) == 0 && len(dstSite.Mappings) == 0 {
+			continue
+		}
+		snapshot.SiteRoutes = append(snapshot.SiteRoutes, model.SiteRoutePolicy{
+			ID:            sr.ID,
+			SourceSiteID:  sr.SourceSiteID,
+			DestSiteID:    sr.DestSiteID,
+			Ports:         slices.Clone(sr.Ports),
+			Bidirectional: sr.Bidirectional,
+		})
+	}
+	slices.SortFunc(snapshot.SiteRoutes, func(a, b model.SiteRoutePolicy) int { return strings.Compare(a.ID, b.ID) })
 	for _, device := range input.Devices {
 		base, enabled := userBaseAccess[device.UserID]
 		if device.SiteID != "" || !device.Enabled || device.Pending || device.Revoked || !protocolEnabled(device) || !enabled {
@@ -549,6 +577,8 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			l4 = filterIPv4PortRules(l4)
 			icmp = filterIPv4Prefixes(icmp)
 		}
+		allowExit := userExitAllowed[device.UserID]
+		allowExitV6 := allowExit && input.ExitNode != nil && input.ExitNode.EnableIPv6 && tunnelIPv6.IsValid()
 		snapshot.Devices = append(snapshot.Devices, model.DevicePolicy{
 			Protocol:         device.Protocol,
 			TunnelIP:         device.TunnelIP,
@@ -557,6 +587,8 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			PortRules:        l4,
 			ICMPDestinations: icmp,
 			AllowedDomains:   allowedDomains,
+			AllowExitNode:    allowExit,
+			AllowExitNodeV6:  allowExitV6,
 			DownlinkKbps:     downKbps,
 			UplinkKbps:       upKbps,
 		})
@@ -890,4 +922,32 @@ func collectResourceDomains(resourceIDs []string, resourceDomains map[string][]s
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+func userAllowsExitNode(cfg *model.ExitNodePolicy, parents map[string]string, user model.PolicyUser) bool {
+	if cfg == nil || !cfg.Enabled {
+		return false
+	}
+	if slices.Contains(cfg.AllowedUsers, user.ID) {
+		return true
+	}
+	for _, g := range user.Groups {
+		if slices.Contains(cfg.AllowedGroups, g) {
+			return true
+		}
+	}
+	if len(cfg.AllowedDepartments) > 0 {
+		matched := false
+		for _, dept := range user.Departments {
+			_ = walkDepartments(parents, dept, func(id string) {
+				if slices.Contains(cfg.AllowedDepartments, id) {
+					matched = true
+				}
+			})
+			if matched {
+				return true
+			}
+		}
+	}
+	return false
 }

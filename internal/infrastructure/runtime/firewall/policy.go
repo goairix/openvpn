@@ -315,6 +315,9 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		} else {
 			device.AllowedDomains = nil
 		}
+		if device.AllowExitNodeV6 && !device.TunnelIPv6.IsValid() {
+			return Snapshot{}, "", fmt.Errorf("IPv6 Exit Node requires device TunnelIPv6")
+		}
 		devices[index] = device
 	}
 	slices.SortFunc(devices, func(a, b DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })
@@ -362,6 +365,44 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 		}
 	}
 	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
+	if len(snapshot.SiteRoutes) > 0 {
+		routes := make([]domain.SiteRoutePolicy, 0, len(snapshot.SiteRoutes))
+		for _, sr := range snapshot.SiteRoutes {
+			if sr.SourceSiteID == "" || sr.DestSiteID == "" || sr.SourceSiteID == sr.DestSiteID || !siteIDs[sr.SourceSiteID] || !siteIDs[sr.DestSiteID] {
+				return Snapshot{}, "", fmt.Errorf("invalid site-to-site route %q", sr.ID)
+			}
+			ports := slices.Clone(sr.Ports)
+			for i := range ports {
+				ports[i].Protocol = strings.ToLower(strings.TrimSpace(ports[i].Protocol))
+				if err := ports[i].Validate(); err != nil {
+					return Snapshot{}, "", err
+				}
+			}
+			slices.SortFunc(ports, func(a, b domain.PortRule) int {
+				if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
+					return c
+				}
+				if a.From != b.From {
+					return int(a.From) - int(b.From)
+				}
+				return int(a.To) - int(b.To)
+			})
+			sr.Ports = ports
+			routes = append(routes, sr)
+		}
+		slices.SortFunc(routes, func(a, b domain.SiteRoutePolicy) int {
+			if c := strings.Compare(a.ID, b.ID); c != 0 {
+				return c
+			}
+			if c := strings.Compare(a.SourceSiteID, b.SourceSiteID); c != 0 {
+				return c
+			}
+			return strings.Compare(a.DestSiteID, b.DestSiteID)
+		})
+		snapshot.SiteRoutes = routes
+	} else {
+		snapshot.SiteRoutes = nil
+	}
 	snapshot.Devices = devices
 	if err := normalizeWireGuard(&snapshot); err != nil {
 		return Snapshot{}, "", err

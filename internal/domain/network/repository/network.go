@@ -18,6 +18,11 @@ type NetworkConfigRepository interface {
 	SaveQoS(ctx context.Context, policy netmodel.QoSPolicy) error
 	ReadSiteHAConfig(ctx context.Context) (netmodel.SiteHAConfig, error)
 	SaveSiteHAConfig(ctx context.Context, cfg netmodel.SiteHAConfig) error
+	ReadExitNode(ctx context.Context) (netmodel.ExitNodeConfig, error)
+	SaveExitNode(ctx context.Context, cfg netmodel.ExitNodeConfig) error
+	ListSiteRoutes(ctx context.Context) ([]netmodel.SiteRoute, error)
+	SaveSiteRoute(ctx context.Context, route netmodel.SiteRoute) error
+	DeleteSiteRoute(ctx context.Context, id string) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

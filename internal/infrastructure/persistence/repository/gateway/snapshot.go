@@ -146,6 +146,25 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 			}
 		}
 	}
+	if len(snap.SiteRoutes) > 0 {
+		out.SiteRoutes = make([]accessmodel.SiteRoutePolicy, len(snap.SiteRoutes))
+		for i, sr := range snap.SiteRoutes {
+			var ports []valueobject.PortRule
+			if len(sr.Ports) > 0 {
+				ports = make([]valueobject.PortRule, len(sr.Ports))
+				for j, pr := range sr.Ports {
+					ports[j] = valueobject.PortRule{Protocol: pr.Protocol, From: pr.From, To: pr.To}
+				}
+			}
+			out.SiteRoutes[i] = accessmodel.SiteRoutePolicy{
+				ID:            sr.ID,
+				SourceSiteID:  sr.SourceSiteID,
+				DestSiteID:    sr.DestSiteID,
+				Ports:         ports,
+				Bidirectional: sr.Bidirectional,
+			}
+		}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]accessmodel.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {
@@ -169,6 +188,8 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 				PortRules:        portRules,
 				ICMPDestinations: d.ICMPDestinations,
 				AllowedDomains:   append([]string(nil), d.AllowedDomains...),
+				AllowExitNode:    d.AllowExitNode,
+				AllowExitNodeV6:  d.AllowExitNodeV6,
 				DownlinkKbps:     d.DownlinkKbps,
 				UplinkKbps:       d.UplinkKbps,
 			}
@@ -267,6 +288,25 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 			}
 		}
 	}
+	if len(snap.SiteRoutes) > 0 {
+		out.SiteRoutes = make([]domain.SiteRoutePolicy, len(snap.SiteRoutes))
+		for i, sr := range snap.SiteRoutes {
+			var ports []domain.PortRule
+			if len(sr.Ports) > 0 {
+				ports = make([]domain.PortRule, len(sr.Ports))
+				for j, pr := range sr.Ports {
+					ports[j] = domain.PortRule{Protocol: pr.Protocol, From: pr.From, To: pr.To}
+				}
+			}
+			out.SiteRoutes[i] = domain.SiteRoutePolicy{
+				ID:            sr.ID,
+				SourceSiteID:  sr.SourceSiteID,
+				DestSiteID:    sr.DestSiteID,
+				Ports:         ports,
+				Bidirectional: sr.Bidirectional,
+			}
+		}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]domain.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {
@@ -290,6 +330,8 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				PortRules:        portRules,
 				ICMPDestinations: d.ICMPDestinations,
 				AllowedDomains:   append([]string(nil), d.AllowedDomains...),
+				AllowExitNode:    d.AllowExitNode,
+				AllowExitNodeV6:  d.AllowExitNodeV6,
 				DownlinkKbps:     d.DownlinkKbps,
 				UplinkKbps:       d.UplinkKbps,
 			}

@@ -55,6 +55,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/security/geoip/status", "PUT /api/security/geoip", "POST /api/security/geoip/lookup",
 		"GET /api/flow-audit/config", "PUT /api/flow-audit/config",
 		"GET /api/dns-proxy/config", "PUT /api/dns-proxy/config",
+		"GET /api/exit-node/config", "PUT /api/exit-node/config",
 		"GET /api/anomalies/policy", "PUT /api/anomalies/policy",
 		"GET /api/gateways", "POST /api/gateways", "PUT /api/gateways/{id}", "DELETE /api/gateways/{id}",
 		"POST /api/gateways/{id}/bundle", "POST /api/gateways/{id}/test", "POST /api/gateways/{id}/publish",
@@ -68,7 +69,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.IsSuperAdmin()
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
 		"POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile",
-		"GET /api/sites/ha", "POST /api/sites/ha/{groupId}/switch", "PUT /api/sites/ha/config":
+		"GET /api/sites/ha", "POST /api/sites/ha/{groupId}/switch", "PUT /api/sites/ha/config",
+		"GET /api/site-routes", "POST /api/site-routes", "PUT /api/site-routes/{id}", "DELETE /api/site-routes/{id}":
 		return user.Can(idmodel.ModuleSites)
 	case "GET /api/wireguard", "PUT /api/wireguard", "POST /api/wireguard/psk/rotate":
 		return user.Can(idmodel.ModuleWireGuard)

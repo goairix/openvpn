@@ -70,6 +70,22 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	if logDeny {
 		denyVerdict = "jump log_deny"
 	}
+	anyExitV4 := false
+	anyExitV6 := false
+	for _, d := range snapshot.Devices {
+		if d.AllowExitNode {
+			anyExitV4 = true
+		}
+		if d.AllowExitNodeV6 && d.TunnelIPv6.IsValid() {
+			anyExitV6 = true
+		}
+	}
+	if anyExitV4 {
+		rules.WriteString(" set exit_private_v4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 }; }\n")
+	}
+	if anyExitV6 {
+		rules.WriteString(" set exit_private_v6 { type ipv6_addr; flags interval; auto-merge; elements = { ::1/128, fc00::/7, fe80::/10, ff00::/8 }; }\n")
+	}
 	for n, d := range snapshot.Devices {
 		v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
 		if len(v4Dests) > 0 {
@@ -170,6 +186,41 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				}
 			}
 		}
+		if len(snapshot.SiteRoutes) > 0 {
+			siteIdx := make(map[string]int, len(snapshot.Sites))
+			siteIface := make(map[string]string, len(snapshot.Sites))
+			for j, site := range snapshot.Sites {
+				siteIdx[site.ID] = j
+				ifaceName := interfaces.name(site.Protocol)
+				if len(site.Mappings) > 0 {
+					ifaceName = domain.MappingInterface(site.MappingPort)
+				}
+				siteIface[site.ID] = ifaceName
+			}
+			emitS2S := func(srcIdx, dstIdx int, srcIf, dstIf string, ports []domain.PortRule) {
+				if len(ports) == 0 {
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr @site_%d ip daddr @site_%d %s\n", srcIf, dstIf, srcIdx, dstIdx, allowVerdict)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip saddr @site_%d ip daddr @site_%d accept\n", dstIf, srcIf, dstIdx, srcIdx)
+					return
+				}
+				for _, pr := range ports {
+					ps := formatNFTPort(pr.From, pr.To)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction original ip saddr @site_%d ip daddr @site_%d %s dport %s %s\n", srcIf, dstIf, srcIdx, dstIdx, pr.Protocol, ps, allowVerdict)
+					fmt.Fprintf(&rules, " iifname %q oifname %q ct direction reply ct state established ip saddr @site_%d ip daddr @site_%d %s sport %s accept\n", dstIf, srcIf, dstIdx, srcIdx, pr.Protocol, ps)
+				}
+			}
+			for _, sr := range snapshot.SiteRoutes {
+				si, ok1 := siteIdx[sr.SourceSiteID]
+				di, ok2 := siteIdx[sr.DestSiteID]
+				if !ok1 || !ok2 {
+					continue
+				}
+				emitS2S(si, di, siteIface[sr.SourceSiteID], siteIface[sr.DestSiteID], sr.Ports)
+				if sr.Bidirectional {
+					emitS2S(di, si, siteIface[sr.DestSiteID], siteIface[sr.SourceSiteID], sr.Ports)
+				}
+			}
+		}
 		fmt.Fprintf(&rules, " %s\n }\n", denyVerdict)
 	}
 	rules.WriteString(" chain vpn_forward { type filter hook forward priority -5; policy accept;\n")
@@ -191,7 +242,7 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	}
 	rules.WriteString(" iifname \"wgm-*\" drop\n oifname \"wgm-*\" drop\n")
 	for n, d := range snapshot.Devices {
-		if len(d.Destinations) == 0 && len(d.PortRules) == 0 && len(d.ICMPDestinations) == 0 {
+		if len(d.Destinations) == 0 && len(d.PortRules) == 0 && len(d.ICMPDestinations) == 0 && !d.AllowExitNode {
 			continue
 		}
 		v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
@@ -233,15 +284,38 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip6 daddr %s ip6 saddr %s %s sport %s accept\n", iface, d.TunnelIPv6, pr.Prefix, pr.Protocol, ports)
 			}
 		}
+		if d.AllowExitNode {
+			fmt.Fprintf(&rules, " iifname %q ip saddr %s ip daddr != @exit_private_v4 %s\n", iface, d.TunnelIP, allowVerdict)
+			fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip daddr %s ip saddr != @exit_private_v4 accept\n", iface, d.TunnelIP)
+			if d.AllowExitNodeV6 && d.TunnelIPv6.IsValid() {
+				fmt.Fprintf(&rules, " iifname %q ip6 saddr %s ip6 daddr != @exit_private_v6 %s\n", iface, d.TunnelIPv6, allowVerdict)
+				fmt.Fprintf(&rules, " oifname %q ct direction reply ct state established ip6 daddr %s ip6 saddr != @exit_private_v6 accept\n", iface, d.TunnelIPv6)
+			}
+		}
 	}
 	for _, iface := range managedNames {
 		fmt.Fprintf(&rules, " iifname %q %s\n oifname %q drop\n", iface, denyVerdict, iface)
 	}
 	rules.WriteString(" }\n")
-	if snapshot.NAT {
+	if snapshot.NAT || anyExitV4 || anyExitV6 {
 		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
 		for n, d := range snapshot.Devices {
-			if (len(d.Destinations) == 0 && len(d.PortRules) == 0 && len(d.ICMPDestinations) == 0) || d.Protocol == domain.ProtocolWireGuard {
+			if d.AllowExitNode {
+				iface := interfaces.name(d.Protocol)
+				fmt.Fprintf(&rules, " iifname %q", iface)
+				for _, m := range managedNames {
+					fmt.Fprintf(&rules, " oifname != %q", m)
+				}
+				fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip saddr %s ip daddr != @exit_private_v4 masquerade\n", d.TunnelIP)
+				if d.AllowExitNodeV6 && d.TunnelIPv6.IsValid() {
+					fmt.Fprintf(&rules, " iifname %q", iface)
+					for _, m := range managedNames {
+						fmt.Fprintf(&rules, " oifname != %q", m)
+					}
+					fmt.Fprintf(&rules, " oifname != \"wgm-*\" ip6 saddr %s ip6 daddr != @exit_private_v6 masquerade\n", d.TunnelIPv6)
+				}
+			}
+			if !snapshot.NAT || (len(d.Destinations) == 0 && len(d.PortRules) == 0 && len(d.ICMPDestinations) == 0) || d.Protocol == domain.ProtocolWireGuard {
 				continue
 			}
 			v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)

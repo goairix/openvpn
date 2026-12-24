@@ -40,6 +40,8 @@ type State struct {
 	OpenVPNTunnelNetworkV6 netip.Prefix
 	WireGuard              *domain.WireGuardConfig
 	QoS                    *domain.QoSPolicy
+	ExitNode               *domain.ExitNodeConfig
+	SiteRoutes             []domain.SiteRoute
 	ActiveHASites          map[string]string
 	Sites                  map[string]domain.Site
 	ResourceSites          map[string]string
@@ -256,12 +258,38 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		}
 		qosCfg = q
 	}
+	var exitCfg *accessmodel.ExitNodePolicy
+	if state.ExitNode != nil {
+		exitCfg = &accessmodel.ExitNodePolicy{
+			Enabled:            state.ExitNode.Enabled,
+			AllowedUsers:       slices.Clone(state.ExitNode.AllowedUsers),
+			AllowedDepartments: slices.Clone(state.ExitNode.AllowedDepartments),
+			AllowedGroups:      slices.Clone(state.ExitNode.AllowedGroups),
+			EnableIPv6:         state.ExitNode.EnableIPv6,
+		}
+	}
+	var siteRoutes []accessmodel.SiteRouteInput
+	if len(state.SiteRoutes) > 0 {
+		siteRoutes = make([]accessmodel.SiteRouteInput, len(state.SiteRoutes))
+		for i, sr := range state.SiteRoutes {
+			siteRoutes[i] = accessmodel.SiteRouteInput{
+				ID:            sr.ID,
+				SourceSiteID:  sr.SourceSiteID,
+				DestSiteID:    sr.DestSiteID,
+				Ports:         toVOPortRules(sr.Ports),
+				Bidirectional: sr.Bidirectional,
+				Enabled:       sr.Enabled,
+			}
+		}
+	}
 	return accessmodel.CompileInput{
 		Now:                    state.Now,
 		OpenVPNTunnelNetwork:   state.OpenVPNTunnelNetwork,
 		OpenVPNTunnelNetworkV6: state.OpenVPNTunnelNetworkV6,
 		WireGuard:              wg,
 		QoS:                    qosCfg,
+		ExitNode:               exitCfg,
+		SiteRoutes:             siteRoutes,
 		ActiveHASites:          state.ActiveHASites,
 		Sites:                  sites,
 		ResourceSites:          state.ResourceSites,
@@ -599,6 +627,18 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 			}
 		}
 	}
+	if len(snap.SiteRoutes) > 0 {
+		out.SiteRoutes = make([]domain.SiteRoutePolicy, len(snap.SiteRoutes))
+		for i, sr := range snap.SiteRoutes {
+			out.SiteRoutes[i] = domain.SiteRoutePolicy{
+				ID:            sr.ID,
+				SourceSiteID:  sr.SourceSiteID,
+				DestSiteID:    sr.DestSiteID,
+				Ports:         fromVOPortRules(sr.Ports),
+				Bidirectional: sr.Bidirectional,
+			}
+		}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]gateway.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {
@@ -622,6 +662,8 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 				PortRules:        portRules,
 				ICMPDestinations: d.ICMPDestinations,
 				AllowedDomains:   slices.Clone(d.AllowedDomains),
+				AllowExitNode:    d.AllowExitNode,
+				AllowExitNodeV6:  d.AllowExitNodeV6,
 				DownlinkKbps:     d.DownlinkKbps,
 				UplinkKbps:       d.UplinkKbps,
 			}

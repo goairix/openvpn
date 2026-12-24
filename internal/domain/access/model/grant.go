@@ -100,6 +100,25 @@ type QoSSettings struct {
 	UserOverrides map[string]BandwidthLimit
 }
 
+// ExitNodePolicy carries Exit Node authorization allowlists into policy compilation.
+type ExitNodePolicy struct {
+	Enabled            bool
+	AllowedUsers       []string
+	AllowedDepartments []string
+	AllowedGroups      []string
+	EnableIPv6         bool
+}
+
+// SiteRouteInput carries one configured Site-to-Site route into policy compilation.
+type SiteRouteInput struct {
+	ID            string
+	SourceSiteID  string
+	DestSiteID    string
+	Ports         []valueobject.PortRule
+	Bidirectional bool
+	Enabled       bool
+}
+
 // CompileInput supplies the complete consistent view required to compile an authorization snapshot.
 type CompileInput struct {
 	// Now overrides the clock used to filter expired grants; zero defaults to time.Now().UTC().
@@ -108,6 +127,8 @@ type CompileInput struct {
 	OpenVPNTunnelNetworkV6 netip.Prefix
 	WireGuard              *WireGuardSettings
 	QoS                    *QoSSettings
+	ExitNode               *ExitNodePolicy
+	SiteRoutes             []SiteRouteInput
 	ActiveHASites          map[string]string
 	Sites                  map[string]SiteView
 	ResourceSites          map[string]string

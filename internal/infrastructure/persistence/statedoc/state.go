@@ -86,6 +86,10 @@ type State struct {
 	SCIM *SCIMConfig `json:",omitempty"`
 	// DNSProxy holds optional gateway-embedded private DNS proxy configuration.
 	DNSProxy *DNSProxyConfig `json:",omitempty"`
+	// ExitNode holds optional controlled public-egress Exit Node allowlist configuration.
+	ExitNode *ExitNodeConfig `json:",omitempty"`
+	// SiteRoutes holds optional explicit Site-to-Site forwarding policies between dedicated access nodes.
+	SiteRoutes []SiteRoute `json:",omitempty"`
 }
 
 const (
@@ -441,8 +445,40 @@ type DevicePolicy struct {
 	PortRules        []PortDestination `json:",omitempty"`
 	ICMPDestinations []netip.Prefix    `json:",omitempty"`
 	AllowedDomains   []string          `json:",omitempty"`
+	AllowExitNode    bool              `json:",omitempty"`
+	AllowExitNodeV6  bool              `json:",omitempty"`
 	DownlinkKbps     uint32            `json:",omitempty"`
 	UplinkKbps       uint32            `json:",omitempty"`
+}
+
+// ExitNodeConfig controls which users/departments/groups may route public internet traffic through the gateway.
+type ExitNodeConfig struct {
+	Enabled            bool     `json:",omitempty"`
+	AllowedUsers       []string `json:",omitempty"`
+	AllowedDepartments []string `json:",omitempty"`
+	AllowedGroups      []string `json:",omitempty"`
+	EnableIPv6         bool     `json:",omitempty"`
+}
+
+// SiteRoute defines an explicit L3/L4 Site-to-Site forwarding rule between two dedicated access nodes.
+type SiteRoute struct {
+	ID            string     `json:",omitempty"`
+	Name          string     `json:",omitempty"`
+	SourceSiteID  string     `json:",omitempty"`
+	DestSiteID    string     `json:",omitempty"`
+	Ports         []PortRule `json:",omitempty"`
+	Bidirectional bool       `json:",omitempty"`
+	Enabled       bool       `json:",omitempty"`
+	Description   string     `json:",omitempty"`
+}
+
+// SiteRoutePolicy is one compiled active Site-to-Site rule embedded in published gateway snapshots.
+type SiteRoutePolicy struct {
+	ID            string     `json:",omitempty"`
+	SourceSiteID  string     `json:",omitempty"`
+	DestSiteID    string     `json:",omitempty"`
+	Ports         []PortRule `json:",omitempty"`
+	Bidirectional bool       `json:",omitempty"`
 }
 
 // DNSProxyConfig stores administrator-configured gateway private DNS proxy settings.
@@ -493,7 +529,8 @@ type Snapshot struct {
 	Version   uint64
 	Devices   []DevicePolicy
 	// NAT applies IPv4 masquerading to authorized tunneled traffic.
-	NAT           bool            `json:",omitempty"`
-	FlowAuditMode string          `json:",omitempty"`
-	DNSProxy      *DNSProxyPolicy `json:",omitempty"`
+	NAT           bool              `json:",omitempty"`
+	FlowAuditMode string            `json:",omitempty"`
+	DNSProxy      *DNSProxyPolicy   `json:",omitempty"`
+	SiteRoutes    []SiteRoutePolicy `json:",omitempty"`
 }

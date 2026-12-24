@@ -51,6 +51,7 @@ type Deps struct {
 	WireGuardHandler      *nethandler.WireGuardHandler
 	SiteHandler           *nethandler.SiteHandler
 	SiteHAHandler         *nethandler.SiteHAHandler
+	RoutingHandler        *nethandler.RoutingHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -364,6 +365,30 @@ func New(d Deps) http.Handler {
 		})
 		route("POST /api/sites/ha/{groupId}/switch", func(w http.ResponseWriter, r *http.Request) {
 			if d.SiteHAHandler.Switch(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+	}
+	if d.RoutingHandler != nil {
+		route("GET /api/exit-node/config", d.RoutingHandler.ReadExitNode)
+		route("PUT /api/exit-node/config", func(w http.ResponseWriter, r *http.Request) {
+			if d.RoutingHandler.SaveExitNode(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/site-routes", d.RoutingHandler.ListSiteRoutes)
+		route("POST /api/site-routes", func(w http.ResponseWriter, r *http.Request) {
+			if d.RoutingHandler.SaveSiteRoute(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("PUT /api/site-routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.RoutingHandler.SaveSiteRoute(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("DELETE /api/site-routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.RoutingHandler.DeleteSiteRoute(w, r, middleware.Principal(r).ID) {
 				publishAfter(w, r)
 			}
 		})
