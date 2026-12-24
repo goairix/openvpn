@@ -751,6 +751,53 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                 </div>
               ),
             },
+            {
+              key: 'automation',
+              label: '自动化与 SIEM',
+              icon: <Icon name="settings" />,
+              children: (
+                <div className="guide-section">
+                  <Title level={4}>Service Account API 令牌与 OpenAPI 3.1</Title>
+                  <ul className="guide-list">
+                    <li>
+                      在「安全设置 → API 令牌与 OpenAPI」签发 <Text code>gax_sa_*</Text> 机器令牌，
+                      按最小权限勾选所需模块（永不授予超级管理员角色），通过{' '}
+                      <Text code>Authorization: Bearer gax_sa_...</Text> 免 Cookie/CSRF 调用。
+                    </li>
+                    <li>
+                      可通过 <Text code>GET /api/openapi.json</Text> 或在页面一键下载标准 OpenAPI
+                      3.1.0 规范对接工单系统、CI/CD 与 IaC。
+                    </li>
+                  </ul>
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    Syslog（RFC 5424 over TLS / TCP / UDP）实时对接 SIEM
+                  </Title>
+                  <ul className="guide-list">
+                    <li>
+                      在「安全设置 → Syslog SIEM 外发」配置目标地址、协议（推荐 TLS 6514 / RFC
+                      5425）与外发类别（审计、流量日志、安全异常、平台告警），采用 2048
+                      有界异步队列避免影响业务。
+                    </li>
+                  </ul>
+                  <Title level={4} style={{ marginTop: 20 }}>
+                    跨平台轻量同步 CLI（openvpn-sync）
+                  </Title>
+                  <ul className="guide-list">
+                    <li>
+                      用户在个人门户点击「CLI 同步令牌」生成最小权限 <Text code>gax_me_*</Text>{' '}
+                      令牌，执行{' '}
+                      <Text code>
+                        openvpn-sync sync -server https://vpn.example.com -token-file token.txt
+                        -out-dir ~/.vpn
+                      </Text>{' '}
+                      即可自动同步 WireGuard 新路由与 OpenVPN 临期续签证书（0600 原子落盘），使用{' '}
+                      <Text code>openvpn-sync check -target 10.20.0.5 -proto tcp -port 443</Text>{' '}
+                      可一键核验授权与连通性。
+                    </li>
+                  </ul>
+                </div>
+              ),
+            },
           ]}
         />
       </Card>

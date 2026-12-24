@@ -22,8 +22,10 @@ import {
 import { useSession } from '@/auth/sessionContext'
 import { Icon } from '@/components/ui'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { ApiTokensTab } from '@/pages/security/ApiTokensTab'
 import { GeoIPTab } from '@/pages/security/GeoIPTab'
 import { FlowAnomalyTab } from '@/pages/security/FlowAnomalyTab'
+import { SyslogTab } from '@/pages/security/SyslogTab'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
@@ -694,6 +696,16 @@ export function SecurityPage({ page }: { page: PageInfo }) {
                 key: 'flow-anomaly',
                 label: '流量审计与异常检测',
                 children: <FlowAnomalyTab />,
+              },
+              {
+                key: 'api-tokens',
+                label: 'API 令牌与 OpenAPI',
+                children: <ApiTokensTab />,
+              },
+              {
+                key: 'syslog',
+                label: 'Syslog SIEM 外发',
+                children: <SyslogTab />,
               },
             ]}
           />

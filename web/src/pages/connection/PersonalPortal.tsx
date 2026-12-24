@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Alert, Button, Card, Empty, Space, Tag } from 'antd'
 import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
 import { OwnerReviewPanel } from '@/pages/connection/OwnerReviewPanel'
 import { StepUpBanner } from '@/pages/connection/StepUpBanner'
+import { SyncTokenModal } from '@/pages/connection/SyncTokenModal'
 import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
 import { Icon } from '@/components/ui'
@@ -50,6 +52,7 @@ export function PersonalPortal({
   onShowWireGuardQR?: (opts?: DeviceDownloadOptions) => void
   onRevokeWireGuard: () => void
 }) {
+  const [syncTokensOpen, setSyncTokensOpen] = useState(false)
   const resources = me.Resources || []
   const unavailable = !me.VPNConfigured
     ? 'VPN 服务尚未配置，请联系管理员。'
@@ -73,6 +76,9 @@ export function PersonalPortal({
             </div>
           </div>
           <Space wrap>
+            <Button onClick={() => setSyncTokensOpen(true)} disabled={busy}>
+              CLI 同步令牌
+            </Button>
             {onOpenMFA && (
               <Button onClick={onOpenMFA} disabled={busy}>
                 两步验证 (2FA)
@@ -199,6 +205,7 @@ export function PersonalPortal({
           <p>配置文件仅供本人使用，请勿转发给他人。设备丢失或怀疑凭证泄露时，请联系管理员处理。</p>
         </footer>
       </div>
+      <SyncTokenModal open={syncTokensOpen} onClose={() => setSyncTokensOpen(false)} />
     </main>
   )
 }
