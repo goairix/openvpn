@@ -24,6 +24,7 @@ import (
 	"github.com/goairix/openvpn/internal/application"
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	authapp "github.com/goairix/openvpn/internal/application/auth/service"
+	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/auth"
 	"github.com/goairix/openvpn/internal/credential"
@@ -31,18 +32,24 @@ import (
 	"github.com/goairix/openvpn/internal/domain"
 	authrepoContract "github.com/goairix/openvpn/internal/domain/auth/repository"
 	authservice "github.com/goairix/openvpn/internal/domain/auth/service"
+	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
+	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	obsservice "github.com/goairix/openvpn/internal/domain/observability/service"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/gateway"
 	authadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/auth"
+	idadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/identity"
 	obsadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/observability"
 	sharedadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/shared"
 	accessrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/access"
 	authrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/auth"
+	idrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/identity"
 	obsrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/observability"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/instance"
 	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
+	idhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/identity"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 	"github.com/goairix/openvpn/internal/notify"
 	"github.com/goairix/openvpn/internal/publish"
@@ -118,9 +125,12 @@ type app struct {
 	mfaService            *authapp.MFAService
 	mfaHandler            *authhandler.MFAHandler
 	oidcHandler           *authhandler.OIDCHandler
+	grantService          *accessapp.GrantService
 	resourceHandler       *accesshandler.ResourceHandler
 	grantHandler          *accesshandler.GrantHandler
 	simulateHandler       *accesshandler.SimulateHandler
+	accountService        *idapp.AccountService
+	accountHandler        *idhandler.AccountHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
@@ -210,6 +220,7 @@ func New(options Options) *app {
 		mfaService:      mfaSvc,
 		mfaHandler:      mfaHandler,
 		oidcHandler:     oidcHandler,
+		grantService:    grantSvc,
 		resourceHandler: accesshandler.NewResourceHandler(resSvc),
 		grantHandler:    accesshandler.NewGrantHandler(grantSvc),
 		simulateHandler: accesshandler.NewSimulateHandler(simSvc),
@@ -219,6 +230,23 @@ func New(options Options) *app {
 		notifier:        notifier,
 		limiter:         limiter,
 	}
+	var devRevoker idapp.DeviceRevoker
+	if options.Devices != nil {
+		devRevoker = options.Devices
+	}
+	a.accountService = idapp.NewAccountService(
+		idrepo.NewUserRepository(committer),
+		committer,
+		idsvc.NewAccessControlService(),
+		idsvc.NewPasswordPolicyService(),
+		idadapter.NewBcryptHasher(),
+		sessSvc,
+		mfaSvc,
+		adminPublishBridge{app: a},
+		devRevoker,
+		adminRoleAlertBridge{alerts: alertSvc},
+	)
+	a.accountHandler = idhandler.NewAccountHandler(a.accountService)
 	var histRepo *obsrepo.SessionHistoryRepository
 	if historyStore != nil {
 		histRepo = obsrepo.NewSessionHistoryRepository(historyStore)
@@ -570,76 +598,43 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) createUser(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Username, DisplayName, Password string
-		MustChangePassword              bool
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	user, err := a.options.DB.CreateAccountWithOptions(r.Context(), principal(r).ID, input.Username, input.DisplayName, input.Password, input.MustChangePassword)
-	if err != nil {
-		fail(w, 400, err)
-		return
-	}
-	// Defensively clear any stale MFA state when recreating a deleted local username.
-	_ = a.deleteUserMFA(r.Context(), user.ID)
-	write(w, 201, user)
+	a.accountHandler.Create(w, r, principal(r).ID)
 }
 
 func (a *app) updateUser(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Enabled *bool
-		Admin   *bool
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	id := r.PathValue("id")
-	if err := a.options.DB.UpdateAccount(r.Context(), principal(r).ID, id, input.Enabled, input.Admin); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	if input.Enabled != nil && !*input.Enabled {
-		a.deleteUserSessions(r.Context(), id)
-		a.deleteUserMFAChallenges(r.Context(), id)
-	}
-	if input.Admin != nil {
-		roleLabel := "取消管理员角色"
-		if *input.Admin {
-			roleLabel = "设为普通管理员"
-		}
-		a.emitAlert(r.Context(), notify.Message{
-			Event:       domain.AlertAdminRoleChanged,
-			Title:       "管理员角色发生变更",
-			Body:        fmt.Sprintf("操作人：%s；目标账号：%s；变更：%s", principal(r).Username, id, roleLabel),
-			Fingerprint: "role-" + id,
-		})
-	}
-	if !a.apply(w, r) {
-		return
-	}
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	if a.options.Devices != nil {
-		var revokeErrs []error
-		for _, device := range state.Devices {
-			if device.UserID == id && !device.Enabled && !device.Revoked {
-				if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
-					revokeErrs = append(revokeErrs, err)
-				}
-			}
-		}
-		if err := errors.Join(revokeErrs...); err != nil {
-			fail(w, 502, err)
-			return
-		}
-	}
+	actor := principal(r)
+	a.accountHandler.Update(w, r, valueobject.Actor{ID: actor.ID, Username: actor.Username}, r.PathValue("id"))
+}
 
-	write(w, 200, struct{}{})
+type adminPublishBridge struct {
+	app *app
+}
+
+func (b adminPublishBridge) Publish(ctx context.Context) error {
+	if b.app.options.Publisher == nil {
+		return nil
+	}
+	result := b.app.PublishGateway(ctx)
+	if result.State != "applied" {
+		return fmt.Errorf("策略版本 %d %s: %v", result.DesiredVersion, result.State, result.Err)
+	}
+	return nil
+}
+
+type adminRoleAlertBridge struct {
+	alerts *obsapp.AlertService
+}
+
+func (b adminRoleAlertBridge) NotifyAdminRoleChanged(ctx context.Context, title, body, fingerprint, _ string) {
+	if b.alerts == nil {
+		return
+	}
+	b.alerts.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertAdminRoleChanged,
+		Title:       title,
+		Body:        body,
+		Fingerprint: fingerprint,
+	})
 }
 
 func (a *app) createResource(w http.ResponseWriter, r *http.Request) {
@@ -921,20 +916,7 @@ func (a *app) Reconcile(ctx context.Context) error {
 }
 
 func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Password           string
-		MustChangePassword bool
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	if err := a.options.DB.ResetPasswordWithOptions(r.Context(), principal(r).ID, r.PathValue("id"), input.Password, input.MustChangePassword); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	a.deleteUserSessions(r.Context(), r.PathValue("id"))
-	a.deleteUserMFAChallenges(r.Context(), r.PathValue("id"))
-	write(w, 200, struct{}{})
+	a.accountHandler.ResetPassword(w, r, principal(r).ID, r.PathValue("id"))
 }
 
 func (a *app) changeOwnPassword(w http.ResponseWriter, r *http.Request) {

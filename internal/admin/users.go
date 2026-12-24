@@ -55,7 +55,7 @@ func (a *app) userResources(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if err := a.options.DB.SetUserResources(r.Context(), principal(r).ID, r.PathValue("id"), input.ResourceIDs); err != nil {
+	if err := a.grantService.SetUserResources(r.Context(), principal(r).ID, r.PathValue("id"), input.ResourceIDs); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -65,38 +65,5 @@ func (a *app) userResources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) deleteUser(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := a.options.DB.DeleteUser(r.Context(), principal(r).ID, id); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	a.deleteUserSessions(r.Context(), id)
-	if err := a.deleteUserMFA(r.Context(), id); err != nil {
-		fail(w, 500, err)
-		return
-	}
-	// The disabled state is durable. Reconcile retries revocations even after request cancellation.
-	if !a.apply(w, r) {
-		return
-	}
-	state, err := a.options.DB.State(r.Context())
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	if a.options.Devices != nil {
-		var revokeErrs []error
-		for _, device := range state.Devices {
-			if device.UserID == id && !device.Revoked {
-				if err := a.options.Devices.Revoke(r.Context(), device.ID, principal(r).ID); err != nil {
-					revokeErrs = append(revokeErrs, err)
-				}
-			}
-		}
-		if err := errors.Join(revokeErrs...); err != nil {
-			fail(w, 502, err)
-			return
-		}
-	}
-	write(w, 200, struct{}{})
+	a.accountHandler.Delete(w, r, principal(r).ID, r.PathValue("id"))
 }

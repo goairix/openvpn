@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
-	"github.com/goairix/openvpn/internal/notify"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 )
 
 // Explicit route mapping defaults to deny so new endpoints cannot silently inherit full admin access.
@@ -48,21 +48,8 @@ func permitted(user domain.User, pattern string) bool {
 	}
 }
 func (a *app) adminModules(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Modules []domain.Module }
-	if !decode(w, r, &input) {
-		return
-	}
-	if err := a.options.DB.SetAdminModules(r.Context(), principal(r).ID, r.PathValue("id"), input.Modules); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	a.emitAlert(r.Context(), notify.Message{
-		Event:       domain.AlertAdminRoleChanged,
-		Title:       "管理员模块权限变更",
-		Body:        "操作人：" + principal(r).Username + "；目标账号：" + r.PathValue("id"),
-		Fingerprint: "modules-" + r.PathValue("id"),
-	})
-	write(w, 200, struct{}{})
+	actor := principal(r)
+	a.accountHandler.SetAdminModules(w, r, valueobject.Actor{ID: actor.ID, Username: actor.Username}, r.PathValue("id"))
 }
 
 // managementView only exposes data required by granted modules. Resource selectors need names,
