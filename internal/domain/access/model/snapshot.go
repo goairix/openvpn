@@ -1,0 +1,170 @@
+package model
+
+import (
+	"net/netip"
+	"time"
+
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+)
+
+// DevicePolicy grants a user credential's tunnel IP access to L3 destinations and L4 port rules.
+type DevicePolicy struct {
+	Protocol     valueobject.VPNProtocol `json:",omitempty"`
+	TunnelIP     netip.Addr
+	Destinations []netip.Prefix
+	PortRules    []valueobject.PortDestination `json:",omitempty"`
+}
+
+// SitePolicy describes an active dedicated access node and its advertised/mapped networks.
+type SitePolicy struct {
+	Mappings    []valueobject.PrefixMapping `json:",omitempty"`
+	MappingPort uint16                      `json:",omitempty"`
+	Protocol    valueobject.VPNProtocol     `json:",omitempty"`
+	AccessMode  SiteAccessMode              `json:",omitempty"`
+	ID          string
+	DeviceID    string
+	TunnelIP    netip.Addr
+	Prefixes    []netip.Prefix
+}
+
+// WireGuardPeer is the desired public WireGuard peer binding published alongside firewall rules.
+type WireGuardPeer struct {
+	Mappings     []valueobject.PrefixMapping `json:",omitempty"`
+	MappingPort  uint16                      `json:",omitempty"`
+	SiteID       string                      `json:",omitempty"`
+	AccessMode   SiteAccessMode              `json:",omitempty"`
+	Destinations []netip.Prefix              `json:",omitempty"`
+	DeviceID     string
+	PublicKey    string
+	TunnelIP     netip.Addr
+	SitePrefixes []netip.Prefix `json:",omitempty"`
+}
+
+// WireGuardPolicy carries the WireGuard instance config and desired peer bindings for a policy version.
+type WireGuardPolicy struct {
+	Config WireGuardSettings
+	Peers  []WireGuardPeer
+}
+
+// PolicySnapshot is the complete desired gateway authorization snapshot for a monotonic policy version.
+type PolicySnapshot struct {
+	WireGuard *WireGuardPolicy `json:",omitempty"`
+	Sites     []SitePolicy     `json:",omitempty"`
+	Version   uint64
+	Devices   []DevicePolicy
+	NAT       bool `json:",omitempty"`
+}
+
+// SimulationUser holds user identity and lifecycle attributes for read-only policy simulation.
+type SimulationUser struct {
+	ID             string
+	Username       string
+	DisplayName    string
+	Enabled        bool
+	SourceDisabled bool
+	NeedsReview    bool
+	Deleted        bool
+	Departments    []string
+	Groups         []string
+}
+
+// SimulationContext provides the pure read-only domain view required by SimulateAccess.
+type SimulationContext struct {
+	OpenVPNTunnelNetwork netip.Prefix
+	OpenVPNConfigured    bool
+	WireGuard            *WireGuardSettings
+	Sites                map[string]SiteView
+	ResourceSites        map[string]string
+	Users                []SimulationUser
+	Devices              []PolicyDevice
+	DepartmentParents    map[string]string
+	DepartmentNames      map[string]string
+	Groups               map[string]string
+	Resources            map[string]valueobject.ResourceAddresses
+	ResourceNames        map[string]string
+	ResourcePorts        map[string][]valueobject.PortRule
+	Grants               []Grant
+}
+
+// SimulationRequest describes a read-only access check for one user and IPv4 target.
+type SimulationRequest struct {
+	UserID   string
+	TargetIP netip.Addr
+	Protocol string
+	Port     uint16
+}
+
+// SimulationUserStatus exposes account lifecycle flags to authorized callers.
+type SimulationUserStatus struct {
+	UserID         string
+	Username       string
+	DisplayName    string
+	Enabled        bool
+	SourceDisabled bool
+	NeedsReview    bool
+	Deleted        bool
+}
+
+// MatchedGrant describes one non-expired authorization path matching the simulated target.
+type MatchedGrant struct {
+	ResourceID      string
+	ResourceName    string
+	SubjectKind     SubjectKind
+	SubjectID       string
+	SubjectLabel    string
+	DepartmentChain []string               `json:",omitempty"`
+	ExpiresAt       *time.Time             `json:",omitempty"`
+	Ports           []valueobject.PortRule `json:",omitempty"`
+	AccessPrefix    string
+	RealPrefix      string `json:",omitempty"`
+	PortMatched     bool
+	SiteID          string `json:",omitempty"`
+	SiteName        string `json:",omitempty"`
+	SiteReady       bool
+}
+
+// RoutePathInfo explains how traffic to TargetIP exits the gateway.
+type RoutePathInfo struct {
+	Kind       string                  // "direct", "site", "tunnel_blocked", or "none"
+	SiteID     string                  `json:",omitempty"`
+	SiteName   string                  `json:",omitempty"`
+	Protocol   valueobject.VPNProtocol `json:",omitempty"`
+	AccessMode SiteAccessMode          `json:",omitempty"`
+	Mapped     bool                    `json:",omitempty"`
+	SiteReady  bool                    `json:",omitempty"`
+	MappedHint string                  `json:",omitempty"`
+}
+
+// DeviceCheck summarizes one non-revoked credential belonging to the target user.
+type DeviceCheck struct {
+	DeviceID      string
+	Name          string
+	Protocol      valueobject.VPNProtocol
+	TunnelIP      string
+	Enabled       bool
+	Isolated      bool
+	RoutesCovered bool
+}
+
+// DeviceSummary provides a module-safe readiness summary without exposing device identifiers or tunnel IPs.
+type DeviceSummary struct {
+	HasOpenVPN             bool
+	HasWireGuard           bool
+	WireGuardRoutesCovered bool
+	AnyIsolated            bool `json:",omitempty"`
+}
+
+// SimulationResult is the complete diagnostic outcome for one access simulation query.
+type SimulationResult struct {
+	Allowed                bool
+	PortRestricted         bool
+	Reason                 string
+	AccountBlocked         bool
+	GatewayStatusAvailable bool
+	AllowedPorts           []valueobject.PortRule `json:",omitempty"`
+	UserStatus             *SimulationUserStatus  `json:",omitempty"`
+	MatchedGrants          []MatchedGrant
+	RoutePath              RoutePathInfo
+	Devices                []DeviceCheck `json:",omitempty"`
+	DeviceSummary          DeviceSummary
+}

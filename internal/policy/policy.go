@@ -1,15 +1,15 @@
-// Package policy computes resource access from users, devices, and directory memberships.
+// Package policy is a compatibility bridge forwarding policy compilation to internal/domain/access/service
+// until Phase 3 Stage 5 removes legacy top-level packages.
 package policy
 
 import (
-	"fmt"
 	"net/netip"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/goairix/openvpn/internal/domain"
+	accessmodel "github.com/goairix/openvpn/internal/domain/access/model"
+	accesssvc "github.com/goairix/openvpn/internal/domain/access/service"
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 	"github.com/goairix/openvpn/internal/gateway"
 )
 
@@ -34,548 +34,441 @@ type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {
-	// Now overrides the clock used to filter expired grants; zero defaults to time.Now().
-	Now           time.Time
-	WireGuard     *domain.WireGuardConfig
-	Sites         map[string]domain.Site
-	ResourceSites map[string]string
-	Users         []User
-	Devices       []Device
-	// DepartmentParents maps each known department to its parent. Roots use an empty parent.
+	Now               time.Time
+	WireGuard         *domain.WireGuardConfig
+	Sites             map[string]domain.Site
+	ResourceSites     map[string]string
+	Users             []User
+	Devices           []Device
 	DepartmentParents map[string]string
 	Resources         map[string]domain.ResourceAddresses
 	ResourcePorts     map[string][]domain.PortRule
 	Grants            []Grant
 }
 
-// NormalizeResource parses an IPv4 address or CIDR into a canonical prefix.
-func NormalizeResource(value string) (netip.Prefix, error) {
-	value = strings.TrimSpace(value)
-	if address, err := netip.ParseAddr(value); err == nil && address.Is4() {
-		return netip.PrefixFrom(address, 32), nil
-	}
-	if prefix, err := netip.ParsePrefix(value); err == nil && prefix.Addr().Is4() {
-		return prefix.Masked(), nil
-	}
-	return netip.Prefix{}, fmt.Errorf("invalid IPv4 resource %q", value)
-}
-
-type subject struct {
-	kind SubjectKind
-	id   string
-}
-
-func indexGrants(state State) (map[subject][]string, error) {
-	for department := range state.DepartmentParents {
-		if err := walkDepartments(state.DepartmentParents, department, func(string) {}); err != nil {
-			return nil, err
-		}
-	}
-	now := state.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	granted := make(map[subject][]string)
-	for _, grant := range state.Grants {
-		if grant.IsExpired(now) {
-			continue
-		}
-		addresses, ok := state.Resources[grant.ResourceID]
-		if !ok || len(addresses) == 0 {
-			return nil, fmt.Errorf("invalid resource %q", grant.ResourceID)
-		}
-		for _, prefix := range addresses {
-			if !prefix.IsValid() || !prefix.Addr().Is4() {
-				return nil, fmt.Errorf("invalid resource %q", grant.ResourceID)
-			}
-		}
-		switch grant.Kind {
-		case UserSubject, DepartmentSubject, GroupSubject:
-		default:
-			return nil, fmt.Errorf("invalid subject kind %q", grant.Kind)
-		}
-		key := subject{grant.Kind, grant.SubjectID}
-		granted[key] = append(granted[key], grant.ResourceID)
-	}
-	return granted, nil
-}
-
-func resourceIDs(granted map[subject][]string, parents map[string]string, user User) ([]string, error) {
-	ids := slices.Clone(granted[subject{UserSubject, user.ID}])
-	for _, group := range user.Groups {
-		ids = append(ids, granted[subject{GroupSubject, group}]...)
-	}
-	for _, department := range user.Departments {
-		if err := walkDepartments(parents, department, func(id string) { ids = append(ids, granted[subject{DepartmentSubject, id}]...) }); err != nil {
-			return nil, err
-		}
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids), nil
-}
-
-// BuildSnapshot evaluates direct and inherited grants for every enabled credential.
-func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
-	activeSites := make(map[string]domain.SitePolicy)
-	protocolEnabled := func(d Device) bool {
-		return d.Protocol.Effective() == domain.ProtocolOpenVPN || (d.Protocol == domain.ProtocolWireGuard && state.WireGuard != nil && state.WireGuard.Enabled)
-	}
-	for _, d := range state.Devices {
-		if !d.Protocol.Valid() {
-			return gateway.Snapshot{}, fmt.Errorf("unknown VPN protocol")
-		}
-	}
-	for _, d := range state.Devices {
-		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
-			site := state.Sites[d.SiteID]
-			if site.Enabled && !site.Deleted {
-				activeSites[d.SiteID] = domain.SitePolicy{Mappings: site.Mappings, MappingPort: site.MappingPort, Protocol: d.Protocol, AccessMode: site.AccessMode, ID: site.ID, DeviceID: d.ID, TunnelIP: d.TunnelIP, Prefixes: site.Prefixes}
-			}
-		}
-	}
-	granted, err := indexGrants(state)
-	if err != nil {
-		return gateway.Snapshot{}, err
-	}
-	userAccess := make(map[string][]netip.Prefix)
-	userPorts := make(map[string][]domain.PortDestination)
-	userRoutes := make(map[string][]netip.Prefix)
-	for _, user := range state.Users {
-		if !user.Enabled {
-			continue
-		}
-		ids, err := resourceIDs(granted, state.DepartmentParents, user)
-		if err != nil {
-			return gateway.Snapshot{}, err
-		}
-		destinations := make([]netip.Prefix, 0, len(ids))
-		var portRules []domain.PortDestination
-		allPrefixes := make([]netip.Prefix, 0, len(ids))
-		for _, id := range ids {
-			if owner := state.ResourceSites[id]; owner != "" {
-				site := state.Sites[owner]
-				if _, ready := activeSites[owner]; !site.Enabled || site.Deleted || !ready {
-					continue
-				}
-			}
-			rules := state.ResourcePorts[id]
-			for _, rule := range rules {
-				if err := rule.Validate(); err != nil {
-					return gateway.Snapshot{}, err
-				}
-			}
-			for _, real := range state.Resources[id] {
-				access, err := state.Sites[state.ResourceSites[id]].AccessPrefix(real)
-				if err != nil {
-					return gateway.Snapshot{}, err
-				}
-				allPrefixes = append(allPrefixes, access)
-				if len(rules) == 0 {
-					destinations = append(destinations, access)
-					continue
-				}
-				for _, rule := range rules {
-					portRules = append(portRules, domain.PortDestination{
-						Prefix:   access,
-						Protocol: rule.Protocol,
-						From:     rule.From,
-						To:       rule.To,
-					})
-				}
-			}
-		}
-		compactedL3 := compactPrefixes(destinations)
-		filteredL4 := make([]domain.PortDestination, 0, len(portRules))
-		for _, rule := range portRules {
-			if prefixCoveredByAny(rule.Prefix, compactedL3) {
-				continue
-			}
-			filteredL4 = append(filteredL4, rule)
-		}
-		userAccess[user.ID] = compactedL3
-		userPorts[user.ID] = compactPortDestinations(filteredL4)
-		userRoutes[user.ID] = compactPrefixes(allPrefixes)
-	}
-	snapshot := gateway.Snapshot{Version: version}
-	if state.WireGuard != nil {
-		snapshot.WireGuard = &domain.WireGuardPolicy{Config: *state.WireGuard}
-	}
-	for _, site := range activeSites {
-		snapshot.Sites = append(snapshot.Sites, site)
-	}
-	slices.SortFunc(snapshot.Sites, func(a, b domain.SitePolicy) int { return strings.Compare(a.ID, b.ID) })
-	for _, device := range state.Devices {
-		if destinations, enabled := userAccess[device.UserID]; device.SiteID == "" && device.Enabled && !device.Pending && !device.Revoked && protocolEnabled(device) && enabled {
-			snapshot.Devices = append(snapshot.Devices, gateway.DevicePolicy{
-				Protocol:     device.Protocol,
-				TunnelIP:     device.TunnelIP,
-				Destinations: destinations,
-				PortRules:    userPorts[device.UserID],
-			})
-		}
-	}
-	if snapshot.WireGuard != nil && snapshot.WireGuard.Config.Enabled {
-		for _, d := range state.Devices {
-			if d.Protocol != domain.ProtocolWireGuard || !d.Enabled || d.Pending || d.Revoked {
-				continue
-			}
-			peer := domain.WireGuardPeer{DeviceID: d.ID, PublicKey: d.PublicKey, TunnelIP: d.TunnelIP}
-			if d.SiteID != "" {
-				site, ok := activeSites[d.SiteID]
-				if !ok {
-					continue
-				}
-				peer.Mappings = site.Mappings
-				peer.MappingPort = site.MappingPort
-				peer.SiteID = site.ID
-				peer.AccessMode = site.AccessMode
-				peer.SitePrefixes = site.Prefixes
-			} else {
-				peer.Destinations = slices.Clone(userRoutes[d.UserID])
-				if _, enabled := userAccess[d.UserID]; !enabled {
-					continue
-				}
-			}
-			snapshot.WireGuard.Peers = append(snapshot.WireGuard.Peers, peer)
-		}
-	}
-	slices.SortFunc(snapshot.Devices, func(a, b gateway.DevicePolicy) int { return a.TunnelIP.Compare(b.TunnelIP) })
-	return snapshot, nil
-}
-
-func walkDepartments(parents map[string]string, id string, visit func(string)) error {
-	seen := make(map[string]bool)
-	for id != "" {
-		parent, ok := parents[id]
-		if !ok || seen[id] {
-			return fmt.Errorf("missing or cyclic department %q", id)
-		}
-		seen[id] = true
-		visit(id)
-		id = parent
-	}
-	return nil
-}
-
-func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {
-	slices.SortFunc(prefixes, func(a, b netip.Prefix) int {
-		if comparison := a.Addr().Compare(b.Addr()); comparison != 0 {
-			return comparison
-		}
-		return a.Bits() - b.Bits()
-	})
-	compacted := prefixes[:0]
-	for _, prefix := range prefixes {
-		if len(compacted) == 0 || !compacted[len(compacted)-1].Contains(prefix.Addr()) {
-			compacted = append(compacted, prefix)
-		}
-	}
-	return compacted
-}
-
 // Resource carries the identity and display name of an authorized network resource.
 type Resource struct {
-	RealAddresses domain.ResourceAddresses `json:",omitempty"` // Retained only when VPN access addresses differ.
-	// NodeName and AccessMode describe the authorized target, without exposing credentials.
-	NodeName   string                `json:",omitempty"`
-	AccessMode domain.SiteAccessMode `json:",omitempty"`
-	ID         string
-	Name       string
-	Addresses  domain.ResourceAddresses
-	Ports      []domain.PortRule `json:",omitempty"`
+	RealAddresses domain.ResourceAddresses `json:",omitempty"`
+	NodeName      string                   `json:",omitempty"`
+	AccessMode    domain.SiteAccessMode    `json:",omitempty"`
+	ID            string
+	Name          string
+	Addresses     domain.ResourceAddresses
+	Ports         []domain.PortRule `json:",omitempty"`
 }
 
-// UserResources returns authorized resources without merging distinct resource IDs.
-func UserResources(state domain.State, user domain.User) ([]Resource, error) {
-	return UserResourcesAt(state, user, time.Now().UTC())
-}
-
-// UserResourcesAt returns authorized resources evaluated at the supplied timestamp.
-func UserResourcesAt(state domain.State, user domain.User, now time.Time) ([]Resource, error) {
-	resources := make([]Resource, 0)
-	if !user.Enabled || user.SourceDisabled || user.Deleted {
-		return resources, nil
-	}
-	grants, err := indexGrants(State{Now: now, DepartmentParents: state.DepartmentParents, Resources: state.Resources, Grants: state.Grants})
-	if err != nil {
-		return nil, err
-	}
-	membership := state.Memberships[user.ID]
-	ids, err := resourceIDs(grants, state.DepartmentParents, User{ID: user.ID, Departments: membership.Departments, Groups: membership.Groups})
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		if owner := state.ResourceSites[id]; owner != "" {
-			site := state.Sites[owner]
-			if !site.Enabled || site.Deleted {
-				continue
-			}
-		}
-		addresses := state.Resources[id]
-		name := state.ResourceNames[id]
-		if name == "" {
-			name = id
-		}
-		row := Resource{ID: id, Name: name, Addresses: slices.Clone(addresses), Ports: slices.Clone(state.ResourcePorts[id])}
-		if owner := state.ResourceSites[id]; owner != "" {
-			if len(state.Sites[owner].Mappings) > 0 {
-				row.RealAddresses = slices.Clone(addresses)
-				for i, p := range addresses {
-					access, err := state.Sites[owner].AccessPrefix(p)
-					if err != nil {
-						return nil, err
-					}
-					row.Addresses[i] = access
-				}
-			}
-			row.NodeName = state.Sites[owner].Name
-			row.AccessMode = state.Sites[owner].AccessMode.Effective()
-		}
-		resources = append(resources, row)
-	}
-	return resources, nil
-}
-
-func readySites(state domain.State) map[string]bool {
-	ready := make(map[string]bool)
-	protocolEnabled := func(d domain.Device) bool {
-		return d.Protocol.Effective() == domain.ProtocolOpenVPN || (d.Protocol == domain.ProtocolWireGuard && state.WireGuard != nil && state.WireGuard.Enabled)
-	}
-	for _, d := range state.Devices {
-		if d.SiteID != "" && d.Enabled && !d.Pending && !d.Revoked && protocolEnabled(d) {
-			site := state.Sites[d.SiteID]
-			if site.Enabled && !site.Deleted {
-				ready[d.SiteID] = true
-			}
-		}
-	}
-	return ready
-}
-
-// UserDestinations returns the compacted address union for an account.
-func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
-	resources, err := UserResources(state, user)
-	if err != nil {
-		return nil, err
-	}
-	prefixes := make([]netip.Prefix, 0, len(resources))
-	for _, resource := range resources {
-		prefixes = append(prefixes, resource.Addresses...)
-	}
-	return compactPrefixes(prefixes), nil
-}
-
-// UserReadyDestinations returns the compacted address union for resources that are active
-// in gateway policy snapshots (excluding resources bound to access nodes without an active
-// gateway credential, matching BuildSnapshot).
-func UserReadyDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
-	resources, err := UserResources(state, user)
-	if err != nil {
-		return nil, err
-	}
-	ready := readySites(state)
-	prefixes := make([]netip.Prefix, 0, len(resources))
-	for _, resource := range resources {
-		if owner := state.ResourceSites[resource.ID]; owner != "" && !ready[owner] {
-			continue
-		}
-		prefixes = append(prefixes, resource.Addresses...)
-	}
-	return compactPrefixes(prefixes), nil
-}
-
-// UserCanAccessDNS reports whether user is authorized to reach every DNS IP in dnsIPs
-// via either L3 full access or an L4 rule permitting udp:53 on ready resources.
-func UserCanAccessDNS(state domain.State, user domain.User, dnsIPs []netip.Addr, now time.Time) bool {
-	if len(dnsIPs) == 0 {
-		return false
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	resources, err := UserResourcesAt(state, user, now)
-	if err != nil || len(resources) == 0 {
-		return false
-	}
-	ready := readySites(state)
-	for _, dnsIP := range dnsIPs {
-		allowed := false
-		for _, res := range resources {
-			if owner := state.ResourceSites[res.ID]; owner != "" && !ready[owner] {
-				continue
-			}
-			addrMatched := false
-			for _, prefix := range res.Addresses {
-				if prefix.Contains(dnsIP) {
-					addrMatched = true
-					break
-				}
-			}
-			if !addrMatched {
-				continue
-			}
-			if len(res.Ports) == 0 {
-				allowed = true
-				break
-			}
-			for _, rule := range res.Ports {
-				if rule.Protocol == "udp" && rule.From <= 53 && 53 <= rule.To {
-					allowed = true
-					break
-				}
-			}
-			if allowed {
-				break
-			}
-		}
-		if !allowed {
-			return false
-		}
-	}
-	return true
+// NormalizeResource parses an IPv4 address or CIDR into a canonical prefix.
+func NormalizeResource(value string) (netip.Prefix, error) {
+	return accesssvc.NormalizeResource(value)
 }
 
 // NormalizeResources validates every entry before returning a deduplicated list.
 func NormalizeResources(values []string) (domain.ResourceAddresses, error) {
-	if len(values) == 0 {
-		return nil, fmt.Errorf("资源至少需要一个 IPv4 地址或 CIDR")
+	addrs, err := accesssvc.NormalizeResources(values)
+	if err != nil {
+		return nil, err
 	}
-	result := make(domain.ResourceAddresses, 0, len(values))
-	for _, value := range values {
-		prefix, err := NormalizeResource(value)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(result, prefix) {
-			result = append(result, prefix)
-		}
-	}
-	return result, nil
+	return domain.ResourceAddresses(addrs), nil
 }
 
-// ParsePortRules parses optional L4 rule strings such as "tcp:5432", "tcp:8000-8080",
-// "udp:53", or "5432/tcp" into a validated, deduplicated slice.
+// ParsePortRules parses L4 rule strings into validated, sorted PortRule values.
 func ParsePortRules(values []string) ([]domain.PortRule, error) {
-	if len(values) == 0 {
-		return nil, nil
+	rules, err := accesssvc.ParsePortRules(values)
+	if err != nil {
+		return nil, err
 	}
-	var rules []domain.PortRule
-	for _, raw := range values {
-		token := strings.ToLower(strings.TrimSpace(raw))
-		if token == "" {
-			continue
-		}
-		var proto, portSpec string
-		switch {
-		case strings.Contains(token, ":"):
-			parts := strings.SplitN(token, ":", 2)
-			proto, portSpec = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		case strings.Contains(token, "/"):
-			parts := strings.SplitN(token, "/", 2)
-			portSpec, proto = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		default:
-			return nil, fmt.Errorf("invalid port rule %q (use tcp:5432 or udp:53)", raw)
-		}
-		if proto != "tcp" && proto != "udp" {
-			return nil, fmt.Errorf("unsupported protocol %q (expected tcp or udp)", proto)
-		}
-		if portSpec == "" {
-			return nil, fmt.Errorf("missing port in rule %q", raw)
-		}
-		segments := strings.Split(portSpec, ",")
-		added := 0
-		for _, segment := range segments {
-			segment = strings.TrimSpace(segment)
-			if segment == "" {
-				return nil, fmt.Errorf("empty port entry in rule %q", raw)
-			}
-			var from, to uint16
-			if strings.Contains(segment, "-") {
-				bounds := strings.SplitN(segment, "-", 2)
-				f, err1 := parsePort(bounds[0])
-				t, err2 := parsePort(bounds[1])
-				if err1 != nil || err2 != nil || f > t {
-					return nil, fmt.Errorf("invalid port range %q", raw)
-				}
-				from, to = f, t
-			} else {
-				p, err := parsePort(segment)
-				if err != nil {
-					return nil, fmt.Errorf("invalid port %q", raw)
-				}
-				from, to = p, p
-			}
-			rule := domain.PortRule{Protocol: proto, From: from, To: to}
-			if !slices.Contains(rules, rule) {
-				rules = append(rules, rule)
-			}
-			added++
-		}
-		if added == 0 {
-			return nil, fmt.Errorf("invalid port rule %q", raw)
-		}
-	}
-	slices.SortFunc(rules, func(a, b domain.PortRule) int {
-		if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
-			return c
-		}
-		if a.From != b.From {
-			return int(a.From) - int(b.From)
-		}
-		return int(a.To) - int(b.To)
-	})
-	return rules, nil
+	return fromVOPortRules(rules), nil
 }
 
-func parsePort(raw string) (uint16, error) {
-	v, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || v < 1 || v > 65535 {
-		return 0, fmt.Errorf("invalid port %q", raw)
+// BuildSnapshot delegates to domain/access/service.BuildSnapshot and converts to gateway.Snapshot.
+func BuildSnapshot(version uint64, state State) (gateway.Snapshot, error) {
+	snap, err := accesssvc.BuildSnapshot(version, toCompileInput(state))
+	if err != nil {
+		return gateway.Snapshot{}, err
 	}
-	return uint16(v), nil
+	return toLegacySnapshot(snap), nil
 }
 
-func prefixCoveredByAny(target netip.Prefix, allowed []netip.Prefix) bool {
-	for _, candidate := range allowed {
-		if candidate.Bits() <= target.Bits() && candidate.Contains(target.Addr()) {
-			return true
+// UserResources returns authorized resources at the current UTC time.
+func UserResources(state domain.State, user domain.User) ([]Resource, error) {
+	return UserResourcesAt(state, user, time.Now().UTC())
+}
+
+// UserResourcesAt returns authorized resources evaluated at now.
+func UserResourcesAt(state domain.State, user domain.User, now time.Time) ([]Resource, error) {
+	simCtx := stateToSimulationContext(state)
+	membership := state.Memberships[user.ID]
+	rows, err := accesssvc.UserResourcesAt(simCtx, accessmodel.SimulationUser{
+		ID:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		Enabled:        user.Enabled,
+		SourceDisabled: user.SourceDisabled,
+		NeedsReview:    user.NeedsReview,
+		Deleted:        user.Deleted,
+		Departments:    membership.Departments,
+		Groups:         membership.Groups,
+	}, now)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Resource, len(rows))
+	for i, r := range rows {
+		out[i] = Resource{
+			RealAddresses: domain.ResourceAddresses(r.RealAddresses),
+			NodeName:      r.NodeName,
+			AccessMode:    domain.SiteAccessMode(r.AccessMode),
+			ID:            r.ID,
+			Name:          r.Name,
+			Addresses:     domain.ResourceAddresses(r.Addresses),
+			Ports:         fromVOPortRules(r.Ports),
 		}
 	}
-	return false
+	return out, nil
 }
 
-func compactPortDestinations(rules []domain.PortDestination) []domain.PortDestination {
+// UserDestinations returns the compacted address union for an account.
+func UserDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
+	simCtx := stateToSimulationContext(state)
+	membership := state.Memberships[user.ID]
+	return accesssvc.UserDestinations(simCtx, accessmodel.SimulationUser{
+		ID:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		Enabled:        user.Enabled,
+		SourceDisabled: user.SourceDisabled,
+		NeedsReview:    user.NeedsReview,
+		Deleted:        user.Deleted,
+		Departments:    membership.Departments,
+		Groups:         membership.Groups,
+	}, time.Now().UTC())
+}
+
+// UserReadyDestinations returns the compacted address union excluding unready sites.
+func UserReadyDestinations(state domain.State, user domain.User) ([]netip.Prefix, error) {
+	simCtx := stateToSimulationContext(state)
+	membership := state.Memberships[user.ID]
+	return accesssvc.UserReadyDestinations(simCtx, accessmodel.SimulationUser{
+		ID:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		Enabled:        user.Enabled,
+		SourceDisabled: user.SourceDisabled,
+		NeedsReview:    user.NeedsReview,
+		Deleted:        user.Deleted,
+		Departments:    membership.Departments,
+		Groups:         membership.Groups,
+	}, time.Now().UTC())
+}
+
+// UserCanAccessDNS reports whether user is authorized to reach every DNS IP in dnsIPs.
+func UserCanAccessDNS(state domain.State, user domain.User, dnsIPs []netip.Addr, now time.Time) bool {
+	simCtx := stateToSimulationContext(state)
+	membership := state.Memberships[user.ID]
+	return accesssvc.UserCanAccessDNS(simCtx, accessmodel.SimulationUser{
+		ID:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		Enabled:        user.Enabled,
+		SourceDisabled: user.SourceDisabled,
+		NeedsReview:    user.NeedsReview,
+		Deleted:        user.Deleted,
+		Departments:    membership.Departments,
+		Groups:         membership.Groups,
+	}, dnsIPs, now)
+}
+
+func toCompileInput(state State) accessmodel.CompileInput {
+	var wg *accessmodel.WireGuardSettings
+	if state.WireGuard != nil {
+		w := toWireGuardSettings(*state.WireGuard)
+		wg = &w
+	}
+	sites := make(map[string]accessmodel.SiteView, len(state.Sites))
+	for id, s := range state.Sites {
+		sites[id] = toSiteView(s)
+	}
+	users := make([]accessmodel.PolicyUser, len(state.Users))
+	for i, u := range state.Users {
+		users[i] = accessmodel.PolicyUser{
+			ID:          u.ID,
+			Enabled:     u.Enabled,
+			Departments: u.Departments,
+			Groups:      u.Groups,
+		}
+	}
+	devices := make([]accessmodel.PolicyDevice, len(state.Devices))
+	for i, d := range state.Devices {
+		devices[i] = toPolicyDevice(d)
+	}
+	resources := make(map[string]valueobject.ResourceAddresses, len(state.Resources))
+	for id, addrs := range state.Resources {
+		resources[id] = valueobject.ResourceAddresses(addrs)
+	}
+	ports := make(map[string][]valueobject.PortRule, len(state.ResourcePorts))
+	for id, rules := range state.ResourcePorts {
+		ports[id] = toVOPortRules(rules)
+	}
+	grants := make([]accessmodel.Grant, len(state.Grants))
+	for i, g := range state.Grants {
+		grants[i] = accessmodel.Grant{
+			Kind:       accessmodel.SubjectKind(g.Kind),
+			SubjectID:  g.SubjectID,
+			ResourceID: g.ResourceID,
+			ExpiresAt:  g.ExpiresAt,
+		}
+	}
+	return accessmodel.CompileInput{
+		Now:               state.Now,
+		WireGuard:         wg,
+		Sites:             sites,
+		ResourceSites:     state.ResourceSites,
+		Users:             users,
+		Devices:           devices,
+		DepartmentParents: state.DepartmentParents,
+		Resources:         resources,
+		ResourcePorts:     ports,
+		Grants:            grants,
+	}
+}
+
+func stateToSimulationContext(state domain.State) accessmodel.SimulationContext {
+	var wg *accessmodel.WireGuardSettings
+	if state.WireGuard != nil {
+		w := toWireGuardSettings(*state.WireGuard)
+		wg = &w
+	}
+	sites := make(map[string]accessmodel.SiteView, len(state.Sites))
+	for id, s := range state.Sites {
+		sites[id] = toSiteView(s)
+	}
+	users := make([]accessmodel.SimulationUser, len(state.Users))
+	for i, u := range state.Users {
+		m := state.Memberships[u.ID]
+		users[i] = accessmodel.SimulationUser{
+			ID:             u.ID,
+			Username:       u.Username,
+			DisplayName:    u.DisplayName,
+			Enabled:        u.Enabled,
+			SourceDisabled: u.SourceDisabled,
+			NeedsReview:    u.NeedsReview,
+			Deleted:        u.Deleted,
+			Departments:    m.Departments,
+			Groups:         m.Groups,
+		}
+	}
+	devices := make([]accessmodel.PolicyDevice, len(state.Devices))
+	for i, d := range state.Devices {
+		devices[i] = toPolicyDevice(d)
+	}
+	resources := make(map[string]valueobject.ResourceAddresses, len(state.Resources))
+	for id, addrs := range state.Resources {
+		resources[id] = valueobject.ResourceAddresses(addrs)
+	}
+	ports := make(map[string][]valueobject.PortRule, len(state.ResourcePorts))
+	for id, rules := range state.ResourcePorts {
+		ports[id] = toVOPortRules(rules)
+	}
+	grants := make([]accessmodel.Grant, len(state.Grants))
+	for i, g := range state.Grants {
+		grants[i] = accessmodel.Grant{
+			Kind:       accessmodel.SubjectKind(g.Kind),
+			SubjectID:  g.SubjectID,
+			ResourceID: g.ResourceID,
+			ExpiresAt:  g.ExpiresAt,
+		}
+	}
+	var ovpnNet netip.Prefix
+	if state.Instance != nil {
+		ovpnNet = state.Instance.TunnelNetwork
+	}
+	return accessmodel.SimulationContext{
+		OpenVPNTunnelNetwork: ovpnNet,
+		OpenVPNConfigured:    state.Instance != nil,
+		WireGuard:            wg,
+		Sites:                sites,
+		ResourceSites:        state.ResourceSites,
+		Users:                users,
+		Devices:              devices,
+		DepartmentParents:    state.DepartmentParents,
+		DepartmentNames:      state.DepartmentNames,
+		Groups:               state.Groups,
+		Resources:            resources,
+		ResourceNames:        state.ResourceNames,
+		ResourcePorts:        ports,
+		Grants:               grants,
+	}
+}
+
+func toWireGuardSettings(c domain.WireGuardConfig) accessmodel.WireGuardSettings {
+	var mp *valueobject.UDPPortRange
+	if c.MappingPorts != nil {
+		r := valueobject.UDPPortRange{Start: c.MappingPorts.Start, End: c.MappingPorts.End}
+		mp = &r
+	}
+	return accessmodel.WireGuardSettings{
+		MappingPorts:    mp,
+		Enabled:         c.Enabled,
+		Port:            c.Port,
+		PublicHost:      c.PublicHost,
+		TunnelNetwork:   c.TunnelNetwork,
+		MTU:             c.MTU,
+		SplitDNS:        c.SplitDNS,
+		SplitDNSDomains: c.SplitDNSDomains,
+	}
+}
+
+func fromWireGuardSettings(c accessmodel.WireGuardSettings) domain.WireGuardConfig {
+	var mp *domain.UDPPortRange
+	if c.MappingPorts != nil {
+		r := domain.UDPPortRange{Start: c.MappingPorts.Start, End: c.MappingPorts.End}
+		mp = &r
+	}
+	return domain.WireGuardConfig{
+		MappingPorts:    mp,
+		Enabled:         c.Enabled,
+		Port:            c.Port,
+		PublicHost:      c.PublicHost,
+		TunnelNetwork:   c.TunnelNetwork,
+		MTU:             c.MTU,
+		SplitDNS:        c.SplitDNS,
+		SplitDNSDomains: c.SplitDNSDomains,
+	}
+}
+
+func toSiteView(s domain.Site) accessmodel.SiteView {
+	mappings := make([]valueobject.PrefixMapping, len(s.Mappings))
+	for i, m := range s.Mappings {
+		mappings[i] = valueobject.PrefixMapping{Real: m.Real, Access: m.Access}
+	}
+	return accessmodel.SiteView{
+		ID:            s.ID,
+		Name:          s.Name,
+		Protocol:      valueobject.VPNProtocol(s.Protocol),
+		AccessMode:    accessmodel.SiteAccessMode(s.AccessMode),
+		TunnelAddress: s.TunnelAddress,
+		Prefixes:      s.Prefixes,
+		Mappings:      mappings,
+		MappingPort:   s.MappingPort,
+		Enabled:       s.Enabled,
+		Deleted:       s.Deleted,
+	}
+}
+
+func toPolicyDevice(d domain.Device) accessmodel.PolicyDevice {
+	return accessmodel.PolicyDevice{
+		ID:             d.ID,
+		Name:           d.Name,
+		UserID:         d.UserID,
+		SiteID:         d.SiteID,
+		Protocol:       valueobject.VPNProtocol(d.Protocol),
+		PublicKey:      d.PublicKey,
+		TunnelIP:       d.TunnelIP,
+		ExportedRoutes: d.ExportedRoutes,
+		Enabled:        d.Enabled,
+		Pending:        d.Pending,
+		Revoked:        d.Revoked,
+	}
+}
+
+func toVOPortRules(rules []domain.PortRule) []valueobject.PortRule {
 	if len(rules) == 0 {
 		return nil
 	}
-	slices.SortFunc(rules, func(a, b domain.PortDestination) int {
-		if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
-			return c
-		}
-		if a.Prefix.Bits() != b.Prefix.Bits() {
-			return a.Prefix.Bits() - b.Prefix.Bits()
-		}
-		if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
-			return c
-		}
-		if a.From != b.From {
-			return int(a.From) - int(b.From)
-		}
-		return int(a.To) - int(b.To)
-	})
-	out := make([]domain.PortDestination, 0, len(rules))
-	for _, rule := range rules {
-		if len(out) > 0 {
-			last := &out[len(out)-1]
-			if last.Prefix == rule.Prefix && last.Protocol == rule.Protocol && int(rule.From) <= int(last.To)+1 {
-				if rule.To > last.To {
-					last.To = rule.To
+	out := make([]valueobject.PortRule, len(rules))
+	for i, r := range rules {
+		out[i] = valueobject.PortRule{Protocol: r.Protocol, From: r.From, To: r.To}
+	}
+	return out
+}
+
+func fromVOPortRules(rules []valueobject.PortRule) []domain.PortRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]domain.PortRule, len(rules))
+	for i, r := range rules {
+		out[i] = domain.PortRule{Protocol: r.Protocol, From: r.From, To: r.To}
+	}
+	return out
+}
+
+func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
+	out := gateway.Snapshot{
+		Version: snap.Version,
+		NAT:     snap.NAT,
+	}
+	if snap.WireGuard != nil {
+		peers := make([]domain.WireGuardPeer, len(snap.WireGuard.Peers))
+		for i, p := range snap.WireGuard.Peers {
+			var mappings []domain.PrefixMapping
+			if len(p.Mappings) > 0 {
+				mappings = make([]domain.PrefixMapping, len(p.Mappings))
+				for j, m := range p.Mappings {
+					mappings[j] = domain.PrefixMapping{Real: m.Real, Access: m.Access}
 				}
-				continue
+			}
+			peers[i] = domain.WireGuardPeer{
+				Mappings:     mappings,
+				MappingPort:  p.MappingPort,
+				SiteID:       p.SiteID,
+				AccessMode:   domain.SiteAccessMode(p.AccessMode),
+				Destinations: p.Destinations,
+				DeviceID:     p.DeviceID,
+				PublicKey:    p.PublicKey,
+				TunnelIP:     p.TunnelIP,
+				SitePrefixes: p.SitePrefixes,
 			}
 		}
-		out = append(out, rule)
+		out.WireGuard = &domain.WireGuardPolicy{
+			Config: fromWireGuardSettings(snap.WireGuard.Config),
+			Peers:  peers,
+		}
+	}
+	if len(snap.Sites) > 0 {
+		out.Sites = make([]domain.SitePolicy, len(snap.Sites))
+		for i, s := range snap.Sites {
+			var mappings []domain.PrefixMapping
+			if len(s.Mappings) > 0 {
+				mappings = make([]domain.PrefixMapping, len(s.Mappings))
+				for j, m := range s.Mappings {
+					mappings[j] = domain.PrefixMapping{Real: m.Real, Access: m.Access}
+				}
+			}
+			out.Sites[i] = domain.SitePolicy{
+				Mappings:    mappings,
+				MappingPort: s.MappingPort,
+				Protocol:    domain.VPNProtocol(s.Protocol),
+				AccessMode:  domain.SiteAccessMode(s.AccessMode),
+				ID:          s.ID,
+				DeviceID:    s.DeviceID,
+				TunnelIP:    s.TunnelIP,
+				Prefixes:    s.Prefixes,
+			}
+		}
+	}
+	if len(snap.Devices) > 0 {
+		out.Devices = make([]gateway.DevicePolicy, len(snap.Devices))
+		for i, d := range snap.Devices {
+			var portRules []domain.PortDestination
+			if len(d.PortRules) > 0 {
+				portRules = make([]domain.PortDestination, len(d.PortRules))
+				for j, pr := range d.PortRules {
+					portRules[j] = domain.PortDestination{
+						Prefix:   pr.Prefix,
+						Protocol: pr.Protocol,
+						From:     pr.From,
+						To:       pr.To,
+					}
+				}
+			}
+			out.Devices[i] = gateway.DevicePolicy{
+				Protocol:     domain.VPNProtocol(d.Protocol),
+				TunnelIP:     d.TunnelIP,
+				Destinations: d.Destinations,
+				PortRules:    portRules,
+			}
+		}
 	}
 	return out
 }

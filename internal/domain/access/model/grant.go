@@ -1,0 +1,90 @@
+package model
+
+import (
+	"net/netip"
+	"time"
+
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
+)
+
+// SubjectKind identifies the principal category receiving a resource grant.
+type SubjectKind string
+
+const (
+	// UserSubject grants access directly to a VPN user.
+	UserSubject SubjectKind = "user"
+	// DepartmentSubject grants access to members of the department and all its descendants.
+	DepartmentSubject SubjectKind = "department"
+	// GroupSubject grants access to members of a directory group.
+	GroupSubject SubjectKind = "group"
+)
+
+// Grant relates a principal to a resource by stable internal IDs with optional UTC expiration.
+type Grant struct {
+	Kind       SubjectKind
+	SubjectID  string
+	ResourceID string
+	// ExpiresAt bounds temporary access in UTC; nil represents a permanent grant.
+	ExpiresAt *time.Time `json:",omitempty"`
+}
+
+// SameKey reports whether two grants address the same (Kind, SubjectID, ResourceID) tuple.
+func (g Grant) SameKey(other Grant) bool {
+	return g.Kind == other.Kind && g.SubjectID == other.SubjectID && g.ResourceID == other.ResourceID
+}
+
+// IsExpired reports whether the grant has reached or passed its expiration timestamp.
+func (g Grant) IsExpired(now time.Time) bool {
+	return g.ExpiresAt != nil && !g.ExpiresAt.After(now)
+}
+
+// PolicyUser holds the policy-relevant identity and group/department memberships of one VPN account.
+type PolicyUser struct {
+	ID          string
+	Enabled     bool
+	Departments []string
+	Groups      []string
+}
+
+// PolicyDevice holds the policy-relevant credential attributes of one user or site device.
+type PolicyDevice struct {
+	ID             string
+	Name           string
+	UserID         string
+	SiteID         string
+	Protocol       valueobject.VPNProtocol
+	PublicKey      string
+	TunnelIP       netip.Addr
+	ExportedRoutes []netip.Prefix
+	Enabled        bool
+	Pending        bool
+	Revoked        bool
+}
+
+// WireGuardSettings carries WireGuard instance configuration embedded into published WireGuard policies.
+type WireGuardSettings struct {
+	MappingPorts    *valueobject.UDPPortRange `json:",omitempty"`
+	Enabled         bool
+	Port            uint16
+	PublicHost      string
+	TunnelNetwork   netip.Prefix
+	MTU             int
+	SplitDNS        []netip.Addr `json:",omitempty"`
+	SplitDNSDomains []string     `json:",omitempty"`
+}
+
+// CompileInput supplies the complete consistent view required to compile an authorization snapshot.
+type CompileInput struct {
+	// Now overrides the clock used to filter expired grants; zero defaults to time.Now().UTC().
+	Now               time.Time
+	WireGuard         *WireGuardSettings
+	Sites             map[string]SiteView
+	ResourceSites     map[string]string
+	Users             []PolicyUser
+	Devices           []PolicyDevice
+	DepartmentParents map[string]string
+	Resources         map[string]valueobject.ResourceAddresses
+	ResourcePorts     map[string][]valueobject.PortRule
+	Grants            []Grant
+	NAT               bool
+}
