@@ -30,6 +30,7 @@ type Deps struct {
 	StaticDir             string
 	SessionHandler        *authhandler.SessionHandler
 	APITokenHandler       *authhandler.APITokenHandler
+	WebAuthnHandler       *authhandler.WebAuthnHandler
 	MFAHandler            *authhandler.MFAHandler
 	StepUpHandler         *authhandler.StepUpHandler
 	OIDCHandler           *authhandler.OIDCHandler
@@ -90,6 +91,10 @@ func New(d Deps) http.Handler {
 	})
 	mux.HandleFunc("POST /api/session", d.SessionHandler.Login)
 	mux.HandleFunc("POST /api/session/totp", d.SessionHandler.VerifyTOTP)
+	if d.WebAuthnHandler != nil {
+		mux.HandleFunc("POST /api/auth/webauthn/login/begin", d.WebAuthnHandler.BeginLogin)
+		mux.HandleFunc("POST /api/auth/webauthn/login/finish", d.WebAuthnHandler.FinishLogin)
+	}
 
 	// Session & self-service account/VPN routes.
 	route("GET /api/openapi.json", statehandler.OpenAPISpec)
@@ -211,6 +216,14 @@ func New(d Deps) http.Handler {
 		})
 		route("DELETE /api/tokens/{id}", func(w http.ResponseWriter, r *http.Request) {
 			d.APITokenHandler.RevokeServiceAccount(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+	}
+	if d.WebAuthnHandler != nil {
+		route("GET /api/me/webauthn/credentials", d.WebAuthnHandler.ListMyCredentials)
+		route("POST /api/me/webauthn/register/begin", d.WebAuthnHandler.BeginRegister)
+		route("POST /api/me/webauthn/register/finish", d.WebAuthnHandler.FinishRegister)
+		route("DELETE /api/me/webauthn/credentials/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.WebAuthnHandler.DeleteMyCredential(w, r, r.PathValue("id"))
 		})
 	}
 

@@ -68,6 +68,39 @@ func ProvideBearerAuthenticator(svc *authapp.APITokenService) middleware.BearerA
 	return svc
 }
 
+// ProvideWebAuthnRepository binds the SQL store to auth WebAuthnRepository.
+func ProvideWebAuthnRepository(db *store.Store) authrepoContract.WebAuthnRepository {
+	return authrepo.NewWebAuthnRepository(db)
+}
+
+// ProvideWebAuthnVerifier constructs the pure-Go WebAuthn Level 2 cryptographic verifier.
+func ProvideWebAuthnVerifier() authport.WebAuthnVerifier {
+	return authadapter.NewWebAuthnAdapter()
+}
+
+// ProvideWebAuthnService constructs the Passkeys / FIDO2 registration and passwordless login service.
+func ProvideWebAuthnService(
+	repo authrepoContract.WebAuthnRepository,
+	users idrepoContract.UserRepository,
+	verifier authport.WebAuthnVerifier,
+	flow *authapp.AuthFlowService,
+	limiter *authsvc.LoginGuard,
+	mgmt *legacyapp.Service,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *authapp.WebAuthnService {
+	return authapp.NewWebAuthnService(repo, users, verifier, flow, limiter, apiTokenAuditAdapter{mgmt: mgmt}, ids, clock)
+}
+
+// ProvideWebAuthnHandler constructs the WebAuthn HTTP handler.
+func ProvideWebAuthnHandler(
+	svc *authapp.WebAuthnService,
+	sessionHandler *authhandler.SessionHandler,
+	trusted provider.TrustedProxies,
+) *authhandler.WebAuthnHandler {
+	return authhandler.NewWebAuthnHandler(svc, sessionHandler, trusted)
+}
+
 // ProvideStepUpService constructs the data-plane Step-Up re-authentication service.
 func ProvideStepUpService(
 	repo authrepoContract.StepUpRepository,
@@ -204,6 +237,10 @@ var AuthModuleSet = wire.NewSet(
 	ProvideAPITokenService,
 	ProvideBearerAuthenticator,
 	authhandler.NewAPITokenHandler,
+	ProvideWebAuthnRepository,
+	ProvideWebAuthnVerifier,
+	ProvideWebAuthnService,
+	ProvideWebAuthnHandler,
 	ProvideAuthSettingsRepository,
 	ProvideTOTPProvider,
 	ProvideOIDCProvider,

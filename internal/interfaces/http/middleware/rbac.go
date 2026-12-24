@@ -14,6 +14,7 @@ func PersonalRoute(pattern string) bool {
 		"GET /api/me/reviews", "POST /api/me/reviews/{itemId}/decide",
 		"GET /api/me/stepup", "POST /api/me/stepup/verify", "DELETE /api/me/stepup",
 		"GET /api/me/tokens", "POST /api/me/tokens", "DELETE /api/me/tokens/{id}",
+		"GET /api/me/webauthn/credentials", "POST /api/me/webauthn/register/begin", "POST /api/me/webauthn/register/finish", "DELETE /api/me/webauthn/credentials/{id}",
 		"PUT /api/me/password",
 		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
 		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
