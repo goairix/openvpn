@@ -77,16 +77,16 @@ export function PersonalPortal({
               </p>
             </div>
           </div>
-          <Space wrap>
+          <Space size="small" wrap className="portal-actions">
             <Button onClick={() => setPasskeysOpen(true)} disabled={busy}>
-              通行密钥 (Passkey)
+              通行密钥
             </Button>
             <Button onClick={() => setSyncTokensOpen(true)} disabled={busy}>
-              CLI 同步令牌
+              CLI 同步
             </Button>
             {onOpenMFA && (
               <Button onClick={onOpenMFA} disabled={busy}>
-                两步验证 (2FA)
+                两步验证
               </Button>
             )}
             {!me.User.Source && onChangePassword && (

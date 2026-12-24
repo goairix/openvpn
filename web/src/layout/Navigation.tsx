@@ -5,7 +5,15 @@ import type { AdminRoute } from '@/app/adminRoutes'
 
 const groups = ['运行监控', '访问管理', '网络配置', '系统配置']
 
-export function Navigation({ routes, current }: { routes: AdminRoute[]; current: AdminRoute }) {
+export function Navigation({
+  routes,
+  current,
+  onNavigate,
+}: {
+  routes: AdminRoute[]
+  current: AdminRoute
+  onNavigate?: () => void
+}) {
   const navigate = useNavigate()
   const items: MenuProps['items'] = groups.flatMap((group) => {
     const children = routes
@@ -19,6 +27,7 @@ export function Navigation({ routes, current }: { routes: AdminRoute[]; current:
   })
   const onClick: MenuProps['onClick'] = ({ key }) => {
     if (key !== current.path) void navigate('/admin/' + key)
+    onNavigate?.()
   }
   const personal = routes
     .filter((route) => !route.module && !route.superAdminOnly)
@@ -46,7 +55,7 @@ export function Navigation({ routes, current }: { routes: AdminRoute[]; current:
           items={personal}
           onClick={onClick}
         />
-        <div className="sidebar-foot">单网关管理控制台</div>
+        <div className="sidebar-foot">VPN 管理控制台</div>
       </div>
     </>
   )

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Alert,
   Avatar,
@@ -68,13 +69,27 @@ function AdminWorkspace() {
   const context = useAdminState()
   const policy = context.data?.Policy
   const { busy, act, error } = useAction()
+  const [broken, setBroken] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
   if (!current || current.path !== path) {
     return <Navigate to={'/admin/' + (current || routes[0]).path} replace />
   }
 
   return (
-    <Layout className="shell">
-      <Layout.Sider width={222} breakpoint="lg" collapsedWidth={0} theme="dark" className="sidebar">
+    <Layout hasSider className="shell">
+      <Layout.Sider
+        width={222}
+        breakpoint="lg"
+        collapsedWidth={0}
+        collapsed={collapsed}
+        onBreakpoint={(isBroken) => {
+          setBroken(isBroken)
+          setCollapsed(isBroken)
+        }}
+        onCollapse={(next) => setCollapsed(next)}
+        theme="dark"
+        className="sidebar"
+      >
         <div className="brand">
           <span className="brand-mark">
             <Icon name="shield" />
@@ -84,8 +99,17 @@ function AdminWorkspace() {
             <small>OPENVPN CONSOLE</small>
           </div>
         </div>
-        <Navigation routes={routes} current={current} />
+        <Navigation
+          routes={routes}
+          current={current}
+          onNavigate={() => {
+            if (broken) setCollapsed(true)
+          }}
+        />
       </Layout.Sider>
+      {broken && !collapsed && (
+        <div className="sidebar-backdrop" onClick={() => setCollapsed(true)} aria-hidden="true" />
+      )}
       <Layout className="workspace">
         <Layout.Header className="topbar">
           <Breadcrumb
