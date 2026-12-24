@@ -86,6 +86,7 @@ func ProvideReconcileCollaborators(
 	mfa *authapp.MFAService,
 	ovpn *netapp.OpenVPNConfigService,
 	grants *accessapp.GrantService,
+	accessReqs *accessapp.AccessRequestService,
 	devices *credential.Service,
 	alerts *obsapp.AlertService,
 ) gwapp.ReconcileCollaborators {
@@ -102,6 +103,7 @@ func ProvideReconcileCollaborators(
 		UpdateDeviceEndpoints:    mgmt.UpdateDeviceEndpoints,
 		SyncOpenVPNConfig:        ovpn.SyncFromRuntime,
 		ExpireGrants:             grants.Expire,
+		ExpirePendingRequests:    accessReqs.ExpirePending,
 		SyncDynamicPolicy: func(ctx context.Context) (bool, uint64, error) {
 			return mgmt.SyncDynamicPolicy(ctx, "system", "reconcile")
 		},

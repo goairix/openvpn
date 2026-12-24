@@ -345,3 +345,33 @@ func (s *AlertService) NotifyDirectorySyncFailed(ctx context.Context, trigger st
 		Fingerprint: "ldap-sync",
 	})
 }
+
+// NotifyAccessRequestCreated emits a JIT approval notification.
+func (s *AlertService) NotifyAccessRequestCreated(ctx context.Context, reqID, requester, targetName string, durationMin int, reason string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertAccessRequestNew,
+		Title:       "新的临时权限申请待审批",
+		Body:        fmt.Sprintf("申请人：%s；目标：%s；申请时长：%d 分钟；理由：%s", requester, targetName, durationMin, reason),
+		Fingerprint: "req-new-" + reqID,
+	})
+}
+
+// NotifyAccessRequestDecided emits a JIT approval outcome notification.
+func (s *AlertService) NotifyAccessRequestDecided(ctx context.Context, reqID, requester, targetName, decision, reviewer, comment string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       obsmodel.AlertAccessRequestDecide,
+		Title:       "临时权限申请审批结果：" + decision,
+		Body:        fmt.Sprintf("申请人：%s；目标：%s；审批人：%s；意见：%s", requester, targetName, reviewer, comment),
+		Fingerprint: "req-dec-" + reqID,
+	})
+}
+
+// NotifyReviewCampaign emits a periodic access review lifecycle notification.
+func (s *AlertService) NotifyReviewCampaign(ctx context.Context, event obsmodel.AlertEvent, campaignID, title, body string) {
+	s.Emit(ctx, obsmodel.AlertMessage{
+		Event:       event,
+		Title:       title,
+		Body:        body,
+		Fingerprint: string(event) + "-" + campaignID,
+	})
+}

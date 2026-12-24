@@ -4,10 +4,11 @@ import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { Icon } from '@/components/ui'
 import { AccessTemplatesPanel } from '@/pages/governance/AccessTemplatesPanel'
+import { ApprovalQueuePanel } from '@/pages/governance/ApprovalQueuePanel'
 
 export function GovernancePage({ page }: { page: PageInfo }) {
-  const { data, mutate } = useAdminData()
-  const [tab, setTab] = useState('templates')
+  const { data, mutate, refresh } = useAdminData()
+  const [tab, setTab] = useState('approvals')
   const [createTemplateOpen, setCreateTemplateOpen] = useState(false)
 
   return (
@@ -30,6 +31,11 @@ export function GovernancePage({ page }: { page: PageInfo }) {
           activeKey={tab}
           onChange={setTab}
           items={[
+            {
+              key: 'approvals',
+              label: 'JIT 审批队列',
+              children: <ApprovalQueuePanel onDecided={refresh} />,
+            },
             {
               key: 'templates',
               label: '访问模板',

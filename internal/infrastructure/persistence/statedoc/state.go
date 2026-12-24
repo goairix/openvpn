@@ -113,6 +113,11 @@ const (
 	AlertCertExpiring        AlertEvent = "cert.expiring"
 	AlertLDAPSyncFailed      AlertEvent = "ldap.sync_failed"
 	AlertAdminRoleChanged    AlertEvent = "admin.role_changed"
+	AlertAccessRequestNew    AlertEvent = "access_request.created"
+	AlertAccessRequestDecide AlertEvent = "access_request.decided"
+	AlertReviewStarted       AlertEvent = "review.campaign_started"
+	AlertReviewDueSoon       AlertEvent = "review.campaign_due_soon"
+	AlertReviewOverdue       AlertEvent = "review.campaign_overdue"
 )
 
 // AlertWebhook configures one outbound webhook notification target.

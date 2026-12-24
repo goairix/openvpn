@@ -52,6 +52,30 @@ func ProvideGeoIPRepository(db *store.Store) accessrepoContract.GeoIPRepository 
 	return accessrepo.NewGeoIPRepository(db)
 }
 
+// ProvideAccessRequestRepository constructs the JIT access request SQL repository.
+func ProvideAccessRequestRepository(db *store.Store) accessrepoContract.AccessRequestRepository {
+	return accessrepo.NewAccessRequestRepository(db)
+}
+
+// ProvideRequestCatalogRepository constructs the read-only JIT target catalog repository.
+func ProvideRequestCatalogRepository(committer *uow.PolicyCommitter) accessrepoContract.RequestCatalogRepository {
+	return accessrepo.NewRequestCatalogRepository(committer)
+}
+
+// ProvideAccessRequestService constructs the JIT request & approval service.
+func ProvideAccessRequestService(
+	requests accessrepoContract.AccessRequestRepository,
+	catalog accessrepoContract.RequestCatalogRepository,
+	governance accessrepoContract.GovernanceRepository,
+	policyUOW sharedport.PolicyUnitOfWork,
+	db *store.Store,
+	alerts *obsapp.AlertService,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+) *accessapp.AccessRequestService {
+	return accessapp.NewAccessRequestService(requests, catalog, governance, policyUOW, storeAuditRecorder{db: db}, alerts, ids, clock)
+}
+
 // ProvideGeoIPService constructs the lock-free offline GeoIP matcher service.
 func ProvideGeoIPService(
 	repo accessrepoContract.GeoIPRepository,
@@ -88,6 +112,8 @@ var AccessModuleSet = wire.NewSet(
 	ProvideGrantRepository,
 	ProvideGovernanceRepository,
 	ProvideGeoIPRepository,
+	ProvideAccessRequestRepository,
+	ProvideRequestCatalogRepository,
 	ProvidePortalViewRepository,
 	accessapp.NewResourceService,
 	accesshandler.NewResourceHandler,
@@ -95,6 +121,8 @@ var AccessModuleSet = wire.NewSet(
 	accesshandler.NewGovernanceHandler,
 	ProvideGeoIPService,
 	accesshandler.NewGeoIPHandler,
+	ProvideAccessRequestService,
+	accesshandler.NewAccessRequestHandler,
 	accessapp.NewGrantService,
 	accesshandler.NewGrantHandler,
 	ProvideSimulateService,

@@ -67,6 +67,11 @@ const alertEventOptions = [
   { value: 'cert.expiring', label: '服务端证书临近到期' },
   { value: 'ldap.sync_failed', label: 'LDAP 自动同步失败' },
   { value: 'admin.role_changed', label: '管理员角色/权限变更' },
+  { value: 'access_request.created', label: '新的 JIT 临时权限申请' },
+  { value: 'access_request.decided', label: 'JIT 权限申请审批结果' },
+  { value: 'review.campaign_started', label: '定期权限复核活动启动' },
+  { value: 'review.campaign_due_soon', label: '权限复核活动临期提醒' },
+  { value: 'review.campaign_overdue', label: '权限复核活动逾期告警' },
 ]
 
 const formatOptions = [

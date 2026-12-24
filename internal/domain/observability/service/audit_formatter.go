@@ -159,6 +159,24 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 			if params["reason"] != "" {
 				entry.Detail = "触发原因：" + params["reason"]
 			}
+		case "access_request.create", "access_request.cancel", "access_request.approve", "access_request.reject", "access_request.expire":
+			entry.Operation = map[string]string{
+				"access_request.create":  "提交临时权限申请",
+				"access_request.cancel":  "撤销临时权限申请",
+				"access_request.approve": "批准临时权限申请",
+				"access_request.reject":  "拒绝临时权限申请",
+				"access_request.expire":  "临时权限申请超时关闭",
+			}[code]
+			entry.Target = params["target"]
+			if entry.Target == "" {
+				entry.Target = id
+			}
+			if params["requester"] != "" {
+				entry.Detail = "申请人：" + params["requester"]
+				if params["minutes"] != "" {
+					entry.Detail += "；时长：" + params["minutes"] + " 分钟"
+				}
+			}
 		case "oidc.configure":
 			entry.Operation = "更新 OIDC 单点登录配置"
 			entry.Target = "OIDC 登录"

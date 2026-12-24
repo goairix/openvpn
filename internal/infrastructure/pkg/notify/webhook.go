@@ -109,9 +109,9 @@ func (d *Dispatcher) Wait() {
 // CooldownFor returns the deduplication window for an alert event.
 func CooldownFor(event domain.AlertEvent) time.Duration {
 	switch event {
-	case domain.AlertCertExpiring:
+	case domain.AlertCertExpiring, domain.AlertReviewDueSoon, domain.AlertReviewOverdue:
 		return 24 * time.Hour
-	case domain.AlertAdminRoleChanged:
+	case domain.AlertAdminRoleChanged, domain.AlertAccessRequestNew, domain.AlertAccessRequestDecide, domain.AlertReviewStarted:
 		return 0
 	default:
 		return 5 * time.Minute

@@ -5,6 +5,7 @@ import { useSession } from '@/auth/sessionContext'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { Icon } from '@/components/ui'
+import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { ChangePasswordModal } from '@/pages/connection/ChangePasswordModal'
 import { MFASettingsModal } from '@/pages/connection/MFASettingsModal'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
@@ -97,6 +98,7 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
           </Space>
         )}
       </Card>
+      <AccessRequestPanel cardClassName="connection-card" />
       <Card
         className="table-card"
         title="可访问的资源"

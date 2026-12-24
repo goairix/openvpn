@@ -33,6 +33,7 @@ type ReconcileCollaborators struct {
 	UpdateDeviceEndpoints    func(map[string]netip.Addr)
 	SyncOpenVPNConfig        func(context.Context) error
 	ExpireGrants             func(context.Context, time.Time) (int, error)
+	ExpirePendingRequests    func(context.Context, time.Time) (int, error)
 	SyncDynamicPolicy        func(context.Context) (bool, uint64, error)
 	RevokeDevice             func(ctx context.Context, deviceID, actorID string) error
 	Alerts                   ReconcileAlertEmitter
@@ -324,6 +325,11 @@ func (s *RuntimeService) Reconcile(ctx context.Context) error {
 	if s.reconcile.ExpireGrants != nil {
 		if _, err := s.reconcile.ExpireGrants(ctx, time.Now().UTC()); err != nil {
 			failures = append(failures, fmt.Errorf("expire grants: %w", err))
+		}
+	}
+	if s.reconcile.ExpirePendingRequests != nil {
+		if _, err := s.reconcile.ExpirePendingRequests(ctx, time.Now().UTC()); err != nil {
+			failures = append(failures, fmt.Errorf("expire access requests: %w", err))
 		}
 	}
 	if s.reconcile.SyncDynamicPolicy != nil {

@@ -96,6 +96,47 @@ export type GeoIPStatus = {
   UpdatedAt: string
 }
 
+export type AccessRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired'
+
+export type AccessRequest = {
+  ID: string
+  RequesterID: string
+  RequesterUsername: string
+  TargetKind: TargetKind
+  TargetID: string
+  TargetName: string
+  DurationMinutes: number
+  Reason: string
+  Status: AccessRequestStatus
+  ReviewerID?: string
+  ReviewerUsername?: string
+  ReviewComment?: string
+  GrantedExpiresAt?: string
+  RequestExpiresAt: string
+  CreatedAt: string
+  UpdatedAt: string
+  ReviewedAt?: string
+}
+
+export type AccessRequestPage = {
+  Items: AccessRequest[]
+  Total: number
+  Page: number
+  PageSize: number
+}
+
+export type RequestableItem = {
+  TargetKind: TargetKind
+  TargetID: string
+  Name: string
+  Description?: string
+  Tags?: string[]
+  MaxGrantTTLHours: number
+  RequireStepUp?: boolean
+  AlreadyAuthorized?: boolean
+  CurrentExpiresAt?: string
+}
+
 export type AccessTemplate = {
   ID: string
   Name: string

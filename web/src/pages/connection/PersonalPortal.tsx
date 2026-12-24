@@ -1,4 +1,5 @@
 import { Alert, Button, Card, Empty, Space, Tag } from 'antd'
+import { AccessRequestPanel } from '@/pages/connection/AccessRequestPanel'
 import { OpenVPNDeviceList } from '@/pages/connection/OpenVPNDeviceList'
 import type { DeviceDownloadOptions } from '@/pages/connection/useConnectionActions'
 import { WireGuardDownload } from '@/pages/wireguard/WireGuardDownload'
@@ -188,6 +189,7 @@ export function PersonalPortal({
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问资源" />
           )}
         </Card>
+        <AccessRequestPanel />
         <footer className="portal-footer">
           <Icon name="shield" />
           <p>配置文件仅供本人使用，请勿转发给他人。设备丢失或怀疑凭证泄露时，请联系管理员处理。</p>

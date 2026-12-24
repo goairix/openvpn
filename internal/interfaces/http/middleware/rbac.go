@@ -9,6 +9,8 @@ func PersonalRoute(pattern string) bool {
 	switch pattern {
 	case "GET /api/session", "DELETE /api/session",
 		"GET /api/me", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
+		"GET /api/me/requestable", "GET /api/me/access-requests", "POST /api/me/access-requests", "POST /api/me/access-requests/{id}/cancel",
+		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
 		"PUT /api/me/password",
 		"GET /api/me/mfa", "POST /api/me/mfa/setup", "POST /api/me/mfa/confirm", "POST /api/me/mfa/disable", "POST /api/me/mfa/recovery-codes",
 		"POST /api/me/profile", "POST /api/me/wireguard/profile", "DELETE /api/me/wireguard/profile":
@@ -50,6 +52,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/resource-groups", "POST /api/resource-groups", "PUT /api/resource-groups/{id}", "DELETE /api/resource-groups/{id}",
 		"GET /api/access-templates", "POST /api/access-templates", "PUT /api/access-templates/{id}", "DELETE /api/access-templates/{id}",
 		"POST /api/access-templates/{id}/apply",
+		"GET /api/access-requests", "POST /api/access-requests/{id}/decide",
 		"POST /api/grants", "DELETE /api/grants", "POST /api/policy/simulate":
 		return user.Can(idmodel.ModuleResources)
 	case "GET /api/directory", "PUT /api/directory", "POST /api/directory/test", "POST /api/directory/sync":

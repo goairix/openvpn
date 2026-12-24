@@ -35,6 +35,7 @@ type Deps struct {
 	ResourceHandler       *accesshandler.ResourceHandler
 	GovernanceHandler     *accesshandler.GovernanceHandler
 	GeoIPHandler          *accesshandler.GeoIPHandler
+	AccessRequestHandler  *accesshandler.AccessRequestHandler
 	GrantHandler          *accesshandler.GrantHandler
 	SimulateHandler       *accesshandler.SimulateHandler
 	OpenVPNHandler        *nethandler.OpenVPNHandler
@@ -99,6 +100,30 @@ func New(d Deps) http.Handler {
 	route("DELETE /api/me/wireguard/profile", func(w http.ResponseWriter, r *http.Request) {
 		d.DeviceHandler.RevokeMyWireGuard(w, r, middleware.Principal(r).ID)
 	})
+	if d.AccessRequestHandler != nil {
+		route("GET /api/me/requestable", func(w http.ResponseWriter, r *http.Request) {
+			d.AccessRequestHandler.ListRequestable(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/me/access-requests", func(w http.ResponseWriter, r *http.Request) {
+			d.AccessRequestHandler.ListMine(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/me/access-requests", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			d.AccessRequestHandler.Submit(w, r, valueobject.Actor{ID: u.ID, Username: u.Username})
+		})
+		route("POST /api/me/access-requests/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+			d.AccessRequestHandler.Cancel(w, r, middleware.Principal(r).ID, r.PathValue("id"))
+		})
+		route("GET /api/me/approvals", func(w http.ResponseWriter, r *http.Request) {
+			d.AccessRequestHandler.ListForOwner(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/me/approvals/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			if d.AccessRequestHandler.Decide(w, r, valueobject.Actor{ID: u.ID, Username: u.Username}, false, r.PathValue("id")) {
+				publishAfter(w, r)
+			}
+		})
+	}
 
 	// Self-service MFA routes.
 	route("GET /api/me/mfa", func(w http.ResponseWriter, r *http.Request) {
@@ -279,6 +304,15 @@ func New(d Deps) http.Handler {
 		})
 		route("POST /api/access-templates/{id}/apply", func(w http.ResponseWriter, r *http.Request) {
 			if d.GovernanceHandler.ApplyTemplate(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+	}
+	if d.AccessRequestHandler != nil {
+		route("GET /api/access-requests", d.AccessRequestHandler.ListAllForAdmin)
+		route("POST /api/access-requests/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			if d.AccessRequestHandler.Decide(w, r, valueobject.Actor{ID: u.ID, Username: u.Username}, true, r.PathValue("id")) {
 				publishAfter(w, r)
 			}
 		})

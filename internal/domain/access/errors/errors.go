@@ -29,6 +29,11 @@ const (
 	CodeDuplicateAccessTemplate   = "ACCESS_DUPLICATE_ACCESS_TEMPLATE"
 	CodeInvalidCondition          = "ACCESS_INVALID_CONDITION"
 	CodeInvalidGeoIP              = "ACCESS_INVALID_GEOIP"
+	CodeInvalidAccessRequest      = "ACCESS_INVALID_REQUEST"
+	CodeAccessRequestNotFound     = "ACCESS_REQUEST_NOT_FOUND"
+	CodeAccessRequestConflict     = "ACCESS_REQUEST_CONFLICT"
+	CodeSelfApprovalForbidden     = "ACCESS_SELF_APPROVAL_FORBIDDEN"
+	CodeApprovalForbidden         = "ACCESS_APPROVAL_FORBIDDEN"
 )
 
 // Access sentinel domain errors.
@@ -57,4 +62,9 @@ var (
 	ErrDuplicateAccessTemplate   = sharederr.NewDomainError(sharederr.DomainAccess, CodeDuplicateAccessTemplate, sharederr.KindConflict, "访问模板名称已存在", nil)
 	ErrInvalidCondition          = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidCondition, sharederr.KindValidation, "条件访问规则无效", nil)
 	ErrInvalidGeoIP              = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidGeoIP, sharederr.KindValidation, "离线地域 IP 数据格式无效", nil)
+	ErrInvalidAccessRequest      = sharederr.NewDomainError(sharederr.DomainAccess, CodeInvalidAccessRequest, sharederr.KindValidation, "权限申请参数无效", nil)
+	ErrAccessRequestNotFound     = sharederr.NewDomainError(sharederr.DomainAccess, CodeAccessRequestNotFound, sharederr.KindNotFound, "权限申请单不存在", nil)
+	ErrAccessRequestConflict     = sharederr.NewDomainError(sharederr.DomainAccess, CodeAccessRequestConflict, sharederr.KindConflict, "该申请单已被处理或存在重复待审批申请", nil)
+	ErrSelfApprovalForbidden     = sharederr.NewDomainError(sharederr.DomainAccess, CodeSelfApprovalForbidden, sharederr.KindForbidden, "禁止审批本人提交的权限申请", nil)
+	ErrApprovalForbidden         = sharederr.NewDomainError(sharederr.DomainAccess, CodeApprovalForbidden, sharederr.KindForbidden, "无权审批该资源的权限申请", nil)
 )
