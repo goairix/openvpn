@@ -55,6 +55,7 @@ type Deps struct {
 	ClusterHandler        *gwhandler.ClusterHandler
 	AuditHandler          *obshandler.AuditHandler
 	AlertHandler          *obshandler.AlertHandler
+	SyslogHandler         *obshandler.SyslogHandler
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	FlowHandler           *obshandler.FlowHandler
 	AnomalyHandler        *obshandler.AnomalyHandler
@@ -546,6 +547,13 @@ func New(d Deps) http.Handler {
 		route("DELETE /api/backups/{id}", func(w http.ResponseWriter, r *http.Request) {
 			d.BackupHandler.Delete(w, r, middleware.Principal(r).ID)
 		})
+	}
+	if d.SyslogHandler != nil {
+		route("GET /api/syslog", d.SyslogHandler.Read)
+		route("PUT /api/syslog", func(w http.ResponseWriter, r *http.Request) {
+			d.SyslogHandler.Save(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/syslog/test", d.SyslogHandler.Test)
 	}
 
 	// Static SPA fallback.

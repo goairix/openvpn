@@ -24,6 +24,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
@@ -168,7 +169,22 @@ func ProvideTelemetryCollector(
 	return obsadapter.NewTelemetryCollector(committer, snapshots, transport, planner, coordinator, runtime, directory)
 }
 
-// ObservabilityModuleSet wires audit, alert, session history, and Prometheus metrics components.
+// ProvideSyslogRepository constructs the Syslog SIEM configuration repository.
+func ProvideSyslogRepository(committer *uow.PolicyCommitter) obsrepoContract.SyslogRepository {
+	return obsrepo.NewSyslogRepository(committer)
+}
+
+// ProvideSyslogDispatcher constructs the bounded asynchronous RFC 5424 Syslog dispatcher.
+func ProvideSyslogDispatcher() *syslog.Dispatcher {
+	return syslog.NewDispatcher()
+}
+
+// ProvideSyslogSink binds *syslog.Dispatcher to obsport.SyslogSink.
+func ProvideSyslogSink(d *syslog.Dispatcher) obsport.SyslogSink {
+	return d
+}
+
+// ObservabilityModuleSet wires audit, alert, syslog, session history, and Prometheus metrics components.
 var ObservabilityModuleSet = wire.NewSet(
 	ProvideAuditRepository,
 	ProvideAuditFormatter,
@@ -178,6 +194,11 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvideWebhookDispatcher,
 	obsapp.NewAlertService,
 	obshandler.NewAlertHandler,
+	ProvideSyslogRepository,
+	ProvideSyslogDispatcher,
+	ProvideSyslogSink,
+	obsapp.NewSyslogService,
+	obshandler.NewSyslogHandler,
 	ProvideSessionHistoryRepository,
 	ProvideHistoryMetricsService,
 	obshandler.NewHistoryMetricsHandler,

@@ -27,6 +27,14 @@ type AlertService struct {
 
 	healthMu         sync.Mutex
 	gatewayUnhealthy bool
+	syslogHook       func(obsmodel.AlertMessage)
+}
+
+// SetSyslogHook registers an optional callback to mirror platform alerts and security anomalies to Syslog.
+func (s *AlertService) SetSyslogHook(fn func(obsmodel.AlertMessage)) {
+	s.healthMu.Lock()
+	s.syslogHook = fn
+	s.healthMu.Unlock()
 }
 
 // NewAlertService constructs an AlertService.
@@ -234,6 +242,15 @@ func (s *AlertService) Test(ctx context.Context, cmd command.TestAlertCommand) (
 
 // Emit resolves matching enabled webhooks and enqueues msg for asynchronous delivery.
 func (s *AlertService) Emit(ctx context.Context, msg obsmodel.AlertMessage) {
+	if msg.At.IsZero() && s.clock != nil {
+		msg.At = s.clock.Now().UTC()
+	}
+	s.healthMu.Lock()
+	hook := s.syslogHook
+	s.healthMu.Unlock()
+	if hook != nil {
+		hook(msg)
+	}
 	if s.dispatcher == nil {
 		return
 	}

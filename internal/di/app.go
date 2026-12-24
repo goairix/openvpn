@@ -18,6 +18,7 @@ import (
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 )
@@ -39,6 +40,9 @@ type AdminApp struct {
 	HistoryMetrics        *obsapp.HistoryMetricsService
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
 	Telemetry             obsapp.LiveTelemetrySource
+	Alerts                *obsapp.AlertService
+	Syslog                *obsapp.SyslogService
+	SyslogDispatcher      *syslog.Dispatcher
 	Notifier              *notify.Dispatcher
 	MetricsToken          string
 	MetricsListener       provider.MetricsListener
@@ -59,6 +63,9 @@ func NewAdminApp(
 	historyMetrics *obsapp.HistoryMetricsService,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
 	telemetry obsapp.LiveTelemetrySource,
+	alerts *obsapp.AlertService,
+	syslogSvc *obsapp.SyslogService,
+	syslogDisp *syslog.Dispatcher,
 	notifier *notify.Dispatcher,
 	metricsToken provider.MetricsToken,
 	metricsListener provider.MetricsListener,
@@ -77,6 +84,9 @@ func NewAdminApp(
 		HistoryMetrics:        historyMetrics,
 		HistoryMetricsHandler: historyMetricsHandler,
 		Telemetry:             telemetry,
+		Alerts:                alerts,
+		Syslog:                syslogSvc,
+		SyslogDispatcher:      syslogDisp,
 		Notifier:              notifier,
 		MetricsToken:          string(metricsToken),
 		MetricsListener:       metricsListener,
@@ -107,6 +117,16 @@ func (a *AdminApp) Run(ctx context.Context) error {
 	defer cancel()
 
 	a.Notifier.Start(runCtx)
+	if a.Syslog != nil && a.SyslogDispatcher != nil {
+		_ = a.Syslog.Reload(runCtx)
+		a.SyslogDispatcher.Start(runCtx)
+		if a.Store != nil {
+			a.Store.SetAuditHook(a.Syslog.EmitAudit)
+		}
+		if a.Alerts != nil {
+			a.Alerts.SetSyslogHook(a.Syslog.EmitAlert)
+		}
+	}
 
 	reconcileDone := make(chan struct{})
 	go func() {
@@ -126,9 +146,14 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.FQDNResolver.RunLoop(runCtx)
 	}()
 
-	if a.FlowLogs != nil && a.Anomalies != nil {
-		a.FlowLogs.SetBatchHook(func(c context.Context, _ []obsmodel.FlowLogRecord) {
-			_ = a.Anomalies.EvaluateFlows(c)
+	if a.FlowLogs != nil && (a.Anomalies != nil || a.Syslog != nil) {
+		a.FlowLogs.SetBatchHook(func(c context.Context, records []obsmodel.FlowLogRecord) {
+			if a.Syslog != nil {
+				a.Syslog.EmitFlows(records)
+			}
+			if a.Anomalies != nil {
+				_ = a.Anomalies.EvaluateFlows(c)
+			}
 		})
 	}
 	flowDone := make(chan struct{})
@@ -187,6 +212,9 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-obsDone
 		<-metricsDone
 		a.Notifier.Wait()
+		if a.SyslogDispatcher != nil {
+			a.SyslogDispatcher.Wait()
+		}
 	}()
 
 	lcfg := httpserver.ListenerConfig{

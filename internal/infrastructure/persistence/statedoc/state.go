@@ -78,6 +78,8 @@ type State struct {
 	SiteHA *SiteHAConfig `json:",omitempty"`
 	// Backup holds scheduled encrypted backup & optional S3-compatible object storage settings.
 	Backup *BackupConfig `json:",omitempty"`
+	// Syslog holds optional RFC 5424 SIEM/SOC real-time log forwarding settings.
+	Syslog *SyslogConfig `json:",omitempty"`
 }
 
 const (
@@ -180,6 +182,20 @@ type BackupConfig struct {
 	S3AccessKeyID       string `json:",omitempty"`
 	S3EncryptedSecret   string `json:",omitempty"`
 	S3PathStyle         bool   `json:",omitempty"`
+}
+
+// SyslogConfig configures RFC 5424 real-time event forwarding to an external SIEM/SOC collector.
+type SyslogConfig struct {
+	Enabled            bool     `json:",omitempty"`
+	Protocol           string   `json:",omitempty"` // "tls", "tcp", "udp"
+	Host               string   `json:",omitempty"`
+	Port               uint16   `json:",omitempty"`
+	Facility           int      `json:",omitempty"` // RFC 5424 facility 0..23 (default 16=local0)
+	AppName            string   `json:",omitempty"`
+	TLSServerName      string   `json:",omitempty"`
+	CACertPEM          string   `json:",omitempty"`
+	InsecureSkipVerify bool     `json:",omitempty"`
+	Categories         []string `json:",omitempty"` // "audit", "flow", "anomaly", "alert"
 }
 
 // AlertWebhook configures one outbound webhook notification target.

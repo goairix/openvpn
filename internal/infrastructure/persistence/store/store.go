@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -48,10 +49,31 @@ var sqliteMigrations = []string{
 	automationAndSyslogSchema,
 }
 
+// AuditHook receives committed audit records for real-time downstream forwarding (e.g., Syslog).
+type AuditHook func(at time.Time, actor, action string)
+
 // Store owns the SQL connection pool and transaction dialect.
 type Store struct {
-	db       *sql.DB
-	postgres bool
+	db        *sql.DB
+	postgres  bool
+	hookMu    sync.RWMutex
+	auditHook AuditHook
+}
+
+// SetAuditHook registers an optional non-blocking callback invoked after each audit row commits.
+func (s *Store) SetAuditHook(fn AuditHook) {
+	s.hookMu.Lock()
+	s.auditHook = fn
+	s.hookMu.Unlock()
+}
+
+func (s *Store) emitAuditHook(at time.Time, actor, action string) {
+	s.hookMu.RLock()
+	fn := s.auditHook
+	s.hookMu.RUnlock()
+	if fn != nil && action != "" {
+		fn(at, actor, action)
+	}
 }
 
 var _ domain.Repository = (*Store)(nil)
@@ -208,10 +230,15 @@ func (s *Store) Commit(ctx context.Context, actor, action string, change func(*d
 	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO desired_policies VALUES (?, ?)"), version, body); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(time.Now().UTC()), actor, action); err != nil {
+	now := time.Now().UTC()
+	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(now), actor, action); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.emitAuditHook(now, actor, action)
+	return nil
 }
 
 // AppendDynamicSnapshot evaluates build under a serialized state lock and inserts a new desired policy version
@@ -268,14 +295,16 @@ func (s *Store) AppendDynamicSnapshot(
 	if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO desired_policies VALUES (?, ?)"), nextVersion, body); err != nil {
 		return false, 0, err
 	}
+	now := time.Now().UTC()
 	if action != "" {
-		if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(time.Now().UTC()), actor, action); err != nil {
+		if _, err := tx.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(now), actor, action); err != nil {
 			return false, 0, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, 0, err
 	}
+	s.emitAuditHook(now, actor, action)
 	return true, nextVersion, nil
 }
 
@@ -294,8 +323,12 @@ func (s *Store) Policy(ctx context.Context, version uint64) (domain.Snapshot, er
 
 // Record appends an audit event for a read-side operation such as profile delivery.
 func (s *Store) Record(ctx context.Context, actor, action string) error {
-	_, err := s.db.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(time.Now().UTC()), actor, action)
-	return err
+	now := time.Now().UTC()
+	if _, err := s.db.ExecContext(ctx, s.bind("INSERT INTO audit (created_at, actor, action) VALUES (?, ?, ?)"), formatSessionTime(now), actor, action); err != nil {
+		return err
+	}
+	s.emitAuditHook(now, actor, action)
+	return nil
 }
 
 type sqlExecQuerier interface {
