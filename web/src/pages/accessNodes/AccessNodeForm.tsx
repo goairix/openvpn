@@ -13,6 +13,8 @@ type AccessNodeFields = {
   Mapped: boolean
   MappingText?: string
   MappingPort?: number
+  HAGroupID?: string
+  HAPriority?: number
 }
 
 export function AccessNodeForm({
@@ -35,6 +37,8 @@ export function AccessNodeForm({
     Mapped: Boolean(node.Mappings?.length),
     MappingText: node.Mappings?.map((item) => item.Access).join('\n'),
     MappingPort: node.MappingPort,
+    HAGroupID: node.HAGroupID || '',
+    HAPriority: node.HAPriority || 100,
   }
   const [form] = Form.useForm<AccessNodeFields>()
   const protocol = Form.useWatch('Protocol', form) ?? initialValues.Protocol
@@ -59,6 +63,11 @@ export function AccessNodeForm({
             Enabled: values.Enabled,
             AccessMode: accessMode,
             Prefixes: prefixes,
+            ...(!mapped &&
+              accessMode === 'lan' && {
+                HAGroupID: (values.HAGroupID || '').trim(),
+                HAPriority: values.HAPriority || 100,
+              }),
             ...(mapped && {
               MappingPort: values.MappingPort,
               Mappings: prefixes.map((prefix, index) => ({ Real: prefix, Access: access[index] })),
@@ -239,6 +248,24 @@ export function AccessNodeForm({
               description="保存后需在节点列表点击「下载配置」并部署到远端节点机器，使节点连回本网关，同时在远端节点开启 IPv4 转发与回程路由（或 SNAT）；节点未签发凭证并上线前，关联资源不会生效。"
             />
           </Form.Item>
+        )}
+        {mode === 'lan' && !mapped && (
+          <>
+            <Form.Item
+              name="HAGroupID"
+              label="主备高可用组 ID（HA Group，可选）"
+              extra="为同一内网部署主/备双节点时填写相同组名（如 dc-bj），同组节点须声明相同协议与承载网段，网关任一时刻仅激活优先级最高的健康节点。"
+            >
+              <Input placeholder="留空表示独立单节点，例如：dc-bj" maxLength={64} />
+            </Form.Item>
+            <Form.Item
+              name="HAPriority"
+              label="HA 选举优先级（1–1000，数值越小越优先）"
+              extra="主节点建议填 10，备节点填 20；默认 100。"
+            >
+              <InputNumber min={1} max={1000} precision={0} style={{ width: '100%' }} />
+            </Form.Item>
+          </>
         )}
         <Form.Item
           name="Enabled"

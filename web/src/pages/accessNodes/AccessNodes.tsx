@@ -13,6 +13,7 @@ import {
 } from 'antd'
 
 import { handshake } from '@/pages/wireguard/handshake'
+import type { SiteHAOverview } from '@/api/types'
 import { errorMessage, type ApiRequest } from '@/api/client'
 import { downloadFile } from '@/api/download'
 import { useRemoteData } from '@/shared/useRemoteData'
@@ -35,6 +36,10 @@ export function AccessNodes({ send, refresh }: { send: ApiRequest; refresh: () =
         Available: boolean
         MappingPorts?: AccessNodesStatus['MappingPorts']
       } = await (await send('sites', 'GET', undefined, undefined, signal)).json()
+      void send('sites/ha', 'GET', undefined, undefined, signal)
+        .then((r) => r.json())
+        .then((ov: SiteHAOverview) => setHaOverview(ov))
+        .catch(() => {})
       return { nodes: Sites, Available, MappingPorts }
     },
     [send],
@@ -45,9 +50,19 @@ export function AccessNodes({ send, refresh }: { send: ApiRequest; refresh: () =
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [windowsNode, setWindowsNode] = useState<AccessNode>()
+  const [haOverview, setHaOverview] = useState<SiteHAOverview>()
   const [confirmation, confirmationHolder] = Modal.useModal()
+  const loadHA = useCallback(async () => {
+    try {
+      const ov: SiteHAOverview = await (await send('sites/ha')).json()
+      setHaOverview(ov)
+    } catch {
+      // Ignore if HA endpoint not available.
+    }
+  }, [send])
   async function reload() {
     await readNodes(true)
+    await loadHA()
     await refresh()
   }
 
@@ -107,6 +122,80 @@ export function AccessNodes({ send, refresh }: { send: ApiRequest; refresh: () =
           </ul>
         }
       />
+      {haOverview && haOverview.Groups.length > 0 && (
+        <Card size="small" title="接入节点高可用组（Site HA）">
+          <Table
+            size="small"
+            rowKey="GroupID"
+            pagination={false}
+            dataSource={haOverview.Groups}
+            columns={[
+              {
+                title: 'HA 组',
+                render: (_, g) => (
+                  <Space size={6}>
+                    <strong>{g.GroupID}</strong>
+                    <Tag>{g.Protocol === 'wireguard' ? 'WireGuard' : 'OpenVPN'}</Tag>
+                  </Space>
+                ),
+              },
+              {
+                title: '承载网段',
+                render: (_, g) => (
+                  <Space size={4} wrap>
+                    {(g.Prefixes || []).map((p) => (
+                      <Typography.Text code key={p}>
+                        {p}
+                      </Typography.Text>
+                    ))}
+                  </Space>
+                ),
+              },
+              {
+                title: '当前活跃节点',
+                render: (_, g) => <Tag color="green">{g.ActiveName || g.ActiveSiteID || '—'}</Tag>,
+              },
+              {
+                title: '成员与手动切换',
+                render: (_, g) => (
+                  <Space size={6} wrap>
+                    {g.Members.map((m) => (
+                      <Space key={m.SiteID} size={4}>
+                        <Tag color={m.Active ? 'green' : m.Healthy ? 'blue' : 'default'}>
+                          {m.Name} (P{m.Priority}
+                          {m.Active ? ' · 活跃' : m.Healthy ? ' · 健康' : ' · 待命'})
+                        </Tag>
+                        {!m.Active && m.Enabled && (
+                          <Button
+                            type="link"
+                            size="small"
+                            disabled={busy}
+                            onClick={() =>
+                              void act(() =>
+                                perform(() =>
+                                  send(
+                                    'sites/ha/' + encodeURIComponent(g.GroupID) + '/switch',
+                                    'POST',
+                                    {
+                                      TargetSiteID: m.SiteID,
+                                    },
+                                  ),
+                                ),
+                              )
+                            }
+                          >
+                            切为主
+                          </Button>
+                        )}
+                      </Space>
+                    ))}
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
       <Card
         className="table-card node-card"
         title={
@@ -143,8 +232,13 @@ export function AccessNodes({ send, refresh }: { send: ApiRequest; refresh: () =
                   <strong className="node-name" title={s.Name}>
                     {s.Name}
                   </strong>
-                  <Space size={8}>
+                  <Space size={8} wrap>
                     <Tag>{s.Protocol === 'wireguard' ? 'WireGuard' : 'OpenVPN'}</Tag>
+                    {s.HAGroupID && (
+                      <Tag color="purple">
+                        HA: {s.HAGroupID} (P{s.HAPriority || 100})
+                      </Tag>
+                    )}
                     <Typography.Text type="secondary" className="node-address">
                       {s.TunnelAddress || s.TunnelIP || '尚未分配地址'}
                     </Typography.Text>

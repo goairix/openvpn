@@ -79,6 +79,9 @@ const alertEventOptions = [
   { value: 'review.campaign_due_soon', label: '权限复核活动临期提醒' },
   { value: 'review.campaign_overdue', label: '权限复核活动逾期告警' },
   { value: 'security.anomaly_detected', label: '检测到安全异常行为' },
+  { value: 'gateway.node_offline', label: '远程网关节点失联' },
+  { value: 'site.ha_failover', label: '接入节点 HA 主备切换' },
+  { value: 'backup.failed', label: '加密灾备备份失败' },
 ]
 
 const formatOptions = [

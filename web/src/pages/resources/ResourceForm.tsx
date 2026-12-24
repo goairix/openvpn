@@ -17,6 +17,7 @@ export type ResourceDraft = {
   Requestable?: boolean
   MaxGrantTTLHours?: number
   RequireStepUp?: boolean
+  GatewayGroupID?: string
 }
 
 export function ResourceForm({
@@ -68,6 +69,7 @@ export function ResourceForm({
           Requestable: Boolean(values.Requestable),
           MaxGrantTTLHours: values.MaxGrantTTLHours || 0,
           RequireStepUp: Boolean(values.RequireStepUp),
+          GatewayGroupID: (values.GatewayGroupID || '').trim(),
         },
       )
       onSaved()
@@ -180,6 +182,13 @@ export function ResourceForm({
           extra="开启后，用户在访问此资源前必须在个人门户完成有效期内的数据面重认证。"
         >
           <Switch checkedChildren="强制" unCheckedChildren="不强制" />
+        </Form.Item>
+        <Form.Item
+          name="GatewayGroupID"
+          label="归属网关组 ID（多网关集群可选）"
+          extra="留空默认归属内置默认网关组（default）；多地域部署时可填写在「集群与灾备」创建的网关组 ID。"
+        >
+          <Input placeholder="留空表示 default" maxLength={64} />
         </Form.Item>
       </Form>
     </Modal>

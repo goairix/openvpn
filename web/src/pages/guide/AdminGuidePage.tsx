@@ -621,6 +621,17 @@ export function AdminGuidePage({ page }: { page: PageInfo }) {
                       → 安全异常」可核查并一键解除隔离。
                     </li>
                     <li>
+                      <strong>多网关 mTLS 集群、接入节点 HA 与加密灾备（M3）</strong>
+                      ：超级管理员可在「集群与灾备」管理多网关组与远程 TLS 1.3 mTLS
+                      网关节点（独立管理平面 CA 签发一次性证书包，与 OpenVPN 用户 CA
+                      彻底隔离）；策略变更并发扇出到各网关并记录逐台确认状态，单台撤权失败仅隔离失步节点并支持单机重试。接入节点支持配置相同{' '}
+                      <Text code>HAGroupID</Text> 构成主备高可用组，任一时刻仅 1 个 Active
+                      节点进入内核路由防重叠。加密备份使用独立恢复口令经 Argon2id + AES-256-GCM
+                      端到端加密，支持本地保留或纯 Go AWS SigV4 上传至 S3 / MinIO / R2 /
+                      OSS，并可通过 <Text code>openvpn-admin restore -verify-only</Text>{' '}
+                      离线校验恢复。
+                    </li>
+                    <li>
                       <strong>Prometheus 指标监控（/metrics）</strong>
                       ：配置 <Text code>-metrics-addr</Text>（如 <Text code>127.0.0.1:9090</Text>
                       ；非回环地址强制要求提供 <Text code>-metrics-token-file</Text>，至少 16

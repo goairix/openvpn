@@ -206,6 +206,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
                   Requestable: Boolean(meta?.Requestable),
                   MaxGrantTTLHours: meta?.MaxGrantTTLHours || 0,
                   RequireStepUp: Boolean(meta?.RequireStepUp),
+                  GatewayGroupID: meta?.GatewayGroupID || '',
                 })
               }
             >

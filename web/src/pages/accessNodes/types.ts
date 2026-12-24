@@ -7,6 +7,8 @@ export type AccessNode = {
   AccessMode?: 'lan' | 'tunnel'
   TunnelAddress?: string
   DeploymentID?: string
+  HAGroupID?: string
+  HAPriority?: number
   Protocol?: 'openvpn' | 'wireguard'
   Available?: boolean
   LastHandshake?: string
