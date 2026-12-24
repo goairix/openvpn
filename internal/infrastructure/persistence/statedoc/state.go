@@ -100,6 +100,7 @@ type FQDNConfig struct {
 	DNSServers             []netip.Addr `json:",omitempty"`
 	RefreshIntervalSeconds int          `json:",omitempty"`
 	GraceSeconds           int          `json:",omitempty"`
+	EnableIPv6             bool         `json:",omitempty"`
 }
 
 // SecurityPolicy governs global authentication hardening rules.
@@ -214,11 +215,12 @@ type RemoteEndpoint struct {
 
 // Config holds the administrator-editable OpenVPN settings.
 type Config struct {
-	ListenIP      netip.Addr
-	Port          uint16
-	TunnelNetwork netip.Prefix
-	Routes        []netip.Prefix
-	DNS           []netip.Addr
+	ListenIP        netip.Addr
+	Port            uint16
+	TunnelNetwork   netip.Prefix
+	TunnelNetworkV6 netip.Prefix `json:",omitempty"`
+	Routes          []netip.Prefix
+	DNS             []netip.Addr
 	// Protocol selects UDP or TCP for both the listener and exported profiles.
 	Protocol   string
 	PublicHost string
@@ -385,10 +387,11 @@ type QoSPolicy struct {
 	UserOverrides map[string]BandwidthLimit `json:",omitempty"`
 }
 
-// DevicePolicy grants a device's assigned IPv4 access to the listed destinations.
+// DevicePolicy grants a device's assigned tunnel IP(s) access to the listed destinations.
 type DevicePolicy struct {
 	Protocol     VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
+	TunnelIPv6   netip.Addr `json:",omitempty"`
 	Destinations []netip.Prefix
 	PortRules    []PortDestination `json:",omitempty"`
 	DownlinkKbps uint32            `json:",omitempty"`

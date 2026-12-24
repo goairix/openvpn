@@ -119,27 +119,34 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 			Groups:      membership.Groups,
 		})
 	}
+	var ovpnNet, ovpnNetV6 netip.Prefix
+	if state.Instance != nil {
+		ovpnNet = state.Instance.TunnelNetwork
+		ovpnNetV6 = state.Instance.TunnelNetworkV6
+	}
 	snapshot, err := policy.BuildSnapshot(version, policy.State{
-		Now:                 inputs.Now,
-		WireGuard:           state.WireGuard,
-		QoS:                 state.QoS,
-		ActiveHASites:       inputs.ActiveHASites,
-		Users:               users,
-		Devices:             state.Devices,
-		DepartmentParents:   state.DepartmentParents,
-		Resources:           state.Resources,
-		ResourceDomains:     state.ResourceDomains,
-		ResourcePorts:       state.ResourcePorts,
-		ResourceGroups:      state.ResourceGroups,
-		ResourceMetadata:    state.ResourceMetadata,
-		ResolvedDomains:     inputs.ResolvedDomains,
-		Grants:              state.Grants,
-		Sites:               state.Sites,
-		ResourceSites:       state.ResourceSites,
-		DeviceEndpoints:     inputs.DeviceEndpoints,
-		CountryLookup:       inputs.CountryLookup,
-		GlobalRequireStepUp: state.SecurityPolicy.DataPlaneReAuthHours > 0,
-		ActiveStepUp:        inputs.ActiveStepUp,
+		Now:                    inputs.Now,
+		OpenVPNTunnelNetwork:   ovpnNet,
+		OpenVPNTunnelNetworkV6: ovpnNetV6,
+		WireGuard:              state.WireGuard,
+		QoS:                    state.QoS,
+		ActiveHASites:          inputs.ActiveHASites,
+		Users:                  users,
+		Devices:                state.Devices,
+		DepartmentParents:      state.DepartmentParents,
+		Resources:              state.Resources,
+		ResourceDomains:        state.ResourceDomains,
+		ResourcePorts:          state.ResourcePorts,
+		ResourceGroups:         state.ResourceGroups,
+		ResourceMetadata:       state.ResourceMetadata,
+		ResolvedDomains:        inputs.ResolvedDomains,
+		Grants:                 state.Grants,
+		Sites:                  state.Sites,
+		ResourceSites:          state.ResourceSites,
+		DeviceEndpoints:        inputs.DeviceEndpoints,
+		CountryLookup:          inputs.CountryLookup,
+		GlobalRequireStepUp:    state.SecurityPolicy.DataPlaneReAuthHours > 0,
+		ActiveStepUp:           inputs.ActiveStepUp,
 	})
 	snapshot.NAT = state.Instance != nil && state.Instance.Forwarding == "nat"
 	if state.FlowAudit != nil && (state.FlowAudit.Mode == "deny" || state.FlowAudit.Mode == "all") {

@@ -34,6 +34,9 @@ func (v *TopologyValidator) Validate(snap model.TopologySnapshot) error {
 		if snap.Instance != nil && snap.WireGuard.TunnelNetwork.Overlaps(snap.Instance.TunnelNetwork) {
 			return neterr.ErrTopologyConflict.WithMessage("OpenVPN 与 WireGuard 地址池重叠")
 		}
+		if snap.Instance != nil && snap.WireGuard.TunnelNetworkV6.IsValid() && snap.Instance.TunnelNetworkV6.IsValid() && snap.WireGuard.TunnelNetworkV6.Overlaps(snap.Instance.TunnelNetworkV6) {
+			return neterr.ErrTopologyConflict.WithMessage("OpenVPN 与 WireGuard IPv6 地址池重叠")
+		}
 	}
 	reservations := map[netip.Addr]string{}
 	deployments := map[string]bool{}

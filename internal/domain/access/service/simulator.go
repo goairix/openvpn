@@ -26,7 +26,7 @@ func SimulateAccess(
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	if !req.TargetIP.IsValid() || !req.TargetIP.Is4() {
+	if !req.TargetIP.IsValid() || (!req.TargetIP.Is4() && !req.TargetIP.Is6()) {
 		return model.SimulationResult{}, accesserr.ErrInvalidTargetIP
 	}
 	proto := strings.ToLower(strings.TrimSpace(req.Protocol))
@@ -359,7 +359,7 @@ func SimulateAccess(
 			result.Reason = fmt.Sprintf("拒绝：目标地址位于地址映射节点「%s」后方，请使用映射后的 VPN 访问地址 %s 访问", mappedSite.Name, mappedHint)
 			return result, nil
 		}
-		result.Reason = "拒绝：该用户未获得包含此目标 IPv4 的有效资源授权"
+		result.Reason = "拒绝：该用户未获得包含此目标地址的有效资源授权"
 		return result, nil
 	}
 
@@ -431,6 +431,13 @@ func SimulateAccess(
 		}
 	}
 
+	if result.Allowed && req.TargetIP.Is6() {
+		ovpnV6 := simCtx.OpenVPNConfigured && simCtx.OpenVPNTunnelNetworkV6.IsValid()
+		wgV6 := simCtx.WireGuard != nil && simCtx.WireGuard.Enabled && simCtx.WireGuard.TunnelNetworkV6.IsValid()
+		if !ovpnV6 && !wgV6 {
+			result.Reason += "；提示：OpenVPN 与 WireGuard 均未配置 IPv6 隧道地址池，数据面暂不会下发 IPv6 转发规则"
+		}
+	}
 	if result.Allowed && result.DeviceSummary.HasWireGuard && !result.DeviceSummary.WireGuardRoutesCovered {
 		result.Reason += "；提示：该用户 WireGuard 配置的导出路由尚未覆盖此目标，请重新下载并导入配置"
 	}
@@ -456,7 +463,13 @@ func inTunnelPool(simCtx model.SimulationContext, ip netip.Addr) bool {
 	if simCtx.OpenVPNConfigured && simCtx.OpenVPNTunnelNetwork.Contains(ip) {
 		return true
 	}
+	if simCtx.OpenVPNConfigured && simCtx.OpenVPNTunnelNetworkV6.IsValid() && simCtx.OpenVPNTunnelNetworkV6.Contains(ip) {
+		return true
+	}
 	if simCtx.WireGuard != nil && simCtx.WireGuard.TunnelNetwork.Contains(ip) {
+		return true
+	}
+	if simCtx.WireGuard != nil && simCtx.WireGuard.TunnelNetworkV6.IsValid() && simCtx.WireGuard.TunnelNetworkV6.Contains(ip) {
 		return true
 	}
 	return false

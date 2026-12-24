@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 )
 
 // VPNProtocol separates credential identities; it is not an OpenVPN TCP/UDP selector.
@@ -32,8 +34,9 @@ type WireGuardConfig struct {
 	Port            uint16 // UDP listen port; zero is not a configured listener.
 	PublicHost      string // IPv4 literal or DNS hostname, without scheme or port.
 	TunnelNetwork   netip.Prefix
+	TunnelNetworkV6 netip.Prefix `json:",omitempty"` // Optional IPv6 dual-stack tunnel pool (/48–/96).
 	MTU             int          // Bytes; initially 1420, adjustable from 1280 to 1500.
-	SplitDNS        []netip.Addr `json:",omitempty"` // Optional internal IPv4 DNS servers (1–3) paired with SplitDNSDomains.
+	SplitDNS        []netip.Addr `json:",omitempty"` // Optional internal DNS servers (1–3) paired with SplitDNSDomains.
 	SplitDNSDomains []string     `json:",omitempty"` // Optional private domain suffixes (1–16) paired with SplitDNS.
 }
 
@@ -82,6 +85,7 @@ type WireGuardPeer struct {
 	Destinations        []netip.Prefix  `json:",omitempty"` // Authorized export routes, not peer source AllowedIPs.
 	DeviceID, PublicKey string
 	TunnelIP            netip.Addr
+	TunnelIPv6          netip.Addr     `json:",omitempty"`
 	SitePrefixes        []netip.Prefix `json:",omitempty"`
 }
 
@@ -111,6 +115,9 @@ func (c WireGuardConfig) Validate() error {
 	p := c.TunnelNetwork
 	if !p.IsValid() || !p.Addr().Is4() || p != p.Masked() || p.Bits() < 8 || p.Bits() > 29 || p.Addr().IsUnspecified() || p.Addr().IsMulticast() || p.Addr().IsLoopback() {
 		return fmt.Errorf("WireGuard 地址池必须为规范 IPv4 CIDR（/8–/29）")
+	}
+	if err := valueobject.ValidateTunnelNetworkV6(c.TunnelNetworkV6); err != nil {
+		return err
 	}
 	if c.Port == 0 || c.MTU < 1280 || c.MTU > 1500 {
 		return fmt.Errorf("WireGuard 端口不得为零，MTU 必须在 1280–1500 之间")
@@ -184,6 +191,9 @@ func (s State) ValidateVPNs() error {
 		}
 		if s.Instance != nil && s.WireGuard.TunnelNetwork.Overlaps(s.Instance.TunnelNetwork) {
 			return fmt.Errorf("OpenVPN 与 WireGuard 地址池重叠")
+		}
+		if s.Instance != nil && s.WireGuard.TunnelNetworkV6.IsValid() && s.Instance.TunnelNetworkV6.IsValid() && s.WireGuard.TunnelNetworkV6.Overlaps(s.Instance.TunnelNetworkV6) {
+			return fmt.Errorf("OpenVPN 与 WireGuard IPv6 地址池重叠")
 		}
 	}
 	reservations := map[netip.Addr]string{}

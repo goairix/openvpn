@@ -50,6 +50,7 @@ func (r *FQDNRepository) ReadFQDNConfig(ctx context.Context) (accessmodel.FQDNCo
 			DNSServers:             slices.Clone(state.FQDN.DNSServers),
 			RefreshIntervalSeconds: state.FQDN.RefreshIntervalSeconds,
 			GraceSeconds:           state.FQDN.GraceSeconds,
+			EnableIPv6:             state.FQDN.EnableIPv6,
 		}
 	}
 	domainSet := make([]string, 0)
@@ -62,11 +63,21 @@ func (r *FQDNRepository) ReadFQDNConfig(ctx context.Context) (accessmodel.FQDNCo
 	}
 	slices.Sort(domainSet)
 	var pools []netip.Prefix
-	if state.Instance != nil && state.Instance.TunnelNetwork.IsValid() {
-		pools = append(pools, state.Instance.TunnelNetwork)
+	if state.Instance != nil {
+		if state.Instance.TunnelNetwork.IsValid() {
+			pools = append(pools, state.Instance.TunnelNetwork)
+		}
+		if state.Instance.TunnelNetworkV6.IsValid() {
+			pools = append(pools, state.Instance.TunnelNetworkV6)
+		}
 	}
-	if state.WireGuard != nil && state.WireGuard.TunnelNetwork.IsValid() {
-		pools = append(pools, state.WireGuard.TunnelNetwork)
+	if state.WireGuard != nil {
+		if state.WireGuard.TunnelNetwork.IsValid() {
+			pools = append(pools, state.WireGuard.TunnelNetwork)
+		}
+		if state.WireGuard.TunnelNetworkV6.IsValid() {
+			pools = append(pools, state.WireGuard.TunnelNetworkV6)
+		}
 	}
 	return cfg, domainSet, pools, nil
 }
@@ -76,7 +87,7 @@ func (r *FQDNRepository) SaveFQDNConfig(ctx context.Context, cfg accessmodel.FQD
 	if !ok {
 		return errors.New("FQDNRepository.SaveFQDNConfig must be called inside WithinPolicyTx")
 	}
-	if len(cfg.DNSServers) == 0 && cfg.RefreshIntervalSeconds == 0 && cfg.GraceSeconds == 0 {
+	if len(cfg.DNSServers) == 0 && cfg.RefreshIntervalSeconds == 0 && cfg.GraceSeconds == 0 && !cfg.EnableIPv6 {
 		state.FQDN = nil
 		return nil
 	}
@@ -84,6 +95,7 @@ func (r *FQDNRepository) SaveFQDNConfig(ctx context.Context, cfg accessmodel.FQD
 		DNSServers:             slices.Clone(cfg.DNSServers),
 		RefreshIntervalSeconds: cfg.RefreshIntervalSeconds,
 		GraceSeconds:           cfg.GraceSeconds,
+		EnableIPv6:             cfg.EnableIPv6,
 	}
 	return nil
 }

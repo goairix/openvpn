@@ -76,6 +76,7 @@ type WireGuardSettings struct {
 	Port            uint16
 	PublicHost      string
 	TunnelNetwork   netip.Prefix
+	TunnelNetworkV6 netip.Prefix `json:",omitempty"`
 	MTU             int
 	SplitDNS        []netip.Addr `json:",omitempty"`
 	SplitDNSDomains []string     `json:",omitempty"`
@@ -97,22 +98,24 @@ type QoSSettings struct {
 // CompileInput supplies the complete consistent view required to compile an authorization snapshot.
 type CompileInput struct {
 	// Now overrides the clock used to filter expired grants; zero defaults to time.Now().UTC().
-	Now               time.Time
-	WireGuard         *WireGuardSettings
-	QoS               *QoSSettings
-	ActiveHASites     map[string]string
-	Sites             map[string]SiteView
-	ResourceSites     map[string]string
-	Users             []PolicyUser
-	Devices           []PolicyDevice
-	DepartmentParents map[string]string
-	Resources         map[string]valueobject.ResourceAddresses
-	ResourceDomains   map[string][]string
-	ResourcePorts     map[string][]valueobject.PortRule
-	ResourceGroups    map[string]ResourceGroup
-	ResourceMetadata  map[string]ResourceMeta
-	ResolvedDomains   map[string][]netip.Prefix
-	Grants            []Grant
+	Now                    time.Time
+	OpenVPNTunnelNetwork   netip.Prefix
+	OpenVPNTunnelNetworkV6 netip.Prefix
+	WireGuard              *WireGuardSettings
+	QoS                    *QoSSettings
+	ActiveHASites          map[string]string
+	Sites                  map[string]SiteView
+	ResourceSites          map[string]string
+	Users                  []PolicyUser
+	Devices                []PolicyDevice
+	DepartmentParents      map[string]string
+	Resources              map[string]valueobject.ResourceAddresses
+	ResourceDomains        map[string][]string
+	ResourcePorts          map[string][]valueobject.PortRule
+	ResourceGroups         map[string]ResourceGroup
+	ResourceMetadata       map[string]ResourceMeta
+	ResolvedDomains        map[string][]netip.Prefix
+	Grants                 []Grant
 	// DeviceEndpoints maps active device IDs to their observed public remote IP for source-IP/geo conditions.
 	DeviceEndpoints map[string]netip.Addr
 	// CountryLookup resolves a public IP to its 2-letter uppercase ISO country code.

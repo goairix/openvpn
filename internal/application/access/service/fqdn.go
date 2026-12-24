@@ -41,6 +41,7 @@ type FQDNResolverService struct {
 	audit         AuditRecorder
 	clock         sharedport.Clock
 	lookup        DNSLookupFunc
+	customLookup  bool
 	syncDynamic   func(ctx context.Context, actor, reason string) (bool, uint64, error)
 	publishSilent func(ctx context.Context)
 	refreshMu     sync.Mutex
@@ -56,6 +57,7 @@ func NewFQDNResolverService(
 	syncDynamic func(ctx context.Context, actor, reason string) (bool, uint64, error),
 	publishSilent func(ctx context.Context),
 ) *FQDNResolverService {
+	custom := lookup != nil
 	if lookup == nil {
 		lookup = DefaultDNSLookup
 	}
@@ -65,6 +67,7 @@ func NewFQDNResolverService(
 		audit:         audit,
 		clock:         clock,
 		lookup:        lookup,
+		customLookup:  custom,
 		syncDynamic:   syncDynamic,
 		publishSilent: publishSilent,
 	}
@@ -72,20 +75,24 @@ func NewFQDNResolverService(
 
 // DefaultDNSLookup resolves IPv4 addresses via optional custom UDP/53 servers or the host resolver.
 func DefaultDNSLookup(ctx context.Context, domain string, servers []netip.Addr) ([]netip.Addr, error) {
+	return lookupDNS(ctx, domain, servers, "ip4")
+}
+
+func lookupDNS(ctx context.Context, domain string, servers []netip.Addr, network string) ([]netip.Addr, error) {
 	if len(servers) == 0 {
-		return net.DefaultResolver.LookupNetIP(ctx, "ip4", domain)
+		return net.DefaultResolver.LookupNetIP(ctx, network, domain)
 	}
 	var lastErr error
 	for _, srv := range servers {
 		srvAddr := net.JoinHostPort(srv.String(), "53")
 		r := &net.Resolver{
 			PreferGo: true,
-			Dial: func(dialCtx context.Context, network, _ string) (net.Conn, error) {
+			Dial: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
 				var d net.Dialer
 				return d.DialContext(dialCtx, "udp", srvAddr)
 			},
 		}
-		ips, err := r.LookupNetIP(ctx, "ip4", domain)
+		ips, err := r.LookupNetIP(ctx, network, domain)
 		if err == nil {
 			return ips, nil
 		}
@@ -135,7 +142,7 @@ func (s *FQDNResolverService) ListResolutions(ctx context.Context) ([]accessmode
 	return s.repo.LoadActiveResolutions(ctx, s.clock.Now().UTC())
 }
 
-// ActiveResolvedMap builds the map[domain][]netip.Prefix (/32) consumed by policy compilation and simulation.
+// ActiveResolvedMap builds the map[domain][]netip.Prefix (/32 or /128) consumed by policy compilation and simulation.
 func (s *FQDNResolverService) ActiveResolvedMap(ctx context.Context) (map[string][]netip.Prefix, error) {
 	rows, err := s.ListResolutions(ctx)
 	if err != nil || len(rows) == 0 {
@@ -144,10 +151,15 @@ func (s *FQDNResolverService) ActiveResolvedMap(ctx context.Context) (map[string
 	out := make(map[string][]netip.Prefix)
 	for _, row := range rows {
 		ip := row.IP.Unmap()
-		if !ip.Is4() {
+		var p netip.Prefix
+		switch {
+		case ip.Is4():
+			p = netip.PrefixFrom(ip, 32)
+		case ip.Is6():
+			p = netip.PrefixFrom(ip, 128)
+		default:
 			continue
 		}
-		p := netip.PrefixFrom(ip, 32)
 		if !slices.Contains(out[row.Domain], p) {
 			out[row.Domain] = append(out[row.Domain], p)
 		}
@@ -179,7 +191,15 @@ func (s *FQDNResolverService) RefreshNow(ctx context.Context, actorID string) (F
 		errMap := make(map[string]string)
 		for _, dom := range domains {
 			lookupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			ips, lookupErr := s.lookup(lookupCtx, dom, cfg.DNSServers)
+			var (
+				ips       []netip.Addr
+				lookupErr error
+			)
+			if !s.customLookup && cfg.EnableIPv6 {
+				ips, lookupErr = lookupDNS(lookupCtx, dom, cfg.DNSServers, "ip")
+			} else {
+				ips, lookupErr = s.lookup(lookupCtx, dom, cfg.DNSServers)
+			}
 			cancel()
 			if lookupErr != nil {
 				errMap[dom] = lookupErr.Error()
@@ -188,6 +208,9 @@ func (s *FQDNResolverService) RefreshNow(ctx context.Context, actorID string) (F
 			safe := make([]netip.Addr, 0, len(ips))
 			for _, ip := range ips {
 				ip = ip.Unmap()
+				if ip.Is6() && !cfg.EnableIPv6 {
+					continue
+				}
 				if !accessmodel.IsSafeFQDNTargetIP(ip, tunnelPools...) {
 					summary.RejectedCount++
 					continue

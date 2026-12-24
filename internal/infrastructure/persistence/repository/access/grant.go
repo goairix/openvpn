@@ -177,6 +177,7 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 			Port:            state.WireGuard.Port,
 			PublicHost:      state.WireGuard.PublicHost,
 			TunnelNetwork:   state.WireGuard.TunnelNetwork,
+			TunnelNetworkV6: state.WireGuard.TunnelNetworkV6,
 			MTU:             state.WireGuard.MTU,
 			SplitDNS:        state.WireGuard.SplitDNS,
 			SplitDNSDomains: state.WireGuard.SplitDNSDomains,
@@ -269,28 +270,30 @@ func (r *GrantRepository) LoadSimulationContext(ctx context.Context) (accessmode
 			Condition:  fromStatedocCondition(g.Condition),
 		}
 	}
-	var ovpnNet netip.Prefix
+	var ovpnNet, ovpnNetV6 netip.Prefix
 	if state.Instance != nil {
 		ovpnNet = state.Instance.TunnelNetwork
+		ovpnNetV6 = state.Instance.TunnelNetworkV6
 	}
 	return accessmodel.SimulationContext{
-		OpenVPNTunnelNetwork: ovpnNet,
-		OpenVPNConfigured:    state.Instance != nil,
-		WireGuard:            wg,
-		Sites:                sites,
-		ResourceSites:        state.ResourceSites,
-		Users:                users,
-		Devices:              devices,
-		DepartmentParents:    state.DepartmentParents,
-		DepartmentNames:      state.DepartmentNames,
-		Groups:               state.Groups,
-		Resources:            resources,
-		ResourceDomains:      state.ResourceDomains,
-		ResourceNames:        state.ResourceNames,
-		ResourcePorts:        ports,
-		ResourceGroups:       groups,
-		ResourceMetadata:     metadata,
-		Grants:               grants,
-		GlobalRequireStepUp:  state.SecurityPolicy.DataPlaneReAuthHours > 0,
+		OpenVPNTunnelNetwork:   ovpnNet,
+		OpenVPNTunnelNetworkV6: ovpnNetV6,
+		OpenVPNConfigured:      state.Instance != nil,
+		WireGuard:              wg,
+		Sites:                  sites,
+		ResourceSites:          state.ResourceSites,
+		Users:                  users,
+		Devices:                devices,
+		DepartmentParents:      state.DepartmentParents,
+		DepartmentNames:        state.DepartmentNames,
+		Groups:                 state.Groups,
+		Resources:              resources,
+		ResourceDomains:        state.ResourceDomains,
+		ResourceNames:          state.ResourceNames,
+		ResourcePorts:          ports,
+		ResourceGroups:         groups,
+		ResourceMetadata:       metadata,
+		Grants:                 grants,
+		GlobalRequireStepUp:    state.SecurityPolicy.DataPlaneReAuthHours > 0,
 	}, nil
 }

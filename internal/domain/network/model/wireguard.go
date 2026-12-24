@@ -17,6 +17,7 @@ type WireGuardConfig struct {
 	Port            uint16
 	PublicHost      string
 	TunnelNetwork   netip.Prefix
+	TunnelNetworkV6 netip.Prefix `json:",omitempty"`
 	MTU             int
 	SplitDNS        []netip.Addr `json:",omitempty"`
 	SplitDNSDomains []string     `json:",omitempty"`
@@ -75,6 +76,9 @@ func (c WireGuardConfig) Validate() error {
 	if !p.IsValid() || !p.Addr().Is4() || p != p.Masked() || p.Bits() < 8 || p.Bits() > 29 ||
 		p.Addr().IsUnspecified() || p.Addr().IsMulticast() || p.Addr().IsLoopback() {
 		return neterr.ErrInvalidWireGuardConfig.WithMessage("WireGuard 地址池必须为规范 IPv4 CIDR（/8–/29）")
+	}
+	if err := valueobject.ValidateTunnelNetworkV6(c.TunnelNetworkV6); err != nil {
+		return neterr.ErrInvalidWireGuardConfig.WithMessage(err.Error())
 	}
 	if c.Port == 0 || c.MTU < 1280 || c.MTU > 1500 {
 		return neterr.ErrInvalidWireGuardConfig.WithMessage("WireGuard 端口不得为零，MTU 必须在 1280–1500 之间")

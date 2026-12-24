@@ -19,22 +19,34 @@ type subjectKey struct {
 	id   string
 }
 
-// NormalizeResource parses an IPv4 address or CIDR into a canonical masked prefix.
+// NormalizeResource parses an IPv4 or IPv6 address or CIDR into a canonical masked prefix.
 func NormalizeResource(value string) (netip.Prefix, error) {
 	value = strings.TrimSpace(value)
-	if address, err := netip.ParseAddr(value); err == nil && address.Is4() {
-		return netip.PrefixFrom(address, 32), nil
+	if address, err := netip.ParseAddr(value); err == nil {
+		address = address.Unmap()
+		if address.Is4() {
+			return netip.PrefixFrom(address, 32), nil
+		}
+		if address.Is6() && !address.IsUnspecified() && !address.IsMulticast() && !address.IsLinkLocalUnicast() && !address.IsLoopback() {
+			return netip.PrefixFrom(address, 128), nil
+		}
 	}
-	if prefix, err := netip.ParsePrefix(value); err == nil && prefix.Addr().Is4() {
-		return prefix.Masked(), nil
+	if prefix, err := netip.ParsePrefix(value); err == nil {
+		prefix = prefix.Masked()
+		if prefix.Addr().Is4() {
+			return prefix, nil
+		}
+		if prefix.Addr().Is6() && prefix.Bits() > 0 && !prefix.Addr().IsUnspecified() && !prefix.Addr().IsMulticast() && !prefix.Addr().IsLinkLocalUnicast() && !prefix.Addr().IsLoopback() {
+			return prefix, nil
+		}
 	}
-	return netip.Prefix{}, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid IPv4 resource %q", value))
+	return netip.Prefix{}, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid IPv4/IPv6 resource %q", value))
 }
 
 // NormalizeResources validates every entry before returning a deduplicated list.
 func NormalizeResources(values []string) (valueobject.ResourceAddresses, error) {
 	if len(values) == 0 {
-		return nil, accesserr.ErrInvalidResource.WithMessage("资源至少需要一个 IPv4 地址或 CIDR")
+		return nil, accesserr.ErrInvalidResource.WithMessage("资源至少需要一个 IPv4/IPv6 地址或 CIDR")
 	}
 	result := make(valueobject.ResourceAddresses, 0, len(values))
 	for _, value := range values {
@@ -155,7 +167,7 @@ func indexGrantEntries(input model.CompileInput) (map[subjectKey][]grantedResour
 			return accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", resID))
 		}
 		for _, prefix := range addresses {
-			if !prefix.IsValid() || !prefix.Addr().Is4() {
+			if !prefix.IsValid() || (!prefix.Addr().Is4() && !prefix.Addr().Is6()) {
 				return accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("invalid resource %q", resID))
 			}
 		}
@@ -240,7 +252,7 @@ func effectiveResourcePrefixes(
 	out := slices.Clone(static[resID])
 	for _, dom := range domains[resID] {
 		for _, p := range resolved[dom] {
-			if !p.IsValid() || !p.Addr().Is4() {
+			if !p.IsValid() || (!p.Addr().Is4() && !p.Addr().Is6()) {
 				continue
 			}
 			// If bound to a site, restrict dynamically resolved IPs to the site's declared prefixes.
@@ -508,9 +520,23 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 				downKbps, upKbps = input.QoS.DefaultLimit.DownlinkKbps, input.QoS.DefaultLimit.UplinkKbps
 			}
 		}
+		var tunnelIPv6 netip.Addr
+		switch device.Protocol.Effective() {
+		case valueobject.ProtocolWireGuard:
+			if input.WireGuard != nil {
+				tunnelIPv6, _ = valueobject.DeriveTunnelIPv6(input.WireGuard.TunnelNetworkV6, input.WireGuard.TunnelNetwork, device.TunnelIP)
+			}
+		default:
+			tunnelIPv6, _ = valueobject.DeriveTunnelIPv6(input.OpenVPNTunnelNetworkV6, input.OpenVPNTunnelNetwork, device.TunnelIP)
+		}
+		if !tunnelIPv6.IsValid() {
+			l3 = filterIPv4Prefixes(l3)
+			l4 = filterIPv4PortRules(l4)
+		}
 		snapshot.Devices = append(snapshot.Devices, model.DevicePolicy{
 			Protocol:     device.Protocol,
 			TunnelIP:     device.TunnelIP,
+			TunnelIPv6:   tunnelIPv6,
 			Destinations: l3,
 			PortRules:    l4,
 			DownlinkKbps: downKbps,
@@ -522,7 +548,8 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 			if d.Protocol != valueobject.ProtocolWireGuard || !d.Enabled || d.Pending || d.Revoked {
 				continue
 			}
-			peer := model.WireGuardPeer{DeviceID: d.ID, PublicKey: d.PublicKey, TunnelIP: d.TunnelIP}
+			peerV6, _ := valueobject.DeriveTunnelIPv6(input.WireGuard.TunnelNetworkV6, input.WireGuard.TunnelNetwork, d.TunnelIP)
+			peer := model.WireGuardPeer{DeviceID: d.ID, PublicKey: d.PublicKey, TunnelIP: d.TunnelIP, TunnelIPv6: peerV6}
 			if d.SiteID != "" {
 				site, ok := activeSites[d.SiteID]
 				if !ok {
@@ -538,7 +565,11 @@ func BuildSnapshot(version uint64, input model.CompileInput) (model.PolicySnapsh
 				if !enabled {
 					continue
 				}
-				peer.Destinations = slices.Clone(base.routes)
+				routes := slices.Clone(base.routes)
+				if !peerV6.IsValid() {
+					routes = filterIPv4Prefixes(routes)
+				}
+				peer.Destinations = routes
 			}
 			snapshot.WireGuard.Peers = append(snapshot.WireGuard.Peers, peer)
 		}
@@ -721,6 +752,46 @@ func walkDepartments(parents map[string]string, id string, visit func(string)) e
 		id = parent
 	}
 	return nil
+}
+
+func filterIPv4Prefixes(in []netip.Prefix) []netip.Prefix {
+	hasV6 := false
+	for _, p := range in {
+		if !p.Addr().Is4() {
+			hasV6 = true
+			break
+		}
+	}
+	if !hasV6 {
+		return in
+	}
+	out := make([]netip.Prefix, 0, len(in))
+	for _, p := range in {
+		if p.Addr().Is4() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func filterIPv4PortRules(in []valueobject.PortDestination) []valueobject.PortDestination {
+	hasV6 := false
+	for _, r := range in {
+		if !r.Prefix.Addr().Is4() {
+			hasV6 = true
+			break
+		}
+	}
+	if !hasV6 {
+		return in
+	}
+	out := make([]valueobject.PortDestination, 0, len(in))
+	for _, r := range in {
+		if r.Prefix.Addr().Is4() {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func compactPrefixes(prefixes []netip.Prefix) []netip.Prefix {

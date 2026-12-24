@@ -59,7 +59,11 @@ func NewSimulateService(
 // Simulate executes a read-only access check and clips cross-module fields according to caller permissions.
 func (s *SimulateService) Simulate(ctx context.Context, cmd command.SimulatePolicyCommand) (accessmodel.SimulationResult, error) {
 	targetIP, err := netip.ParseAddr(strings.TrimSpace(cmd.TargetIP))
-	if err != nil || !targetIP.Is4() {
+	if err != nil {
+		return accessmodel.SimulationResult{}, accesserr.ErrInvalidTargetIP
+	}
+	targetIP = targetIP.Unmap()
+	if !targetIP.Is4() && !targetIP.Is6() {
 		return accessmodel.SimulationResult{}, accesserr.ErrInvalidTargetIP
 	}
 	simCtx, err := s.grants.LoadSimulationContext(ctx)

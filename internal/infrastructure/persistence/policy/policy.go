@@ -34,26 +34,28 @@ type Device = domain.Device
 
 // State is a consistent view of all inputs used to calculate an authorization snapshot.
 type State struct {
-	Now                 time.Time
-	WireGuard           *domain.WireGuardConfig
-	QoS                 *domain.QoSPolicy
-	ActiveHASites       map[string]string
-	Sites               map[string]domain.Site
-	ResourceSites       map[string]string
-	Users               []User
-	Devices             []Device
-	DepartmentParents   map[string]string
-	Resources           map[string]domain.ResourceAddresses
-	ResourceDomains     map[string][]string
-	ResourcePorts       map[string][]domain.PortRule
-	ResourceGroups      map[string]domain.ResourceGroup
-	ResourceMetadata    map[string]domain.ResourceMeta
-	ResolvedDomains     map[string][]netip.Prefix
-	Grants              []Grant
-	DeviceEndpoints     map[string]netip.Addr
-	CountryLookup       func(netip.Addr) string
-	GlobalRequireStepUp bool
-	ActiveStepUp        map[string]time.Time
+	Now                    time.Time
+	OpenVPNTunnelNetwork   netip.Prefix
+	OpenVPNTunnelNetworkV6 netip.Prefix
+	WireGuard              *domain.WireGuardConfig
+	QoS                    *domain.QoSPolicy
+	ActiveHASites          map[string]string
+	Sites                  map[string]domain.Site
+	ResourceSites          map[string]string
+	Users                  []User
+	Devices                []Device
+	DepartmentParents      map[string]string
+	Resources              map[string]domain.ResourceAddresses
+	ResourceDomains        map[string][]string
+	ResourcePorts          map[string][]domain.PortRule
+	ResourceGroups         map[string]domain.ResourceGroup
+	ResourceMetadata       map[string]domain.ResourceMeta
+	ResolvedDomains        map[string][]netip.Prefix
+	Grants                 []Grant
+	DeviceEndpoints        map[string]netip.Addr
+	CountryLookup          func(netip.Addr) string
+	GlobalRequireStepUp    bool
+	ActiveStepUp           map[string]time.Time
 }
 
 // Resource carries the identity and display name of an authorized network resource.
@@ -254,26 +256,28 @@ func toCompileInput(state State) accessmodel.CompileInput {
 		qosCfg = q
 	}
 	return accessmodel.CompileInput{
-		Now:                 state.Now,
-		WireGuard:           wg,
-		QoS:                 qosCfg,
-		ActiveHASites:       state.ActiveHASites,
-		Sites:               sites,
-		ResourceSites:       state.ResourceSites,
-		Users:               users,
-		Devices:             devices,
-		DepartmentParents:   state.DepartmentParents,
-		Resources:           resources,
-		ResourceDomains:     state.ResourceDomains,
-		ResourcePorts:       ports,
-		ResourceGroups:      groups,
-		ResourceMetadata:    metadata,
-		ResolvedDomains:     state.ResolvedDomains,
-		Grants:              grants,
-		DeviceEndpoints:     state.DeviceEndpoints,
-		CountryLookup:       state.CountryLookup,
-		GlobalRequireStepUp: state.GlobalRequireStepUp,
-		ActiveStepUp:        state.ActiveStepUp,
+		Now:                    state.Now,
+		OpenVPNTunnelNetwork:   state.OpenVPNTunnelNetwork,
+		OpenVPNTunnelNetworkV6: state.OpenVPNTunnelNetworkV6,
+		WireGuard:              wg,
+		QoS:                    qosCfg,
+		ActiveHASites:          state.ActiveHASites,
+		Sites:                  sites,
+		ResourceSites:          state.ResourceSites,
+		Users:                  users,
+		Devices:                devices,
+		DepartmentParents:      state.DepartmentParents,
+		Resources:              resources,
+		ResourceDomains:        state.ResourceDomains,
+		ResourcePorts:          ports,
+		ResourceGroups:         groups,
+		ResourceMetadata:       metadata,
+		ResolvedDomains:        state.ResolvedDomains,
+		Grants:                 grants,
+		DeviceEndpoints:        state.DeviceEndpoints,
+		CountryLookup:          state.CountryLookup,
+		GlobalRequireStepUp:    state.GlobalRequireStepUp,
+		ActiveStepUp:           state.ActiveStepUp,
 	}
 }
 
@@ -328,28 +332,30 @@ func stateToSimulationContext(state domain.State) accessmodel.SimulationContext 
 			Condition:  toModelCondition(g.Condition),
 		}
 	}
-	var ovpnNet netip.Prefix
+	var ovpnNet, ovpnNetV6 netip.Prefix
 	if state.Instance != nil {
 		ovpnNet = state.Instance.TunnelNetwork
+		ovpnNetV6 = state.Instance.TunnelNetworkV6
 	}
 	return accessmodel.SimulationContext{
-		OpenVPNTunnelNetwork: ovpnNet,
-		OpenVPNConfigured:    state.Instance != nil,
-		WireGuard:            wg,
-		Sites:                sites,
-		ResourceSites:        state.ResourceSites,
-		Users:                users,
-		Devices:              devices,
-		DepartmentParents:    state.DepartmentParents,
-		DepartmentNames:      state.DepartmentNames,
-		Groups:               state.Groups,
-		Resources:            resources,
-		ResourceDomains:      state.ResourceDomains,
-		ResourceNames:        state.ResourceNames,
-		ResourcePorts:        ports,
-		ResourceGroups:       groups,
-		ResourceMetadata:     metadata,
-		Grants:               grants,
+		OpenVPNTunnelNetwork:   ovpnNet,
+		OpenVPNTunnelNetworkV6: ovpnNetV6,
+		OpenVPNConfigured:      state.Instance != nil,
+		WireGuard:              wg,
+		Sites:                  sites,
+		ResourceSites:          state.ResourceSites,
+		Users:                  users,
+		Devices:                devices,
+		DepartmentParents:      state.DepartmentParents,
+		DepartmentNames:        state.DepartmentNames,
+		Groups:                 state.Groups,
+		Resources:              resources,
+		ResourceDomains:        state.ResourceDomains,
+		ResourceNames:          state.ResourceNames,
+		ResourcePorts:          ports,
+		ResourceGroups:         groups,
+		ResourceMetadata:       metadata,
+		Grants:                 grants,
 	}
 }
 
@@ -430,6 +436,7 @@ func toWireGuardSettings(c domain.WireGuardConfig) accessmodel.WireGuardSettings
 		Port:            c.Port,
 		PublicHost:      c.PublicHost,
 		TunnelNetwork:   c.TunnelNetwork,
+		TunnelNetworkV6: c.TunnelNetworkV6,
 		MTU:             c.MTU,
 		SplitDNS:        c.SplitDNS,
 		SplitDNSDomains: c.SplitDNSDomains,
@@ -448,6 +455,7 @@ func fromWireGuardSettings(c accessmodel.WireGuardSettings) domain.WireGuardConf
 		Port:            c.Port,
 		PublicHost:      c.PublicHost,
 		TunnelNetwork:   c.TunnelNetwork,
+		TunnelNetworkV6: c.TunnelNetworkV6,
 		MTU:             c.MTU,
 		SplitDNS:        c.SplitDNS,
 		SplitDNSDomains: c.SplitDNSDomains,
@@ -537,6 +545,7 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 				DeviceID:     p.DeviceID,
 				PublicKey:    p.PublicKey,
 				TunnelIP:     p.TunnelIP,
+				TunnelIPv6:   p.TunnelIPv6,
 				SitePrefixes: p.SitePrefixes,
 			}
 		}
@@ -585,6 +594,7 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 			out.Devices[i] = gateway.DevicePolicy{
 				Protocol:     domain.VPNProtocol(d.Protocol),
 				TunnelIP:     d.TunnelIP,
+				TunnelIPv6:   d.TunnelIPv6,
 				Destinations: d.Destinations,
 				PortRules:    portRules,
 				DownlinkKbps: d.DownlinkKbps,

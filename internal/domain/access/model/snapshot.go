@@ -7,10 +7,11 @@ import (
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
 )
 
-// DevicePolicy grants a user credential's tunnel IP access to L3 destinations and L4 port rules.
+// DevicePolicy grants a user credential's tunnel IP(s) access to L3 destinations and L4 port rules.
 type DevicePolicy struct {
 	Protocol     valueobject.VPNProtocol `json:",omitempty"`
 	TunnelIP     netip.Addr
+	TunnelIPv6   netip.Addr `json:",omitempty"`
 	Destinations []netip.Prefix
 	PortRules    []valueobject.PortDestination `json:",omitempty"`
 	DownlinkKbps uint32                        `json:",omitempty"`
@@ -39,6 +40,7 @@ type WireGuardPeer struct {
 	DeviceID     string
 	PublicKey    string
 	TunnelIP     netip.Addr
+	TunnelIPv6   netip.Addr     `json:",omitempty"`
 	SitePrefixes []netip.Prefix `json:",omitempty"`
 }
 
@@ -72,27 +74,28 @@ type SimulationUser struct {
 
 // SimulationContext provides the pure read-only domain view required by SimulateAccess.
 type SimulationContext struct {
-	OpenVPNTunnelNetwork netip.Prefix
-	OpenVPNConfigured    bool
-	WireGuard            *WireGuardSettings
-	Sites                map[string]SiteView
-	ResourceSites        map[string]string
-	Users                []SimulationUser
-	Devices              []PolicyDevice
-	DepartmentParents    map[string]string
-	DepartmentNames      map[string]string
-	Groups               map[string]string
-	Resources            map[string]valueobject.ResourceAddresses
-	ResourceDomains      map[string][]string
-	ResourceNames        map[string]string
-	ResourcePorts        map[string][]valueobject.PortRule
-	ResourceGroups       map[string]ResourceGroup
-	ResourceMetadata     map[string]ResourceMeta
-	ResolvedDomains      map[string][]netip.Prefix
-	Grants               []Grant
-	CountryLookup        func(netip.Addr) string
-	GlobalRequireStepUp  bool
-	ActiveStepUp         map[string]time.Time
+	OpenVPNTunnelNetwork   netip.Prefix
+	OpenVPNTunnelNetworkV6 netip.Prefix
+	OpenVPNConfigured      bool
+	WireGuard              *WireGuardSettings
+	Sites                  map[string]SiteView
+	ResourceSites          map[string]string
+	Users                  []SimulationUser
+	Devices                []PolicyDevice
+	DepartmentParents      map[string]string
+	DepartmentNames        map[string]string
+	Groups                 map[string]string
+	Resources              map[string]valueobject.ResourceAddresses
+	ResourceDomains        map[string][]string
+	ResourceNames          map[string]string
+	ResourcePorts          map[string][]valueobject.PortRule
+	ResourceGroups         map[string]ResourceGroup
+	ResourceMetadata       map[string]ResourceMeta
+	ResolvedDomains        map[string][]netip.Prefix
+	Grants                 []Grant
+	CountryLookup          func(netip.Addr) string
+	GlobalRequireStepUp    bool
+	ActiveStepUp           map[string]time.Time
 }
 
 // SimulationRequest describes a read-only access check for one user and IPv4 target.

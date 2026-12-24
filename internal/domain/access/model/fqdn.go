@@ -27,6 +27,7 @@ type FQDNConfig struct {
 	DNSServers             []netip.Addr `json:",omitempty"`
 	RefreshIntervalSeconds int          `json:",omitempty"`
 	GraceSeconds           int          `json:",omitempty"`
+	EnableIPv6             bool         `json:",omitempty"`
 }
 
 // EffectiveRefresh returns the bounded refresh interval in seconds.
@@ -101,7 +102,7 @@ func NormalizeDomains(values []string) ([]string, error) {
 			return nil, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("无效的域名资源 %q（需为完整域名，不支持通配符）", raw))
 		}
 		if _, err := netip.ParseAddr(d); err == nil {
-			return nil, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("%q 是 IP 地址而非域名，请填写到 IPv4 地址栏", raw))
+			return nil, accesserr.ErrInvalidResource.WithMessage(fmt.Sprintf("%q 是 IP 地址而非域名，请填写到 IP 地址/CIDR 栏", raw))
 		}
 		for label := range strings.SplitSeq(d, ".") {
 			if !fqdnLabelPattern.MatchString(label) {
@@ -123,18 +124,20 @@ func NormalizeDomains(values []string) ([]string, error) {
 }
 
 // IsSafeFQDNTargetIP rejects loopback, link-local/cloud-metadata, unspecified, multicast, broadcast,
-// and VPN tunnel pool addresses to defeat DNS rebinding privilege escalation.
+// and VPN tunnel pool addresses (both IPv4 and IPv6) to defeat DNS rebinding privilege escalation.
 func IsSafeFQDNTargetIP(ip netip.Addr, tunnelPools ...netip.Prefix) bool {
 	ip = ip.Unmap()
-	if !ip.IsValid() || !ip.Is4() {
+	if !ip.IsValid() || (!ip.Is4() && !ip.Is6()) {
 		return false
 	}
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
 		return false
 	}
-	raw := ip.As4()
-	if raw == [4]byte{255, 255, 255, 255} {
-		return false
+	if ip.Is4() {
+		raw := ip.As4()
+		if raw == [4]byte{255, 255, 255, 255} {
+			return false
+		}
 	}
 	for _, pool := range tunnelPools {
 		if pool.IsValid() && pool.Contains(ip) {
