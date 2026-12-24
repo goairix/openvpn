@@ -156,7 +156,7 @@ func testOpenVPNRevocation(t *testing.T, nat, site, wgUsers, wgSites, tunnelNode
 	if binary := os.Getenv("GATEWAY_TEST_BINARY"); binary != "" {
 		run("cp", binary, filepath.Join(dir, "gateway"))
 	} else {
-		run("go", "build", "-o", filepath.Join(dir, "gateway"), "../../cmd/openvpn-gateway")
+		run("go", "build", "-o", filepath.Join(dir, "gateway"), "github.com/goairix/openvpn/cmd/openvpn-gateway")
 	}
 	run("mkdir", filepath.Join(dir, "ccd"))
 	run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test-ca", "-days", "1", "-keyout", filepath.Join(dir, "ca.key"), "-out", filepath.Join(dir, "ca.crt"))
