@@ -1,0 +1,25 @@
+package repository
+
+import (
+	"context"
+
+	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
+)
+
+// AuthSettingsSnapshot holds platform authentication settings read from persistent state.
+type AuthSettingsSnapshot struct {
+	SecurityPolicy        authmodel.SecurityPolicy
+	MaxDevicesPerProtocol int
+	OIDC                  *authmodel.OIDCConfig
+	LDAPConfigured        bool
+}
+
+// AuthSettingsRepository reads and updates global security policy, OIDC config, and user candidates for auth flows.
+type AuthSettingsRepository interface {
+	ReadSettings(ctx context.Context) (AuthSettingsSnapshot, error)
+	SaveSecurityPolicy(ctx context.Context, requireAdminMFA *bool, maxDevicesPerProtocol *int) error
+	SaveOIDCConfig(ctx context.Context, cfg authmodel.OIDCConfig) error
+	ListOIDCUsers(ctx context.Context) ([]authmodel.OIDCUserCandidate, error)
+	FindUserByID(ctx context.Context, userID string) (authmodel.OIDCUserCandidate, bool, error)
+	RecordAudit(ctx context.Context, actor, action string) error
+}
