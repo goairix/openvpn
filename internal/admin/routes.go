@@ -115,13 +115,12 @@ type app struct {
 	sessionService        *authapp.SessionService
 	mfaService            *authapp.MFAService
 	mfaHandler            *authhandler.MFAHandler
+	oidcHandler           *authhandler.OIDCHandler
 	auditHandler          *obshandler.AuditHandler
 	alertService          *obsapp.AlertService
 	alertHandler          *obshandler.AlertHandler
 	historyMetricsService *obsapp.HistoryMetricsService
 	historyMetricsHandler *obshandler.HistoryMetricsHandler
-	oidcClient            *auth.OIDCClient
-	oidcUsedStates        map[string]int64
 	notifier              *notify.Dispatcher
 	last                  publish.Result
 	limiter               *loginLimiter
@@ -152,18 +151,32 @@ func New(options Options) *app {
 		mfaRepo = authrepo.NewMFARepository(ms)
 	}
 	authSettingsRepo := authrepo.NewAuthSettingsRepository(committer, options.DB, options.Directory)
+	authPolicySvc := authservice.NewMFAPolicyService()
 	mfaSvc := authapp.NewMFAService(
 		mfaRepo,
 		authSettingsRepo,
 		committer,
 		authadapter.NewTOTPAdapter(),
-		authservice.NewMFAPolicyService(),
+		authPolicySvc,
 		limiter,
 		sessSvc,
 		cipher,
 		ids,
 		clock,
 	)
+	mfaHandler := authhandler.NewMFAHandler(mfaSvc, options.SecureCookie)
+	oidcSvc := authapp.NewOIDCService(
+		authSettingsRepo,
+		committer,
+		authadapter.NewOIDCAdapter(oidcClient),
+		authPolicySvc,
+		sessSvc,
+		mfaSvc,
+		cipher,
+		ids,
+		clock,
+	)
+	oidcHandler := authhandler.NewOIDCHandler(oidcSvc, mfaHandler, options.SecureCookie)
 
 	auditSvc := obsapp.NewAuditService(obsrepo.NewAuditRepository(options.DB), obsservice.NewAuditFormatter())
 	alertSvc := obsapp.NewAlertService(
@@ -180,11 +193,11 @@ func New(options Options) *app {
 		mux:            http.NewServeMux(),
 		sessionService: sessSvc,
 		mfaService:     mfaSvc,
-		mfaHandler:     authhandler.NewMFAHandler(mfaSvc, options.SecureCookie),
+		mfaHandler:     mfaHandler,
+		oidcHandler:    oidcHandler,
 		auditHandler:   obshandler.NewAuditHandler(auditSvc),
 		alertService:   alertSvc,
 		alertHandler:   obshandler.NewAlertHandler(alertSvc),
-		oidcClient:     oidcClient,
 		notifier:       notifier,
 		limiter:        limiter,
 	}
