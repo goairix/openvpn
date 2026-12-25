@@ -306,6 +306,7 @@ export function OverviewPage({ page }: { page: PageInfo }) {
               <span>网络</span>
             </span>
           }
+          extra={Interfaces.Source === 'gateway' ? <Tag color="blue">网关侧</Tag> : undefined}
         >
           <div className="overview-net-body">
             {Network.Available ? (
@@ -352,7 +353,12 @@ export function OverviewPage({ page }: { page: PageInfo }) {
                 <span>网络接口</span>
               </span>
             }
-            extra={<span className="count">{Interfaces.Items.length} 个</span>}
+            extra={
+              <Space size={6}>
+                {Interfaces.Source === 'gateway' && <Tag color="blue">网关侧</Tag>}
+                <span className="count">{Interfaces.Items.length} 个</span>
+              </Space>
+            }
           >
             {(Interfaces.PublicHost || primaryIPv4 || primaryIPv6) && (
               <div className="overview-endpoint-strip">

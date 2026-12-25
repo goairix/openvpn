@@ -898,6 +898,7 @@ export type SystemOverview = {
     Network: NetworkOverview
   }
   Interfaces: {
+    Source?: 'gateway' | 'local' | string
     PublicHost?: string
     Items: NetworkInterfaceItem[]
   }

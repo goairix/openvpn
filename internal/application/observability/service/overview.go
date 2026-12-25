@@ -14,19 +14,31 @@ import (
 type OverviewService struct {
 	host     obsport.HostMetricsReader
 	platform obsport.PlatformOverviewSource
+	gwNet    obsport.GatewayNetMetricsReader
 	clock    sharedport.Clock
 }
 
-// NewOverviewService constructs an OverviewService.
+// NewOverviewService constructs an OverviewService. gwNet may be nil.
 func NewOverviewService(
 	host obsport.HostMetricsReader,
 	platform obsport.PlatformOverviewSource,
+	gwNet obsport.GatewayNetMetricsReader,
 	clock sharedport.Clock,
 ) *OverviewService {
 	return &OverviewService{
 		host:     host,
 		platform: platform,
+		gwNet:    gwNet,
 		clock:    clock,
+	}
+}
+
+func isContainerDeployMode(mode string) bool {
+	switch mode {
+	case "kubernetes", "docker", "podman", "container":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -53,6 +65,19 @@ func (s *OverviewService) Read(ctx context.Context, actor idmodel.User, canPubli
 			return obsmodel.SystemOverview{}, err
 		}
 		platSnap = snap
+	}
+
+	// In split-container deployments (Docker/K8s), admin runs in an isolated netns and only sees its own bridge NIC.
+	// Fetch live VPN interfaces & throughput from openvpn-gateway over gateway.sock when authorized.
+	if s.gwNet != nil && isContainerDeployMode(hostSnap.Host.DeployMode) && (platSnap.CanDiagnose || platSnap.CanPublish) {
+		gwCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		overlay, err := s.gwNet.ReadGatewayNetwork(gwCtx)
+		cancel()
+		if err == nil && (len(overlay.Interfaces) > 0 || overlay.Network.Available) {
+			hostSnap.Resources.Network = overlay.Network
+			hostSnap.Interfaces.Items = overlay.Interfaces
+			hostSnap.Interfaces.Source = "gateway"
+		}
 	}
 
 	if platSnap.PublicHost != "" {

@@ -136,6 +136,43 @@ func (c *Collector) RunLoop(ctx context.Context) {
 	}
 }
 
+// RunNetworkLoop periodically samples only network interface counters so gateway rates and peaks stay warm
+// without incurring full host/runtime memory sampling overhead.
+func (c *Collector) RunNetworkLoop(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			_, _ = c.ReadNetwork(ctx)
+		}
+	}
+}
+
+// ReadNetwork captures only network throughput and active interfaces in the current network namespace.
+func (c *Collector) ReadNetwork(_ context.Context) (obsmodel.NetworkOverview, []obsmodel.NetworkInterfaceItem) {
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.initialized {
+		if counters, ok := readNetDevCounters(); ok {
+			c.lastNet = counters
+			c.lastNetAt = now
+		}
+		c.initialized = true
+	}
+
+	shouldUpdateDeltas := c.lastNetAt.IsZero() || now.Sub(c.lastNetAt) >= 800*time.Millisecond
+	counters, hasCounters := readNetDevCounters()
+	return c.buildNetworkSnapshot(now, counters, hasCounters, shouldUpdateDeltas)
+}
+
 // Read captures a consistent HostSnapshot and updates rolling rate/peak/average metrics.
 func (c *Collector) Read(_ context.Context) (obsmodel.HostSnapshot, error) {
 	now := time.Now()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
 	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
@@ -75,6 +76,9 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	dnsSrv.Register(mux)
 	ipsecRt.Register(mux)
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
+	netCollector := sysmetrics.NewCollector(instanceDir)
+	gatewayruntime.RegisterNetMetrics(mux, netCollector)
+	go netCollector.RunNetworkLoop(ctx)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)
 

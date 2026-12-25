@@ -127,8 +127,15 @@ type NetworkOverview struct {
 	PeakTxBytesRate float64 `json:"PeakTxBytesRate"`
 }
 
+// GatewayNetworkOverlay holds live network throughput and interfaces sampled from the gateway namespace.
+type GatewayNetworkOverlay struct {
+	Network    NetworkOverview        `json:"Network"`
+	Interfaces []NetworkInterfaceItem `json:"Interfaces"`
+}
+
 // NetworkInterfacesOverview lists host and VPN tunnel network interfaces along with configured external endpoint.
 type NetworkInterfacesOverview struct {
+	Source     string                 `json:"Source,omitempty"` // "gateway" when fetched from gateway netns, otherwise local
 	PublicHost string                 `json:"PublicHost,omitempty"`
 	Items      []NetworkInterfaceItem `json:"Items"`
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
+	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
 	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
@@ -244,6 +245,19 @@ func ProvideHostMetricsReader(c *sysmetrics.Collector) obsport.HostMetricsReader
 	return c
 }
 
+type gatewayNetMetricsAdapter struct {
+	gw *dataplane.Client
+}
+
+func (a gatewayNetMetricsAdapter) ReadGatewayNetwork(ctx context.Context) (obsmodel.GatewayNetworkOverlay, error) {
+	return gatewayruntime.ReadNetMetrics(ctx, a.gw)
+}
+
+// ProvideGatewayNetMetricsReader binds the gateway Unix socket client to obsport.GatewayNetMetricsReader.
+func ProvideGatewayNetMetricsReader(gw *dataplane.Client) obsport.GatewayNetMetricsReader {
+	return gatewayNetMetricsAdapter{gw: gw}
+}
+
 // ProvidePlatformOverviewSource constructs the RBAC-clipped platform service overview adapter.
 func ProvidePlatformOverviewSource(
 	committer *uow.PolicyCommitter,
@@ -302,6 +316,7 @@ var ObservabilityModuleSet = wire.NewSet(
 	obshandler.NewBackupHandler,
 	ProvideHostMetricsCollector,
 	ProvideHostMetricsReader,
+	ProvideGatewayNetMetricsReader,
 	ProvidePlatformOverviewSource,
 	obsapp.NewOverviewService,
 	obshandler.NewOverviewHandler,
