@@ -111,7 +111,8 @@ export function OverviewPage() {
           </div>
           <div className="overview-hero-identity">
             <div className="overview-hero-title-row">
-              <h1>{Host.Hostname}</h1>
+              <h1>GoAirix OpenVPN</h1>
+              {Host.Hostname && <span className="overview-host-badge">{Host.Hostname}</span>}
             </div>
             <div className="overview-hero-subtitle">
               {[Host.OS, Host.Kernel, Host.Arch].filter(Boolean).join(' · ')}
@@ -132,7 +133,7 @@ export function OverviewPage() {
         <div className="overview-hero-right">
           <div className="overview-hero-kpis">
             <div className="overview-hero-kpi">
-              <small>GoAirix</small>
+              <small>GoAirix OpenVPN</small>
               <strong>{versionText}</strong>
             </div>
             <div className="overview-hero-kpi">
@@ -381,7 +382,7 @@ export function OverviewPage() {
             <header className="overview-card-head">
               <span className="overview-card-title">
                 <Icon name="process" />
-                <span>GoAirix 进程</span>
+                <span>GoAirix OpenVPN 进程</span>
               </span>
               <span className="overview-card-extra overview-mono">
                 {Process.Platform} · {Process.GoVersion}
