@@ -15,10 +15,11 @@
 
 | 用途 | 端口 |
 | --- | --- |
-| 个人门户和管理端 | TCP 443 |
+| 个人门户、管理端与 ZTNA | TCP 443 |
 | OpenVPN | UDP 1194；切换 TCP 时放行 TCP 1194 |
 | WireGuard 个人客户端、普通节点 | UDP 51820 |
 | WireGuard 地址映射节点 | UDP 52000–52199，仅使用地址映射时需要 |
+| 原生 IPsec / IKEv2 | UDP 500、UDP 4500，仅启用 IPsec 时需要 |
 
 Compose 同时发布 OpenVPN 的 TCP/UDP 端口；实际仅配置的协议监听。端口必须同时满足 Compose、管理页面、云安全组/服务器防火墙三处配置。Docker 发布端口可能绕过部分主机防火墙前端规则，来源限制应结合云安全组和 Docker 转发链规则核验。
 
@@ -123,10 +124,11 @@ docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```
 
-默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。若访问 Docker Hub、Go 模块代理、npm 或 Debian 软件源不畅，可使用受信任的镜像源并不要禁用 TLS 校验：
+默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。构建阶段会通过 `-ldflags` 自动将版本号、Git Commit（仅从 `.git/HEAD` 与 refs 只读解析，不引入 `.git/config` 或 `.git/objects`，也不会进入最终运行镜像）及 UTC 构建时间打入 `openvpn-admin` 与 `openvpn-gateway` 二进制中；CI 或源码压缩包构建也可在 `.env` 或 `--build-arg` 中显式指定 `BUILD_VERSION`、`BUILD_COMMIT`、`BUILD_TIME`。若访问 Docker Hub、Go 模块代理、npm 或 Debian 软件源不畅，可使用受信任的镜像源并不要禁用 TLS 校验：
 
 - 基础镜像：Dockerfile 支持通过 `--build-arg` 替换 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE`，例如 `docker compose build --build-arg GO_IMAGE=registry.example.com/golang:1.26.10`。
 - 依赖源：支持在 `.env`（或 `--build-arg`）中配置 `GOPROXY`（如 `https://goproxy.cn,direct`）、`NPM_REGISTRY`（如 `https://registry.npmmirror.com`）和 `APT_MIRROR`（如 `http://mirrors.aliyun.com`，因 `ca-certificates` 尚待该步骤安装，需使用 `http://`，APT 仍通过 Debian 密钥环校验包签名）。
+- 版本与运行概览核验：构建启动后，可执行 `docker compose exec admin openvpn-admin version` 与 `docker compose exec gateway openvpn-gateway version` 核对构建元信息。登录管理端首页 **「运行概览」** 时，系统会自动识别为 `Docker 容器` 环境，并通过共享 `gateway.sock`（只读 `/net-metrics`）采集展示 **网关侧** 的真实网络接口（`eth0`、`tun-vpn`、`wg-vpn`、`xfrm-vpn` 等）及实时 VPN 流量。
 
 以下以 `vpn.example.com` 为例，替换为实际域名后打开：
 
@@ -157,9 +159,11 @@ docker compose ps
 ```bash
 docker compose ps
 docker compose logs --tail=100 admin gateway
+docker compose exec admin openvpn-admin version
+docker compose exec gateway openvpn-gateway version
 docker compose exec admin healthcheck.py admin
 docker compose exec gateway healthcheck.py gateway
-docker compose exec gateway supervisorctl -c /etc/openvpn-supervisord.conf status openvpn
+docker compose exec gateway supervisorctl -c /etc/openvpn-supervisord.conf status
 docker compose restart
 docker compose up -d --wait --wait-timeout 180
 ```
@@ -230,9 +234,12 @@ docker compose up -d --wait --wait-timeout 180
 
 证书续期：替换 `secrets/tls.crt` 和 `secrets/tls.key` 后执行 `docker compose restart admin`（`openvpn-admin` 原生部署也支持证书文件热加载，无需重启；Docker 部署因 `admin` 重启保留数据库持久化会话，重启同样不会导致在线用户掉线），再核验证书有效期；无需重启网关或重建 VPN 凭证。
 
-## 7. 企业高级特性部署补充（IPv6 / 加密灾备 / 多网关 mTLS / CLI）
+## 7. 企业高级特性部署补充（IPv6 / 私有 DNS / ZTNA / IPsec / 加密灾备 / 多网关 mTLS）
 
 - **启用 IPv6 双栈**：在宿主机已开启 IPv6 且网络支持的情况下，可在 `compose.override.yaml` 为 `gateway` 补充 `sysctls`（`net.ipv6.conf.all.disable_ipv6: "0"` 与 `net.ipv6.conf.all.forwarding: "1"`），随后在管理端 OpenVPN / WireGuard 配置页填写 ULA/GUA `/48`–`/96` 隧道地址池即可启用双栈 `table inet` 访问控制与 `ifconfig-ipv6` / `AllowedIPs` 推送。
+- **网关内置私有 DNS 代理与无客户端 ZTNA**：在 **「安全与告警 → 私有 DNS 代理」** 开启网关隧道口 `:53` 权限感知 Split-Horizon DNS 解析与查询审计；在 **「无客户端应用（ZTNA）」** 发布内网 HTTP/HTTPS/WebSocket 应用，用户无需安装 VPN 客户端即可通过 `https://<域名>/ztna/<app-id>/...` 受控访问。
+- **WireGuard PQ-PSK、WG-over-TLS 443 与受控出口 / 站点互联**：在 **「WireGuard 配置」** 可为 Peer 一键轮换抗量子预共享密钥并启用 443 WebSocket 抗封锁中继（配合 `openvpn-sync tunnel` 使用）；在 **「安全与告警 → 出口节点（Exit Node）」** 与 **「接入节点 → 站点互联」** 可按需开启固定公网出口和受控 Site-to-Site 策略。
+- **原生 IPsec / IKEv2**：网关镜像已预装 strongSwan `charon` / `swanctl` 并映射 `500/udp` 与 `4500/udp`，在 **「VPN 配置 → 原生 IPsec / IKEv2」** 启用后即可在个人门户导出 Apple `.mobileconfig` 或 Windows PowerShell 配置脚本（需宿主机内核支持 `xfrm_interface`）。
 - **平台内置加密备份与离线校验**：在管理端 **「网关集群 → 加密备份与灾备」** 可配置定时本地或 S3 兼容对象存储（MinIO / R2 / OSS）的 **Argon2id + AES-256-GCM** 加密归档（`.ovpnbackup`）。离线校验或恢复命令：
   ```bash
   docker compose exec admin openvpn-admin restore \
@@ -248,7 +255,7 @@ docker compose up -d --wait --wait-timeout 180
     -mtls-key /etc/openvpn-gateway/gateway.key \
     tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management vpn-edge.example.com
   ```
-- **个人同步 CLI（`openvpn-sync`）与企业身份集成**：用户在个人门户签发 `gax_me_*` 个人同步令牌后，可通过 `openvpn-sync sync -server https://vpn.example.com -protocol all` 自动同步双协议配置；超级管理员可在 **「企业目录」** 配置 LDAP、飞书/企微/钉钉或 **SCIM 2.0（`/scim/v2/*`）**，并在 **「安全策略」** 开启 OIDC、Syslog RFC 5424 外发与 Service Account API 令牌（`/api/openapi.json`）。
+- **个人同步 CLI（`openvpn-sync`）与企业身份集成**：用户在个人门户签发 `gax_me_*` 个人同步令牌后，可通过 `openvpn-sync sync`、`probe`（多网关测速）、`tunnel`（WG-over-TLS 中继）和 `check` 管理连接；超级管理员可在 **「身份集成」** 配置 LDAP、飞书/企微/钉钉或 **SCIM 2.0（`/scim/v2/*`）**，并在 **「安全与告警」** 开启 OIDC、Syslog RFC 5424 外发与 Service Account API 令牌（`/api/openapi.json`）。
 
 ## 权限与实现边界
 

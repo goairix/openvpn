@@ -1,6 +1,6 @@
 # GoAirix OpenVPN 部署与运维手册
 
-文档日期：2026-11-13。适用于本仓库当前实现：Go 管理后台、React 管理界面、单台 Linux 网关、单个 OpenVPN Community 2.6 实例及可选 WireGuard 实例。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
+文档更新日期：2026-12-25（适用版本 **v1.4.0**）。适用于本仓库当前实现：Go 管理后台（4 层 DDD + SQLite WAL / PostgreSQL）、React 管理界面与运行概览仪表盘、单台 Linux 网关（OpenVPN Community 2.6 + 可选 WireGuard / 原生 IPsec IKEv2 + 私有 DNS 代理 + 无客户端 ZTNA），并可按需扩展多台远程 TLS 1.3 mTLS 网关节点。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
 
 本文示例域名、地址、版本号均需按实际环境替换。Linux 安装、服务操作和备份命令在目标服务器的 root Bash 中执行；编译命令在源码根目录以普通用户执行。除明确标注外，不在正在运行的生产服务器上执行测试环境命令。
 
@@ -80,17 +80,22 @@ npm --version
 set -euo pipefail
 TARGET_ARCH=amd64
 RELEASE_ID=$(git rev-parse --short=12 HEAD)
+COMMIT_SHORT=$(git rev-parse --short HEAD)
+BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+BUILD_PKG=github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo
+LDFLAGS="-s -w -X ${BUILD_PKG}.Commit=${COMMIT_SHORT} -X ${BUILD_PKG}.BuildTime=${BUILD_TIME}"
 RELEASE_DIR="release/openvpn-management-${RELEASE_ID}-linux-${TARGET_ARCH}"
 
 go test ./...
 go vet ./...
-go build ./cmd/openvpn-admin ./cmd/openvpn-gateway
+go build ./cmd/openvpn-admin ./cmd/openvpn-gateway ./cmd/openvpn-sync
 npm --prefix web ci
 npm --prefix web run build
 
 mkdir -p "$RELEASE_DIR/bin" "$RELEASE_DIR/web" "$RELEASE_DIR/systemd" "$RELEASE_DIR/docs"
-CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-admin" ./cmd/openvpn-admin
-CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-gateway" ./cmd/openvpn-gateway
+CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$RELEASE_DIR/bin/openvpn-admin" ./cmd/openvpn-admin
+CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$RELEASE_DIR/bin/openvpn-gateway" ./cmd/openvpn-gateway
+CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-sync" ./cmd/openvpn-sync
 cp -R web/dist/. "$RELEASE_DIR/web/"
 cp deploy/linux/*.service "$RELEASE_DIR/systemd/"
 cp LICENSE "$RELEASE_DIR/LICENSE"
@@ -100,6 +105,8 @@ git rev-parse HEAD > "$RELEASE_DIR/REVISION"
 tar -C release -czf "${RELEASE_DIR}.tar.gz" "$(basename "$RELEASE_DIR")"
 (cd release && shasum -a 256 "$(basename "$RELEASE_DIR").tar.gz" > "$(basename "$RELEASE_DIR").tar.gz.sha256")
 ```
+
+本地快速编译也可直接使用 `make build`（自动通过 `-ldflags` 注入当前 Git Commit 与 UTC 构建时间）；部署后可执行 `openvpn-admin version` 与 `openvpn-gateway version` 核对打入二进制的版本、提交、构建时间、Go 版本及平台信息。
 
 跨平台编译成功不等于目标服务器验收通过。涉及并发实现时补跑受影响包的 `go test -race`；网关变更还需在隔离 Linux 环境执行：
 
@@ -207,7 +214,7 @@ sysctl -p /etc/sysctl.d/90-openvpn-management.conf
 
 ### 4.1 SQLite（默认）
 
-仓库单元使用 `/var/lib/openvpn-admin/openvpn.db`，systemd 创建状态目录并交给 `openvpn-admin`。仅运行一个管理服务实例。不要直接修改业务表，也不要单独拷贝正在写入的 `.db` 文件作为完整备份。
+仓库单元使用 `/var/lib/openvpn-admin/openvpn.db`，systemd 创建状态目录并交给 `openvpn-admin`。服务启动时自动启用 **WAL 模式（`journal_mode=WAL`、`synchronous=NORMAL`）** 与并发安全连接器以保障读写并发稳定性。仅运行一个管理服务实例；不要直接修改业务表，也不要在服务运行时单独拷贝 `.db` 文件（忽略 `-wal`/`-shm`）作为完整备份。
 
 ### 4.2 PostgreSQL
 
@@ -253,10 +260,10 @@ systemctl status openvpn-gateway.service openvpn-admin.service openvpn-managed.s
 
 首次还没有 `/var/lib/openvpn-management/server.conf` 时，`openvpn-managed` 会因条件不满足跳过启动，这是预期行为。先登录管理端发布 VPN 配置；发布过程会启动 OpenVPN。完成配置后，三个服务应均处于 active。
 
-- 管理入口：`https://vpn-admin.example.com:8443/admin`。
+- 管理入口：`https://vpn-admin.example.com:8443/admin`（登录后默认进入「运行概览」首页，展示宿主机资源、网卡流量、服务健康及部署模式）。
 - 个人入口：`https://vpn-admin.example.com:8443/`。
 - 选择“本地账号”，使用 `admin` 和初始密码登录管理端。
-- 两端账号共用、登录 token 独立；登录个人端不会自动登录管理端，服务重启后需要重新登录。
+- 两端账号共用、登录会话独立（会话令牌以 SHA-256 哈希持久化保存在数据库 `sessions` 表中，重启 `openvpn-admin` 不会丢失有效登录会话）；登录个人端不会自动登录管理端。
 
 ### 5.1 发布 VPN 配置
 
@@ -332,9 +339,12 @@ curl --fail --silent --show-error https://vpn-admin.example.com:8443/ -o /dev/nu
 生产检查不使用 `curl -k`。自建 CA 用 `--cacert` 指定受信任 CA。HTTPS 首页返回 200 仅证明静态服务可用，还需检查网关：
 
 ```bash
+/usr/local/bin/openvpn-admin version
+/usr/local/bin/openvpn-gateway version
 curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/ready
 curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/policy | jq '.Status'
 curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/sessions | jq '.Sessions'
+curl --fail --silent --show-error --unix-socket /run/openvpn-management/gateway.sock http://gateway/net-metrics | jq '{Network, InterfaceCount: (.Interfaces | length)}'
 nft list table inet openvpn_management
 ```
 
@@ -379,7 +389,7 @@ df -h /var/lib/openvpn-admin /var/lib/openvpn-management
 journalctl --disk-usage
 ```
 
-网关周期刷新 CRL，但这不等于自动续期 VPN 服务端证书或 CA。不要直接删除 `pki.json` 触发重建，否则现有客户端可能失效。HTTPS 证书更换后重启 `openvpn-admin`，会清空网页登录会话，不需要为此重启 VPN。完整核验、备份和失败恢复步骤见[HTTPS 证书续期](domain-tls.md#6-证书续期与失败恢复)。
+网关周期刷新 CRL，但这不等于自动续期 VPN 服务端证书或 CA。不要直接删除 `pki.json` 触发重建，否则现有客户端可能失效。`openvpn-admin` 支持 HTTPS 证书文件热加载（替换证书与私钥后无需重启，即便重启管理端也会保留数据库持久化会话），且不需要为此重启 VPN。完整核验、备份和失败恢复步骤见[HTTPS 证书续期](domain-tls.md#6-证书续期与失败恢复)。
 
 审计与日志不是同一回事：页面审计用于业务操作追溯，journal 用于进程故障排查。当前没有审计自动归档/清理功能，不能自行删除数据库行；应监控容量并在有验证方案后维护。
 
@@ -499,7 +509,7 @@ pg_restore --dbname='service=openvpn-restore' --no-owner --no-privileges --exit-
 | 普通 LDAP 已有系统可用，新系统失败 | 核对是否同为 `ldap://:389` 且 StartTLS 关闭，再检查绑定密码、完整 Base DN、筛选与字段映射 |
 | LDAP 测试有用户但登录失败 | 先保存并同步；核对登录名映射、同步稳定 ID、账号启用状态，登录页选择 LDAP；绑定账号密码不等于用户密码 |
 | 同名账号重复 | 按本地/LDAP 来源区分，不自动合并；检查授权是否给到了实际登录的账号 |
-| 重启后网页退出登录 | 正常，token 保存在内存中；两个入口分别重新登录 |
+| 网页登录会话失效 | 检查会话是否过期、是否更换数据库或清理了 `sessions` 表；正常重启 `openvpn-admin` 会保留持久化会话。管理端与个人门户使用独立会话，需分别登录 |
 | 磁盘满或数据库写入失败 | 暂停继续变更，保留日志和备份；释放非业务缓存、检查磁盘，不删除 PKI 或随意清理业务表 |
 
 排障常用命令：
@@ -516,13 +526,19 @@ nft list table inet openvpn_management
 
 ## 12. 版本范围与交付记录
 
-平台默认以单网关、单实例为最简部署基线，并已原生支持 **IPv4/IPv6 双栈**、**零信任访问治理（资源组 / 模板 / 条件访问 / 离线 GeoIP / JIT 审批 / Step-Up / 定期复核）**、**数据面可观测与防护（NFLOG 流量审计 / 异常自动隔离 / FQDN 动态资源 / QoS 限速 / `tls-crypt-v2`）**、**多网关 TLS 1.3 mTLS 集群与接入节点 HA**、**内置 Argon2id + AES-256-GCM 定时加密备份与 S3 归档**、**自动化生态（Service Account API 令牌 / OpenAPI 3.1 / Syslog RFC 5424 / `openvpn-sync` CLI）**以及**企业身份生态（飞书 / 企微 / 钉钉目录同步 / SCIM 2.0 / OIDC / Passkeys）**。SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`008` 自动升级表结构（不支持跨数据库引擎自动迁移）。
+平台默认以单网关、单实例为最简部署基线，当前 **v1.4.0** 已原生支持：
+- **三协议与下一代网络**：OpenVPN 2.6（含 `tls-crypt-v2`）、WireGuard（含 Per-Peer PQ-PSK、WG-over-TLS 443 WebSocket 抗封锁中继与重叠网段 `netns` 映射）、原生 IPsec / IKEv2（strongSwan `swanctl` + `xfrm-vpn`）、IPv4/IPv6 双栈、网关内置私有 DNS 代理（`:53` Split-Horizon + DNS 审计）、资源级 ICMP 开关、受控 Exit Node 与 Site-to-Site 站点互联；
+- **无客户端 ZTNA 与零信任治理**：`/ztna/<app-id>/...` 反向代理、资源组 / 模板、条件访问与离线 GeoIP、JIT 临时权限审批、Step-Up 重认证、定期权限复核与策略模拟器；
+- **运行概览与数据面可观测**：管理端运行概览仪表盘（CPU/内存/磁盘/网络/接口/部署环境自动探测、容器模式下网关侧 `/net-metrics` 叠加）、NFLOG 连接级流量审计、异常自动熔断隔离、QoS 限速；
+- **集群高可用、加密灾备与开放生态**：多网关 TLS 1.3 mTLS 集群、接入节点 HA、Argon2id + AES-256-GCM 定时加密备份与 S3 归档、`gax_sa_*` API 令牌 / OpenAPI 3.1 / Syslog RFC 5424 / `openvpn-sync` CLI、以及飞书 / 企微 / 钉钉目录同步 / SCIM 2.0 / OIDC / WebAuthn Passkeys。
 
-本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)，企业级各里程碑规格与实测记录见[企业级演进路线图](../superpowers/specs/2026-12-24-enterprise-evolution-roadmap.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
+SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`009` 自动升级表结构（不支持跨数据库引擎自动迁移）。
 
-每次正式部署应留存：源码提交号、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。文档中的命令需在目标环境核对后执行；历史测试结果不替代生产部署验收。
+本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)，企业级各里程碑规格与实测记录见[企业级演进路线图](../superpowers/specs/2026-12-24-enterprise-evolution-roadmap.md)与 [M6–M8 设计规格](../superpowers/specs/2026-12-25-m8-ztna-and-ipsec-design.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
 
-## 13. 企业高级特性运维补充（M1–M5）
+每次正式部署应留存：源码提交号（`openvpn-admin version` 输出）、构建工具版本、包摘要、服务器架构与 OpenVPN 版本、数据库类型、配置变更、备份位置、验收结果、执行人及时间。文档中的命令需在目标环境核对后执行；历史测试结果不替代生产部署验收。
+
+## 13. 企业高级特性运维补充（M1–M8）
 
 ### 13.1 IPv6 双栈启用
 
@@ -573,9 +589,20 @@ nft list table inet openvpn_management
 
 ### 13.5 企业目录、SCIM 2.0 与 Passkeys
 
-- **云目录同步**：在 **「企业目录 → 飞书 / 企微 / 钉钉目录」** 配置应用凭据（`AppSecret` 经 AES-256-GCM 加密存储）与周期同步，离职停用自动撤权。
-- **SCIM 2.0 自动供号**：在 **「企业目录 → SCIM 2.0 自动供号」** 轮换 `gax_scim_*` Bearer 令牌并启用 `/scim/v2/{Users,Groups,ServiceProviderConfig}`，对接 Okta / Entra ID / Keycloak（严格隔离独立来源，禁止越权操作本地与管理员账号）；常与 **OIDC 单点登录** 配合使用。
+- **云目录同步**：在 **「身份集成 → 飞书 / 企微 / 钉钉目录」** 配置应用凭据（`AppSecret` 经 AES-256-GCM 加密存储）与周期同步，离职停用自动撤权。
+- **SCIM 2.0 自动供号**：在 **「身份集成 → SCIM 2.0 自动供号」** 轮换 `gax_scim_*` Bearer 令牌并启用 `/scim/v2/{Users,Groups,ServiceProviderConfig}`，对接 Okta / Entra ID / Keycloak（严格隔离独立来源，禁止越权操作本地与管理员账号）；常与 **OIDC 单点登录** 配合使用。
 - **WebAuthn / Passkeys**：要求通过 HTTPS 或 `localhost` 访问门户；用户可在个人门户绑定最多 10 把 Passkey / 硬件安全密钥（ES256 / RS256 / EdDSA），登录页支持无密码一键登录。
+
+### 13.6 私有 DNS 代理、WG-over-TLS、Exit Node、ZTNA 与原生 IPsec（M6–M8）
+
+- **网关内置私有 DNS 代理**：在 **「安全与告警 → 私有 DNS 代理」** 启用后，网关在隧道口监听 `:53`，结合当前账号实时授权执行 Split-Horizon 过滤（未授权私有域名返回 `NXDOMAIN`）并将查询写入 `dns_query_logs`（迁移 `009`）。需确保宿主机未有 `systemd-resolved` 等其他服务占用隧道接口的 `53/udp` / `53/tcp`。
+- **WireGuard PQ-PSK 与 WG-over-TLS 443**：在 **「WireGuard 配置」** 可一键轮换每台设备的抗量子预共享密钥（PQ-PSK），并开启 443 WebSocket 抗封锁中继；客户端通过 `openvpn-sync tunnel` 建立本地 UDP→WSS 隧道，或通过 `openvpn-sync probe` 对多网关进行 RTT/MTU 测速选路。
+- **受控出口节点（Exit Node）与站点互联（Site-to-Site）**：在 **「安全与告警 → 出口节点」** 为指定用户/部门/组开放受控公网出口（`nftables` 严格阻断 RFC 1918 / ULA 私网绕过）；在 **「接入节点 → 站点互联」** 声明节点间显式 L3/L4 单向或双向互通策略。
+- **无客户端 ZTNA 应用网关**：在 **「无客户端应用（ZTNA）」** 注册内网 HTTP/HTTPS/WebSocket 应用，复用既有资源授权、TTL、条件访问与 Step-Up 重认证；应用入口挂载于管理端同源路径 `/ztna/<app-id>/...`，无需额外暴露端口。
+- **原生 IPsec / IKEv2（strongSwan）**：
+  - 宿主机需安装 `strongswan-swanctl`、`strongswan-charon`（及标准/扩展插件）并确保内核支持 `xfrm_interface`，防火墙/安全组放行 `UDP 500` 与 `UDP 4500`。
+  - 建议配置 `/etc/strongswan.d/z-openvpn-management.conf` 关闭 strongSwan 自动装路由（`charon { install_routes = no }`），由网关统一管理 `xfrm-vpn` 路由与 `nftables` 授权规则。
+  - 在 **「VPN 配置 → 原生 IPsec / IKEv2」** 启用并发布后，用户可在个人门户导出 Apple `.mobileconfig` 或 Windows PowerShell 配置脚本。
 
 ## 远端内网接入
 
