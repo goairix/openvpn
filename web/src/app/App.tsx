@@ -13,6 +13,9 @@ const PersonalConnectionPage = lazy(() =>
 const AdminLayout = lazy(() =>
   import('@/layout/AdminLayout').then((m) => ({ default: m.AdminLayout })),
 )
+const DocsWikiPage = lazy(() =>
+  import('@/pages/docs/DocsWikiPage').then((m) => ({ default: m.DocsWikiPage })),
+)
 
 const fallback = (
   <div className="loading-panel">
@@ -26,6 +29,9 @@ export function App() {
       <BrowserRouter>
         <Suspense fallback={fallback}>
           <Routes>
+            <Route path="/docs" element={<DocsWikiPage />} />
+            <Route path="/docs/:slug" element={<DocsWikiPage />} />
+            <Route path="/admin/guide" element={<Navigate to="/docs" replace />} />
             <Route
               path="/"
               element={
@@ -42,17 +48,21 @@ export function App() {
                 </SessionProvider>
               }
             >
-              {adminRoutes.map(({ path, Page, ...page }) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    <Suspense fallback={fallback}>
-                      <Page page={page} />
-                    </Suspense>
-                  }
-                />
-              ))}
+              {adminRoutes
+                .filter((route): route is typeof route & { Page: NonNullable<typeof route.Page> } =>
+                  Boolean(route.Page),
+                )
+                .map(({ path, Page, ...page }) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      <Suspense fallback={fallback}>
+                        <Page page={page} />
+                      </Suspense>
+                    }
+                  />
+                ))}
               <Route index element={null} />
               <Route path="*" element={null} />
             </Route>

@@ -64,15 +64,18 @@ function AdminWorkspace() {
   const routes = visibleRoutes(me.User)
   const path = match?.params.page?.toLowerCase()
   const current = routes.find(
-    (route) => route.path === path || (route.legacyPath === path && path !== undefined),
+    (route) =>
+      !route.externalHref &&
+      (route.path === path || (route.legacyPath === path && path !== undefined)),
   )
+  const fallbackRoute = routes.find((route) => !route.externalHref) || routes[0]
   const context = useAdminState()
   const policy = context.data?.Policy
   const { busy, act, error } = useAction()
   const [broken, setBroken] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   if (!current || current.path !== path) {
-    return <Navigate to={'/admin/' + (current || routes[0]).path} replace />
+    return <Navigate to={'/admin/' + (current || fallbackRoute).path} replace />
   }
 
   return (

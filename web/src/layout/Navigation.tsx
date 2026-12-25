@@ -37,6 +37,12 @@ export function Navigation({
   })
   const items: MenuProps['items'] = [...topItems, ...groupItems]
   const onClick: MenuProps['onClick'] = ({ key }) => {
+    const target = routes.find((r) => r.path === key)
+    if (target?.externalHref) {
+      window.open(target.externalHref, '_blank', 'noopener,noreferrer')
+      onNavigate?.()
+      return
+    }
     if (key !== current.path) void navigate('/admin/' + key)
     onNavigate?.()
   }
@@ -44,7 +50,16 @@ export function Navigation({
     .filter((route) => route.placement === 'bottom')
     .map((route) => ({
       key: route.path,
-      label: route.title,
+      label: route.externalHref ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span>{route.title}</span>
+          <span style={{ fontSize: 11, opacity: 0.65 }} aria-hidden="true">
+            ↗
+          </span>
+        </span>
+      ) : (
+        route.title
+      ),
       icon: <Icon name={route.icon} />,
     }))
 

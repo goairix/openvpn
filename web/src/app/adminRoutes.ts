@@ -38,9 +38,6 @@ const WireGuardPage = lazy(() =>
 const AccessNodesPage = lazy(() =>
   import('@/pages/accessNodes/AccessNodesPage').then((m) => ({ default: m.AccessNodesPage })),
 )
-const AdminGuidePage = lazy(() =>
-  import('@/pages/guide/AdminGuidePage').then((m) => ({ default: m.AdminGuidePage })),
-)
 const SecurityPage = lazy(() =>
   import('@/pages/security/SecurityPage').then((m) => ({ default: m.SecurityPage })),
 )
@@ -51,13 +48,14 @@ const GatewaysPage = lazy(() =>
 export type AdminRoute = PageInfo & {
   path: string
   legacyPath?: string
+  externalHref?: string
   module?: Module
   superAdminOnly?: boolean
   requiresAnyModule?: boolean
   placement?: 'top' | 'group' | 'bottom'
   group: string
   icon: Parameters<typeof Icon>[0]['name']
-  Page: ComponentType<{ page: PageInfo }>
+  Page?: ComponentType<{ page: PageInfo }>
 }
 
 export const adminRoutes: AdminRoute[] = [
@@ -182,12 +180,12 @@ export const adminRoutes: AdminRoute[] = [
   },
   {
     path: 'guide',
+    externalHref: '/docs',
     title: '使用文档',
     group: '管理指南',
     placement: 'bottom',
-    description: '管理员专属参考手册：核心概念、配置步骤、安全机制与常见排障。',
+    description: '在新窗口打开公开技术与运维 Wiki 文档（无需登录鉴权）。',
     icon: 'book',
-    Page: AdminGuidePage,
   },
 ]
 
