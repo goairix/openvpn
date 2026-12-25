@@ -15,6 +15,9 @@ RUN npm run build
 
 FROM ${GO_IMAGE} AS backend
 ARG GOPROXY
+ARG BUILD_VERSION
+ARG BUILD_COMMIT
+ARG BUILD_TIME
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 COPY go.mod go.sum ./
@@ -22,8 +25,29 @@ RUN GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY deploy/windows/ deploy/windows/
-RUN go build -trimpath -o /out/openvpn-admin ./cmd/openvpn-admin \
- && go build -trimpath -o /out/openvpn-gateway ./cmd/openvpn-gateway
+COPY LICENSE .git* /tmp/git-meta/
+RUN commit="${BUILD_COMMIT}"; \
+    if [ -z "$commit" ] && [ -f /tmp/git-meta/HEAD ]; then \
+      head_val="$(tr -d '\r\n' < /tmp/git-meta/HEAD)"; \
+      case "$head_val" in \
+        "ref: "*) \
+          ref="${head_val#ref: }"; \
+          if [ -f "/tmp/git-meta/$ref" ]; then \
+            commit="$(tr -d '\r\n' < "/tmp/git-meta/$ref")"; \
+          elif [ -f /tmp/git-meta/packed-refs ]; then \
+            commit="$(awk -v r="$ref" '$2 == r { print $1; exit }' /tmp/git-meta/packed-refs)"; \
+          fi ;; \
+        *) commit="$head_val" ;; \
+      esac; \
+    fi; \
+    commit="$(printf '%s' "$commit" | cut -c1-7)"; \
+    build_time="${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"; \
+    ldflags="-s -w"; \
+    if [ -n "${BUILD_VERSION}" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Version=${BUILD_VERSION}"; fi; \
+    if [ -n "$commit" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Commit=${commit}"; fi; \
+    if [ -n "$build_time" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.BuildTime=${build_time}"; fi; \
+    go build -trimpath -ldflags "$ldflags" -o /out/openvpn-admin ./cmd/openvpn-admin \
+ && go build -trimpath -ldflags "$ldflags" -o /out/openvpn-gateway ./cmd/openvpn-gateway
 
 FROM ${RUNTIME_IMAGE}
 ARG APT_MIRROR

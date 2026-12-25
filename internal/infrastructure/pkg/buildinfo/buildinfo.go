@@ -2,6 +2,8 @@
 package buildinfo
 
 import (
+	"fmt"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -17,11 +19,13 @@ var (
 // StartedAt records when the current process started in UTC.
 var StartedAt = time.Now().UTC()
 
-// Info holds resolved version, commit, build timestamp, and process start time.
+// Info holds resolved version, commit, build timestamp, Go toolchain, platform, and start time.
 type Info struct {
 	Version   string
 	Commit    string
 	BuildTime string
+	GoVersion string
+	Platform  string
 	StartedAt time.Time
 }
 
@@ -58,6 +62,27 @@ func Snapshot() Info {
 		Version:   ver,
 		Commit:    commit,
 		BuildTime: built,
+		GoVersion: runtime.Version(),
+		Platform:  runtime.GOOS + "/" + runtime.GOARCH,
 		StartedAt: StartedAt,
 	}
+}
+
+// FormatLine formats a single-line human-readable version summary for CLI output.
+func FormatLine(binaryName string) string {
+	info := Snapshot()
+	ver := info.Version
+	if ver != "" && !strings.HasPrefix(ver, "v") && ver != "dev" {
+		ver = "v" + ver
+	}
+	commit := info.Commit
+	if commit == "" {
+		commit = "unknown"
+	}
+	built := info.BuildTime
+	if built == "" {
+		built = "unknown"
+	}
+	return fmt.Sprintf("%s %s (commit=%s, built=%s, go=%s, platform=%s)",
+		binaryName, ver, commit, built, info.GoVersion, info.Platform)
 }

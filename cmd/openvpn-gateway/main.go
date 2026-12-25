@@ -9,13 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 )
 
 // wireGuardInterface is the main WireGuard interface in the gateway firewall.
 const wireGuardInterface = "wg-vpn"
 
-const usage = "usage: openvpn-gateway serve [--mtls-listen ADDR --mtls-ca FILE --mtls-cert FILE --mtls-key FILE] IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN]"
+const usage = "usage: openvpn-gateway serve [--mtls-listen ADDR --mtls-ca FILE --mtls-cert FILE --mtls-key FILE] IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN] | version"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -29,6 +30,9 @@ func run(args []string) error {
 		return errors.New(usage)
 	}
 	switch args[0] {
+	case "version", "-version", "--version":
+		fmt.Println(buildinfo.FormatLine("openvpn-gateway"))
+		return nil
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 		mtlsCfg := gateway.MTLSConfig{
