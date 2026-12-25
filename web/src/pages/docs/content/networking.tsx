@@ -276,6 +276,15 @@ export const nodesRoutingArticle: WikiArticle = {
             局域网内，请在创建资源时保持默认「公网网关（直接可达）」。
           </p>
         </WikiCallout>
+        <WikiCallout tone="info" title="区分「接入节点」与「网关集群」">
+          <p>
+            <strong>接入节点</strong>用于把<strong>无公网 IP 的内网</strong>（如家庭 PVE
+            LXC、办公机房路由器）作为客户端主动连上云端网关；而「集群与灾备 →{' '}
+            <strong>网关集群</strong>」用于由 1 个主控后台统一管多台
+            <strong>有公网 IP 的 VPN 网关服务器</strong>（多地域接入/高可用），详细区别见
+            「集群监控与灾备」。
+          </p>
+        </WikiCallout>
         <WikiFigure
           src="/docs-images/access-nodes.jpg"
           alt="接入节点与 Site HA 界面"

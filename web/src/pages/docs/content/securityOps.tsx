@@ -1,4 +1,5 @@
 import {
+  WikiCallout,
   WikiCode,
   WikiCodeBlock,
   WikiFigure,
@@ -230,45 +231,155 @@ export const clusterOpsArticle: WikiArticle = {
   slug: 'cluster-ops',
   category: '运维与操作',
   navTitle: '集群监控与灾备',
-  title: '多网关 mTLS 集群、流量异常监控、加密灾备与 CLI 手册',
+  title: '网关集群原理、多网关 mTLS 接入、流量监控与灾备手册',
   summary:
-    '涵盖多网关边缘节点注册启动、NFLOG 流量与安全异常处置、Argon2id+AES-256-GCM 加密备份离线恢复演练，以及 openvpn-sync CLI 全命令速查。',
-  audience: 'SRE / 安全运营工程师',
-  readMinutes: 8,
-  keywords: ['集群', 'mTLS', 'NFLOG', '安全异常', '加密备份', 'restore', 'OpenAPI', 'openvpn-sync'],
+    '彻底讲清「网关集群」的定位以及与「接入节点」的本质区别，涵盖单机何时需要集群、多地域 mTLS 边缘网关接入步骤、NFLOG 流量异常处置、加密灾备恢复与 CLI 手册。',
+  audience: 'SRE / 网络架构师 / 安全运营工程师',
+  readMinutes: 9,
+  keywords: [
+    '网关集群',
+    '接入节点区别',
+    '集群',
+    'mTLS',
+    '多地域',
+    'NFLOG',
+    '安全异常',
+    '加密备份',
+    'restore',
+    'OpenAPI',
+    'openvpn-sync',
+  ],
   headings: [
-    { id: 'mtls-ops', title: '1. 多网关 mTLS 边缘节点接入操作', level: 2 },
-    { id: 'nflog-ops', title: '2. NFLOG 流量审计与异常自动隔离处置', level: 2 },
-    { id: 'backup-restore', title: '3. 加密灾备与 openvpn-admin restore 恢复演练', level: 2 },
-    { id: 'cli-ref', title: '4. Service Account API 与 openvpn-sync CLI 全命令', level: 2 },
+    { id: 'cluster-concept', title: '1. 什么是网关集群？与「接入节点」有何区别', level: 2 },
+    { id: 'mtls-ops', title: '2. 多网关 mTLS 边缘节点接入实操步骤', level: 2 },
+    { id: 'nflog-ops', title: '3. NFLOG 流量审计与异常自动隔离处置', level: 2 },
+    { id: 'backup-restore', title: '4. 加密灾备与 openvpn-admin restore 恢复演练', level: 2 },
+    { id: 'cli-ref', title: '5. Service Account API 与 openvpn-sync CLI 全命令', level: 2 },
   ],
   render: () => (
     <>
-      <WikiSection id="mtls-ops" title="1. 多网关 mTLS 边缘节点接入操作">
+      <WikiSection id="cluster-concept" title="1. 什么是网关集群？与「接入节点」有何区别">
+        <p>
+          一句话理解：<strong>网关集群</strong>就是<strong>只保留 1 个管理后台</strong>（
+          <WikiCode>openvpn-admin</WikiCode> + 1 份数据库），同时远程统一管控
+          <strong>多台拥有公网 IP 的 VPN 网关服务器</strong>（多台{' '}
+          <WikiCode>openvpn-gateway</WikiCode>
+          ）。例如上海阿里云放一台、新加坡放一台，或者同机房放两台做主备——你平时只需要登录主控后台管理账号和权限，系统会自动把同一份授权策略并发同步到集群里的每一台网关。
+        </p>
+
+        <WikiCallout tone="info" title="单台服务器部署需要配置集群吗？">
+          <p>
+            <strong>不需要。</strong>
+            单机部署时，管理后台与本机 <WikiCode>openvpn-gateway</WikiCode> 默认已通过本地 Unix
+            Socket（<WikiCode>Transport = unix</WikiCode>）组成 <WikiCode>default</WikiCode>{' '}
+            默认网关直接工作，无需任何额外配置。只有在你需要<strong>多地域就近接入</strong>、
+            <strong>多台公网网关高可用防单点</strong>，或<strong>多云/多 VPC 统一管控</strong>
+            时，才需要向集群注册远程网关。
+          </p>
+        </WikiCallout>
+
+        <WikiTable
+          columns={['对比维度', '网关集群（集群与灾备菜单）', '接入节点（接入节点菜单）']}
+          rows={[
+            [
+              <strong>是否有公网 IP</strong>,
+              '有公网 IP（多台云服务器，如上海 + 新加坡）',
+              '通常无公网 IP（躲在家庭宽带 / 办公路由器后）',
+            ],
+            [
+              <strong>远端跑什么程序</strong>,
+              'openvpn-gateway 服务端（不装后台和数据库）',
+              '普通 WireGuard / OpenVPN 客户端',
+            ],
+            [
+              <strong>连接方向</strong>,
+              '员工/客户端直接连它；主控端经 TLS 1.3 mTLS (:9443) 主动给它推策略',
+              '节点主动拨号连上云端网关，作为隧道一端桥接内网',
+            ],
+            [
+              <strong>解决什么问题</strong>,
+              '多地域加速、多云 VPC 直连、公网入口高可用',
+              '把无公网 IP 的私网（如家庭 PVE 192.168.10.0/24、工厂机房）接进来',
+            ],
+          ]}
+        />
+
+        <WikiTable
+          columns={['集群核心概念', '含义与作用']}
+          rows={[
+            [
+              <strong>本机默认网关（unix）</strong>,
+              '与 openvpn-admin 同机部署的数据面，通过本机 Unix Socket 通信，开箱即用、不可删除',
+            ],
+            [
+              <strong>网关组（Gateway Group）</strong>,
+              '按地域或用途给网关分组（如「华东区」「新加坡区」），标明主备（active_standby）或多活（active_active）模式',
+            ],
+            [
+              <strong>远程网关节点（mtls）</strong>,
+              '填写远端服务器的控制端点（如 https://<远端IP>:9443）和对外入口域名 PublicHost；远端只需运行单个 openvpn-gateway 进程',
+            ],
+            [
+              <strong>一次性 mTLS 凭证包</strong>,
+              '控制面用独立管理平面 CA 签发的双向认证证书（mtls-ca.crt / gateway.crt / gateway.key）；下发策略、同步撤权均受 TLS 1.3 双向认证保护',
+            ],
+          ]}
+        />
+
+        <p>
+          <strong>运行机制：</strong>
+          每次在主控后台增删授权或撤权时，控制面会将新版本策略快照<strong>并发扇出</strong>
+          至所有已启用的集群网关，并在「集群与灾备」页面逐台展示每台网关的实际生效版本号与健康状态（单台故障仅标红降级，不影响其余健康网关）。终端用户可执行{' '}
+          <WikiCode>openvpn-sync probe</WikiCode> 对集群内全部网关自动测速，择优连接最低延迟入口。
+        </p>
+      </WikiSection>
+
+      <WikiSection id="mtls-ops" title="2. 多网关 mTLS 边缘节点接入实操步骤">
         <ol>
-          <li>确认控制面已配置静态加密主密钥（用于保护独立管理平面 mTLS CA 私钥）。</li>
           <li>
-            在「系统配置 → 集群与灾备」创建网关组并注册远程边缘网关，下载一次性 mTLS 凭证包（含{' '}
-            <WikiCode>mtls-ca.crt</WikiCode>、<WikiCode>gateway.crt</WikiCode>、
-            <WikiCode>gateway.key</WikiCode>）。
+            <strong>主控端开启静态加密主密钥</strong>：确保主控端已配置{' '}
+            <WikiCode>-encryption-key-file</WikiCode>（或 Docker{' '}
+            <WikiCode>secrets/encryption-key</WikiCode>），用于加密保护独立管理平面 mTLS CA 私钥。
           </li>
           <li>
-            在远端 Linux 边缘主机启动网关并放行控制面访问 <WikiCode>9443/TCP</WikiCode>：
+            <strong>新建网关组并注册远程网关</strong>：在「系统配置 → 集群与灾备」创建网关组（如{' '}
+            <WikiCode>新加坡区</WikiCode>），点击「注册远程网关」，填入远端管理地址（例如{' '}
+            <WikiCode>https://203.0.113.20:9443</WikiCode>）与供用户连接的公网域名{' '}
+            <WikiCode>PublicHost</WikiCode>（例如 <WikiCode>sg-vpn.example.com</WikiCode>）。
+          </li>
+          <li>
+            <strong>签发并拷贝一次性 mTLS 凭证包</strong>：在刚创建的远程网关行点击「签发凭证包」，
+            下载 <WikiCode>mtls-ca.crt</WikiCode>、<WikiCode>gateway.crt</WikiCode>、
+            <WikiCode>gateway.key</WikiCode> 并上传至远端 Linux 主机（目录权限设为{' '}
+            <WikiCode>0600</WikiCode>）。
+          </li>
+          <li>
+            <strong>远端主机仅启动 openvpn-gateway</strong>（无需安装{' '}
+            <WikiCode>openvpn-admin</WikiCode> 或数据库），安全组仅放行
+            <strong>主控端 IP</strong> 访问 <WikiCode>9443/TCP</WikiCode>（以及给用户连的 VPN 端口如{' '}
+            <WikiCode>51820/UDP</WikiCode> / <WikiCode>1194/UDP</WikiCode>）：
           </li>
         </ol>
         <WikiCodeBlock
-          title="远端边缘网关启动命令"
+          title="远端边缘网关启动命令（仅需运行 openvpn-gateway）"
           lang="bash"
           code={`openvpn-gateway serve \\
   -mtls-listen 0.0.0.0:9443 \\
   -mtls-ca /etc/openvpn-gateway/mtls-ca.crt \\
   -mtls-cert /etc/openvpn-gateway/gateway.crt \\
   -mtls-key /etc/openvpn-gateway/gateway.key \\
-  tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management vpn-edge.example.com`}
+  tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management sg-vpn.example.com`}
         />
+        <ol start={5}>
+          <li>
+            <strong>联通测试与首次同步</strong>：回到主控端「集群与灾备」点击该网关的「测试」确认
+            mTLS 握手成功，再点击「同步」或全局发布，待状态变为 <WikiCode>已生效</WikiCode>{' '}
+            且版本号与主控一致即完成扩容。
+          </li>
+        </ol>
       </WikiSection>
 
-      <WikiSection id="nflog-ops" title="2. NFLOG 流量审计与异常自动隔离处置">
+      <WikiSection id="nflog-ops" title="3. NFLOG 流量审计与异常自动隔离处置">
         <ul>
           <li>
             在「安全与告警 → 流量审计与异常检测」选择仅审计拒绝连接（<WikiCode>deny</WikiCode>
@@ -286,7 +397,7 @@ export const clusterOpsArticle: WikiArticle = {
         </ul>
       </WikiSection>
 
-      <WikiSection id="backup-restore" title="3. 加密灾备与 openvpn-admin restore 恢复演练">
+      <WikiSection id="backup-restore" title="4. 加密灾备与 openvpn-admin restore 恢复演练">
         <p>
           在「集群与灾备 → 加密备份与灾备」设置独立恢复口令与计划任务（支持本地目录 + S3
           兼容对象存储）。建议每季度在隔离环境执行一次离线校验演练：
@@ -311,7 +422,7 @@ systemctl start openvpn-gateway openvpn-managed openvpn-admin`}
         />
       </WikiSection>
 
-      <WikiSection id="cli-ref" title="4. Service Account API 与 openvpn-sync CLI 全命令">
+      <WikiSection id="cli-ref" title="5. Service Account API 与 openvpn-sync CLI 全命令">
         <p>
           自动化脚本可在「安全与告警 → API 令牌与 OpenAPI」签发最小模块权限的{' '}
           <WikiCode>gax_sa_*</WikiCode> 令牌并拉取 <WikiCode>GET /api/openapi.json</WikiCode>

@@ -160,6 +160,12 @@ export function GatewayClusterTab() {
 
   return (
     <div className="page-stack">
+      <Alert
+        type="info"
+        showIcon
+        title="什么是网关集群？"
+        description="网关集群用于通过当前单一管理后台，统一管控多台拥有公网 IP 的 openvpn-gateway 服务器（如多地域就近接入、双机高可用或多云 VPC 直连；远端机器无需装后台和数据库）。单台服务器部署默认已启用本机 unix 网关，无需额外配置；若需接入无公网 IP 的家庭/机房内网，请使用「接入节点」。"
+      />
       {error && <Alert type="error" showIcon title={error} />}
       {notice && (
         <Alert type="info" showIcon closable onClose={() => setNotice('')} title={notice} />
