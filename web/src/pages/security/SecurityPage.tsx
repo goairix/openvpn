@@ -692,31 +692,37 @@ export function SecurityPage({ page }: { page: PageInfo }) {
               {
                 key: 'geoip',
                 label: '离线地域 IP 库',
+                icon: <Icon name="mapPin" />,
                 children: <GeoIPTab />,
               },
               {
                 key: 'flow-anomaly',
                 label: '流量审计与异常检测',
+                icon: <Icon name="audit" />,
                 children: <FlowAnomalyTab />,
               },
               {
                 key: 'dns-proxy',
                 label: '私有 DNS 代理',
+                icon: <Icon name="server" />,
                 children: <DNSProxyTab />,
               },
               {
                 key: 'exit-node',
                 label: '出口节点 (Exit Node)',
+                icon: <Icon name="route" />,
                 children: <ExitNodeTab />,
               },
               {
                 key: 'api-tokens',
                 label: 'API 令牌与 OpenAPI',
+                icon: <Icon name="key" />,
                 children: <ApiTokensTab />,
               },
               {
                 key: 'syslog',
                 label: 'Syslog SIEM 外发',
+                icon: <Icon name="send" />,
                 children: <SyslogTab />,
               },
             ]}
