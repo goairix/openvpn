@@ -25,6 +25,13 @@ const kindLabels: Record<string, { text: string; color: string }> = {
   ipsec: { text: 'IPsec', color: 'purple' },
 }
 
+const deployTagColors: Record<string, string | undefined> = {
+  kubernetes: 'geekblue',
+  docker: 'blue',
+  podman: 'purple',
+  container: 'cyan',
+}
+
 export function OverviewPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
   const { mutate, refresh: refreshAdmin } = useAdminData()
@@ -125,6 +132,9 @@ export function OverviewPage({ page }: { page: PageInfo }) {
               <div className="overview-hero-title-row">
                 <h2>GoAirix OpenVPN</h2>
                 {Host.Hostname && <Tag className="overview-host-tag">{Host.Hostname}</Tag>}
+                {Host.DeployLabel && (
+                  <Tag color={deployTagColors[Host.DeployMode || '']}>{Host.DeployLabel}</Tag>
+                )}
               </div>
               <div className="overview-hero-subtitle">
                 {[Host.OS, Host.Kernel, Host.Arch].filter(Boolean).join(' · ')}
@@ -388,7 +398,9 @@ export function OverviewPage({ page }: { page: PageInfo }) {
             }
             extra={
               <span className="muted overview-mono">
-                {Process.Platform} · {Process.GoVersion}
+                {[Host.DeployLabel, Process.Platform, Process.GoVersion]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             }
           >
@@ -403,11 +415,15 @@ export function OverviewPage({ page }: { page: PageInfo }) {
               </div>
               <div className="overview-process-cell">
                 <small>构建时间</small>
-                <strong>{Process.BuildTime ? formatDateTime(Process.BuildTime) : '—'}</strong>
+                <Tooltip title={Process.BuildTime ? formatDateTime(Process.BuildTime) : undefined}>
+                  <strong>{Process.BuildTime ? formatDateTime(Process.BuildTime) : '—'}</strong>
+                </Tooltip>
               </div>
               <div className="overview-process-cell">
                 <small>启动时间</small>
-                <strong>{formatDateTime(Process.StartedAt)}</strong>
+                <Tooltip title={formatDateTime(Process.StartedAt)}>
+                  <strong>{formatDateTime(Process.StartedAt)}</strong>
+                </Tooltip>
               </div>
               <div className="overview-process-cell">
                 <small>进程 PID</small>

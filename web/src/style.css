@@ -1756,11 +1756,11 @@ a:focus-visible {
 .overview-process-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 4px 10px;
+  padding: 4px 8px;
 }
 
 .overview-process-cell {
-  padding: 14px 12px;
+  padding: 14px 10px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1777,7 +1777,7 @@ a:focus-visible {
 }
 
 .overview-process-cell strong {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: #263449;
   overflow: hidden;

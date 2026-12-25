@@ -51,6 +51,8 @@ type HostOverview struct {
 	Arch          string `json:"Arch"`
 	UptimeSeconds int64  `json:"UptimeSeconds"`
 	Timezone      string `json:"Timezone"`
+	DeployMode    string `json:"DeployMode,omitempty"`  // "kubernetes", "docker", "podman", "container", "systemd", "binary"
+	DeployLabel   string `json:"DeployLabel,omitempty"` // Human-readable deployment label
 }
 
 // ProcessOverview describes the running openvpn-admin control-plane binary and Go runtime.

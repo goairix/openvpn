@@ -795,6 +795,8 @@ export type HostOverview = {
   Arch: string
   UptimeSeconds: number
   Timezone: string
+  DeployMode?: string
+  DeployLabel?: string
 }
 
 export type ProcessOverview = {

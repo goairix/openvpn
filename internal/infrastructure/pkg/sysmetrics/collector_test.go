@@ -77,3 +77,108 @@ func TestClassifyInterface(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectDeployMode(t *testing.T) {
+	base := func() deployProbe {
+		return deployProbe{
+			goos:       "linux",
+			ppid:       100,
+			getenv:     func(string) string { return "" },
+			fileExists: func(string) bool { return false },
+			readFile:   func(string) string { return "" },
+		}
+	}
+
+	cases := []struct {
+		name      string
+		mutate    func(*deployProbe)
+		wantMode  string
+		wantLabel string
+	}{
+		{
+			name: "kubernetes env",
+			mutate: func(p *deployProbe) {
+				p.getenv = func(k string) string {
+					if k == "KUBERNETES_SERVICE_HOST" {
+						return "10.96.0.1"
+					}
+					return ""
+				}
+			},
+			wantMode:  "kubernetes",
+			wantLabel: "Kubernetes",
+		},
+		{
+			name: "kubernetes cgroup",
+			mutate: func(p *deployProbe) {
+				p.readFile = func(path string) string {
+					if path == "/proc/1/cgroup" {
+						return "0::/kubepods.slice/kubepods-burstable.slice/pod123"
+					}
+					return ""
+				}
+			},
+			wantMode:  "kubernetes",
+			wantLabel: "Kubernetes",
+		},
+		{
+			name: "docker env marker",
+			mutate: func(p *deployProbe) {
+				p.fileExists = func(path string) bool { return path == "/.dockerenv" }
+			},
+			wantMode:  "docker",
+			wantLabel: "Docker 容器",
+		},
+		{
+			name: "podman marker",
+			mutate: func(p *deployProbe) {
+				p.fileExists = func(path string) bool { return path == "/run/.containerenv" }
+			},
+			wantMode:  "podman",
+			wantLabel: "Podman 容器",
+		},
+		{
+			name: "containerd cgroup",
+			mutate: func(p *deployProbe) {
+				p.readFile = func(path string) string {
+					if path == "/proc/self/cgroup" {
+						return "0::/system.slice/containerd.service"
+					}
+					return ""
+				}
+			},
+			wantMode:  "container",
+			wantLabel: "容器部署",
+		},
+		{
+			name: "systemd invocation id",
+			mutate: func(p *deployProbe) {
+				p.getenv = func(k string) string {
+					if k == "INVOCATION_ID" {
+						return "abcdef123456"
+					}
+					return ""
+				}
+			},
+			wantMode:  "systemd",
+			wantLabel: "二进制 · systemd",
+		},
+		{
+			name:      "plain binary",
+			mutate:    func(*deployProbe) {},
+			wantMode:  "binary",
+			wantLabel: "二进制部署",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := base()
+			tc.mutate(&p)
+			gotMode, gotLabel := detectDeployModeWith(p)
+			if gotMode != tc.wantMode || gotLabel != tc.wantLabel {
+				t.Errorf("detectDeployModeWith = (%q, %q), want (%q, %q)", gotMode, gotLabel, tc.wantMode, tc.wantLabel)
+			}
+		})
+	}
+}

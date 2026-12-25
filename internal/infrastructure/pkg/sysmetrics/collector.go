@@ -163,6 +163,7 @@ func (c *Collector) Read(_ context.Context) (obsmodel.HostSnapshot, error) {
 		hostname = "openvpn-host"
 	}
 	osName, kernelName, bootUptime := readOSMeta()
+	deployMode, deployLabel := detectDeployMode()
 	host := obsmodel.HostOverview{
 		Hostname:      hostname,
 		OS:            osName,
@@ -170,6 +171,8 @@ func (c *Collector) Read(_ context.Context) (obsmodel.HostSnapshot, error) {
 		Arch:          runtime.GOARCH,
 		UptimeSeconds: bootUptime,
 		Timezone:      formatTimezone(now),
+		DeployMode:    deployMode,
+		DeployLabel:   deployLabel,
 	}
 
 	// 2. Process info
