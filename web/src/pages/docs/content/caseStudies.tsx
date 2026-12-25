@@ -11,6 +11,7 @@ import {
   Case2HybridSvg,
   Case4GlobalSvg,
   Case5ZeroTrustSvg,
+  Case6HomePveSvg,
   OverlapNetnsSvg,
 } from '@/pages/docs/diagrams'
 import type { WikiArticle } from '@/pages/docs/types'
@@ -460,6 +461,239 @@ export const case5ZeroTrustArticle: WikiArticle = {
           </li>
           <li>通过「资源授权 → 权限模拟」随机抽查离职员工与跨部门员工账号，留存策略拒绝证据链。</li>
         </ol>
+      </WikiSection>
+    </>
+  ),
+}
+
+export const case6HomePveArticle: WikiArticle = {
+  slug: 'case-6-home-pve',
+  category: '实战组网',
+  navTitle: '案例六：家庭 PVE 与全内网',
+  title: '组网案例六：家庭 Proxmox VE（PVE）与全内网远程访问（LXC 节点 + ZTNA）',
+  summary:
+    '无公网 IP 家庭宽带 / Homelab 最佳实践：在 PVE 内用极轻量 Debian LXC 运行 WireGuard 接入节点替代易掉线的 Windows 转发，实现外出 WireGuard 直连全内网以及浏览器免客户端 ZTNA 直开 PVE 管理端。',
+  audience: 'Homelab / PVE 玩家 / 个人开发者 / 远程运维',
+  readMinutes: 7,
+  keywords: [
+    '案例六',
+    'PVE',
+    'Proxmox',
+    '家庭内网',
+    'LXC',
+    'Debian',
+    'WireGuard',
+    'MASQUERADE',
+    'ZTNA',
+    '独立子域名',
+    '子路径重写',
+  ],
+  headings: [
+    { id: 'c6-bg', title: '1. 业务背景与拓扑图（为何选 Debian LXC 替代 Windows）', level: 2 },
+    { id: 'c6-plan', title: '2. 网段、节点与 ZTNA 控制面规划', level: 2 },
+    { id: 'c6-lxc', title: '3. PVE 创建 Debian LXC 并配置 WireGuard 接入节点', level: 2 },
+    { id: 'c6-ztna', title: '4. 免客户端 ZTNA 访问 PVE（子路径重写 vs 独立子域名）', level: 2 },
+    { id: 'c6-verify', title: '5. 端到端验收清单与避坑要点', level: 2 },
+  ],
+  render: () => (
+    <>
+      <WikiSection id="c6-bg" title="1. 业务背景与拓扑图（为何选 Debian LXC 替代 Windows）">
+        <WikiBadges
+          items={[
+            { label: '无公网 IP 家庭宽带', color: 'blue' },
+            { label: 'PVE Debian LXC 节点', color: 'green' },
+            { label: '全内网免改路由器', color: 'cyan' },
+            { label: 'ZTNA 免客户端访问 PVE', color: 'purple' },
+          ]}
+        />
+        <p>
+          家庭或小型实验室网络（例如 <WikiCode>192.168.10.0/24</WikiCode>）通常位于运营商 NAT
+          之后无固定公网 IP，内网运行着 Proxmox VE（<WikiCode>https://192.168.10.3:8006</WikiCode>
+          ）、Windows 台式机（<WikiCode>192.168.10.10</WikiCode>）、NAS 与多台虚拟机。
+        </p>
+        <p>
+          很多用户最初把接入节点装在家庭 Windows 电脑上，但 Windows
+          重启、系统更新或休眠后极易重置网卡转发（<WikiCode>Forwarding</WikiCode> /{' '}
+          <WikiCode>WeakHost</WikiCode>），导致外出时所有内网失联。将接入节点迁移至 PVE 内部一个{' '}
+          <strong>1 vCPU / 256 MB 内存的 Debian 12 非特权 LXC 容器</strong>，既 7×24
+          随宿主机开机自启、零维护成本，又能通过单节点代理访问整个{' '}
+          <WikiCode>192.168.10.0/24</WikiCode> 内网，无需修改家里的主路由器或每台设备。
+        </p>
+        <Case6HomePveSvg />
+      </WikiSection>
+
+      <WikiSection id="c6-plan" title="2. 网段、节点与 ZTNA 控制面规划">
+        <WikiTable
+          columns={['配置模块', '推荐参数示例', '说明']}
+          rows={[
+            [
+              '云端 WireGuard 主实例',
+              '隧道池 10.68.0.0/24 · UDP 51820 · 公网域名 vpn.example.com',
+              '网关本机持有 wg-vpn 10.68.0.1，负责转发与 nftables 默认拒绝鉴权',
+            ],
+            [
+              '接入节点（家庭 LXC）',
+              'WireGuard · 内网模式 · 承载网段 192.168.10.0/24',
+              '系统自动分配固定隧道 IP（如 10.68.0.2/32），由家里 LXC 主动回连云端',
+            ],
+            [
+              '受管资源：家庭全内网',
+              '目标 192.168.10.0/24 · 开启 AllowICMP · 关联「家庭 LXC 节点」',
+              '授权给本人账号；也可按需拆分为 PVE、NAS、Windows 等细粒度 L4 端口资源',
+            ],
+            [
+              'ZTNA 应用：PVE 管理端',
+              '后端 https://192.168.10.3:8006 · 绑定上述资源',
+              '开启「允许 WebSocket」「跳过后端自签 TLS」「剥离前缀」「子路径资源自动重写」；有泛域名证书时可填独立子域名 pve.vpn.example.com',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="c6-lxc" title="3. PVE 创建 Debian LXC 并配置 WireGuard 接入节点">
+        <ol>
+          <li>
+            <strong>在 PVE 创建极轻量非特权容器</strong>：下载官方{' '}
+            <WikiCode>debian-12-standard</WikiCode> LXC 模板（不推荐使用老旧的{' '}
+            <WikiCode>turnkey-wireguard</WikiCode>，后者自带服务端脚本反而与接入节点冲突），分配{' '}
+            <strong>1 核 CPU、256 MB 内存、4 GB 磁盘</strong>，网络配置同网段静态 IP（例如{' '}
+            <WikiCode>192.168.10.250/24</WikiCode>、网关 <WikiCode>192.168.10.1</WikiCode>），勾选
+            「<strong>开机自启动</strong>」与「<strong>嵌套（Nesting）</strong>」。
+          </li>
+          <li>
+            <strong>更换软件源并安装 WireGuard 工具</strong>（PVE 6.x 宿主机内核已内置 WireGuard
+            模块，LXC 容器内直接可用，无需执行 <WikiCode>modprobe wireguard</WikiCode> 也无需安装{' '}
+            <WikiCode>wireguard-dkms</WikiCode>）：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="在 Debian 12 LXC 内换源并安装 wireguard-tools 与 iptables"
+          lang="bash"
+          code={`cat > /etc/apt/sources.list <<'EOF'
+deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free non-free-firmware
+deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm-updates main contrib non-free non-free-firmware
+deb https://mirrors.tuna.tsinghua.edu.cn/debian-security bookworm-security main contrib non-free non-free-firmware
+EOF
+
+apt update && apt install -y wireguard-tools iptables iproute2`}
+        />
+        <ol start={3}>
+          <li>
+            <strong>开启内核 IPv4 转发</strong>：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="持久化开启 LXC 内核转发"
+          lang="bash"
+          code={`cat > /etc/sysctl.d/99-wg-forward.conf <<'EOF'
+net.ipv4.ip_forward = 1
+EOF
+sysctl --system`}
+        />
+        <ol start={4}>
+          <li>
+            <strong>上传节点配置并追加 NAT 规则</strong>：在管理后台「接入节点」下载该节点的{' '}
+            <WikiCode>.conf</WikiCode> 文件，<strong>强烈建议用 scp 上传</strong>（避免在 PVE Web
+            控制台长文本粘贴时丢失字符导致密钥长度错误），然后在 <WikiCode>[Interface]</WikiCode>{' '}
+            下追加 <WikiCode>PostUp</WikiCode> / <WikiCode>PostDown</WikiCode> 规则（将{' '}
+            <WikiCode>eth0</WikiCode> 和 <WikiCode>10.68.0.0/24</WikiCode> 替换为实际网卡名与
+            WireGuard 隧道池）：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="使用 scp 上传并补齐 /etc/wireguard/wg-node.conf"
+          lang="bash"
+          code={`# 在个人电脑执行：直接传输下载好的节点配置文件
+scp home-pve-node.conf root@192.168.10.250:/etc/wireguard/wg-node.conf
+
+# 在 LXC 内编辑 /etc/wireguard/wg-node.conf，在 [Interface] 段追加：
+# PostUp = iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -A POSTROUTING -s 10.68.0.0/24 -o eth0 -j MASQUERADE
+# PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -D POSTROUTING -s 10.68.0.0/24 -o eth0 -j MASQUERADE
+
+# 校验密钥长度（PrivateKey 与 PublicKey 必须均为 len=44）
+awk '/^(Private|Public)Key/{k=$1; sub(/^[^=]*=[ \\t]*/, ""); gsub(/[ \\t\\r]+$/, ""); print k, "len=" length($0)}' /etc/wireguard/wg-node.conf
+
+chmod 600 /etc/wireguard/wg-node.conf
+systemctl enable --now wg-quick@wg-node
+wg show`}
+        />
+        <WikiCallout tone="tip" title="为什么加了 MASQUERADE 后整个 192.168.10.0/24 都能通？">
+          <p>
+            来自云端隧道池 <WikiCode>10.68.0.0/24</WikiCode>（包含个人设备{' '}
+            <WikiCode>10.68.0.3</WikiCode> 与云端 ZTNA 代理源地址 <WikiCode>10.68.0.1</WikiCode>
+            ）的流量经 LXC 转发进入家庭局域网时，源地址自动转换为 LXC 的局域网 IP（
+            <WikiCode>192.168.10.250</WikiCode>）。因此 PVE、Windows、NAS、软路由均无需配置任何回程
+            静态路由，也不受 Windows 防火墙拒绝跨网段访问的限制。
+          </p>
+        </WikiCallout>
+      </WikiSection>
+
+      <WikiSection id="c6-ztna" title="4. 免客户端 ZTNA 访问 PVE（子路径重写 vs 独立子域名）">
+        <p>
+          对于临时借用他人电脑、公司限制安装 VPN 客户端或仅需快速查看 PVE
+          状态的场景，直接通过平台内置的无客户端 ZTNA 反向代理即可在浏览器中打开{' '}
+          <WikiCode>https://192.168.10.3:8006</WikiCode>。网关会自动在 <WikiCode>nftables</WikiCode>{' '}
+          的 <WikiCode>vpn_output</WikiCode> / <WikiCode>vpn_input</WikiCode> 链为已启用的 ZTNA
+          后端下发最小权限规则（仅放行目标 <WikiCode>/32</WikiCode> 与精确 TCP 端口{' '}
+          <WikiCode>8006</WikiCode> 及已建立连接回包，禁止对端主动访问网关本机）。
+        </p>
+        <WikiTable
+          columns={['模式', '配置方式', '适用场景与特点']}
+          rows={[
+            [
+              <strong>单域名子路径模式（即开即用）</strong>,
+              '独立子域名留空，保持「剥离前缀」与「子路径资源自动重写」开启，访问 /ztna/<id>/',
+              '零 DNS、零证书改动；代理自动重写 PVE 的 /pve2/、/pwt/、/api2/ 资源与 fetch/XHR/WebSocket 路径，开箱直接进入 PVE 登录页与管理界面',
+            ],
+            [
+              <strong>独立子域名模式（最稳推荐）</strong>,
+              '将 pve.vpn.example.com（或 *.vpn.example.com）解析至网关并配置对应/泛域名 TLS 证书，填入「独立子域名」',
+              '通过 60 秒一次性 SSO 票据自动建立子域隔离会话，直接从根路径 / 原生透传 PVE 全部界面、API 与 noVNC 控制台，零前端改写兼容风险',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="c6-verify" title="5. 端到端验收清单与避坑要点">
+        <ol>
+          <li>
+            <strong>节点隧道握手确认</strong>：在 LXC 执行 <WikiCode>wg show</WikiCode>，确认出现{' '}
+            <WikiCode>latest handshake</WikiCode> 与双向流量计数；管理后台「接入节点」状态显示在线。
+          </li>
+          <li>
+            <strong>外出 WireGuard 全内网互通</strong>：手机切蜂窝网络或电脑连外部热点启用个人
+            WireGuard 后，可同时直连 PVE（<WikiCode>https://192.168.10.3:8006</WikiCode>）、Windows
+            主机（<WikiCode>ping 192.168.10.10</WikiCode> / RDP 3389）及其他内网设备。
+          </li>
+          <li>
+            <strong>无客户端 ZTNA 验收</strong>：断开个人 WireGuard，在浏览器登录个人门户点击 PVE
+            应用卡片，页面完整加载 PVE 样式、登录框与资源树，且无静态资源 404；登出平台或撤销资源
+            授权后刷新页面立即返回 401/403。
+          </li>
+          <li>
+            <strong>重启自恢复验收</strong>：重启 PVE 宿主机后，验证 <WikiCode>wg-node</WikiCode>{' '}
+            LXC 自动启动并重新建立 WireGuard 隧道，全内网与 ZTNA 访问自动恢复。
+          </li>
+        </ol>
+        <WikiCallout tone="warning" title="常见避坑提示">
+          <ul>
+            <li>
+              <strong>控制台粘贴密钥报错</strong>：若 <WikiCode>wg-quick up</WikiCode> 报{' '}
+              <WikiCode>Key is not the correct length or format</WikiCode>，通常是 PVE Web
+              控制台粘贴长文本丢字导致；用上方 <WikiCode>awk</WikiCode> 命令核对长度应为{' '}
+              <WikiCode>44</WikiCode>，优先使用 <WikiCode>scp</WikiCode> 传输配置文件。
+            </li>
+            <li>
+              <strong>PVE 自签证书</strong>：PVE 默认 8006 端口使用自签 HTTPS 证书，配置 ZTNA
+              应用时务必开启「<strong>跳过后端自签 TLS 校验</strong>」。
+            </li>
+            <li>
+              <strong>不要在 LXC 内执行 modprobe</strong>：非特权 LXC 无法加载内核模块，报{' '}
+              <WikiCode>Module wireguard not found</WikiCode> 属正常现象，PVE 宿主机内核已原生支持{' '}
+              <WikiCode>ip link add ... type wireguard</WikiCode>。
+            </li>
+          </ul>
+        </WikiCallout>
       </WikiSection>
     </>
   ),

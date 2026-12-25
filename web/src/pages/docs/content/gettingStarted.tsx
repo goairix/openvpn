@@ -59,8 +59,8 @@ export const overviewArticle: WikiArticle = {
             {
               slug: 'case-1-vpc',
               tag: '实战组网',
-              title: '5 大企业实战组网案例',
-              desc: '单云 VPC、多分支 Site HA、192.168.1.0/24 网段冲突映射、跨国抗封锁与零信任闭环。',
+              title: '6 大实战组网案例',
+              desc: '单云 VPC、多分支 Site HA、192.168.1.0/24 映射、跨国抗封锁、零信任闭环与家庭 PVE 全内网。',
             },
           ]}
         />

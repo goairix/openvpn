@@ -10,6 +10,7 @@ import {
   case3OverlapArticle,
   case4GlobalArticle,
   case5ZeroTrustArticle,
+  case6HomePveArticle,
 } from '@/pages/docs/content/caseStudies'
 import { deploymentArticle, overviewArticle } from '@/pages/docs/content/gettingStarted'
 import { integrationsArticle } from '@/pages/docs/content/integrations'
@@ -64,6 +65,7 @@ export const wikiCategories: WikiCategory[] = [
       case3OverlapArticle,
       case4GlobalArticle,
       case5ZeroTrustArticle,
+      case6HomePveArticle,
     ],
   },
 ]

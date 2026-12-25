@@ -1228,3 +1228,210 @@ export function Case5ZeroTrustSvg() {
     </WikiSvgFrame>
   )
 }
+
+export function Case6HomePveSvg() {
+  return (
+    <WikiSvgFrame
+      title="案例六拓扑：无公网 IP 家庭 PVE（Debian LXC WireGuard 节点）+ 云端网关 + 全内网 / ZTNA 双模式访问"
+      caption="Debian LXC 共享 PVE 宿主机内核原生 WireGuard，7×24 稳定回连云端；外出既可直连整个 192.168.10.0/24 内网，也可免客户端通过 ZTNA 浏览器访问 PVE。"
+    >
+      <svg viewBox="0 0 820 310" xmlns="http://www.w3.org/2000/svg" fontFamily={font}>
+        <Defs prefix="c6" />
+
+        {/* Left: External Clients */}
+        <rect
+          x="16"
+          y="22"
+          width="210"
+          height="108"
+          rx="10"
+          fill="#eef4ff"
+          stroke="#3268e7"
+          strokeWidth="1.6"
+        />
+        <text x="121" y="48" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#1e3a8a">
+          外出个人电脑 / 手机
+        </text>
+        <text x="121" y="70" textAnchor="middle" fontSize="11" fill="#334155" fontFamily={mono}>
+          WireGuard · 10.68.0.3/32
+        </text>
+        <text x="121" y="92" textAnchor="middle" fontSize="10.5" fill="#475569">
+          直连整个家庭 192.168.10.0/24
+        </text>
+        <text x="121" y="112" textAnchor="middle" fontSize="10" fill="#1d4ed8">
+          PVE / NAS / Windows / SSH / RDP
+        </text>
+
+        <rect
+          x="16"
+          y="164"
+          width="210"
+          height="116"
+          rx="10"
+          fill="#faf5ff"
+          stroke="#7c3aed"
+          strokeWidth="1.6"
+        />
+        <text x="121" y="190" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#5b21b6">
+          任意终端浏览器（免客户端）
+        </text>
+        <text x="121" y="212" textAnchor="middle" fontSize="10.5" fill="#475569" fontFamily={mono}>
+          /ztna/pve/（自动子路径重写）
+        </text>
+        <text x="121" y="232" textAnchor="middle" fontSize="10.5" fill="#475569" fontFamily={mono}>
+          或 https://pve.vpn.example.com
+        </text>
+        <text x="121" y="256" textAnchor="middle" fontSize="10" fill="#6b21a8">
+          独立子域名 SSO · noVNC 原生透传
+        </text>
+
+        {/* Middle: Cloud Gateway */}
+        <rect
+          x="278"
+          y="46"
+          width="214"
+          height="216"
+          rx="12"
+          fill="#ffffff"
+          stroke="#16a34a"
+          strokeWidth="1.8"
+        />
+        <rect x="278" y="46" width="214" height="30" rx="10" fill="#16a34a" />
+        <text x="385" y="66" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#ffffff">
+          云端单台网关（有公网 IP）
+        </text>
+
+        <rect x="294" y="90" width="182" height="68" rx="8" fill="#f0fdf4" stroke="#86efac" />
+        <text x="385" y="112" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#166534">
+          wg-vpn（10.68.0.1/24）
+        </text>
+        <text x="385" y="131" textAnchor="middle" fontSize="10.5" fill="#475569" fontFamily={mono}>
+          site_forward 零信任转发
+        </text>
+        <text x="385" y="148" textAnchor="middle" fontSize="10" fill="#15803d">
+          默认拒绝 + 实时在线撤权
+        </text>
+
+        <rect x="294" y="174" width="182" height="72" rx="8" fill="#faf5ff" stroke="#d8b4fe" />
+        <text x="385" y="196" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#6b21a8">
+          openvpn-admin ZTNA 代理
+        </text>
+        <text x="385" y="215" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          vpn_output/input 最小权限
+        </text>
+        <text x="385" y="232" textAnchor="middle" fontSize="10" fill="#6b21a8" fontFamily={mono}>
+          仅放行 192.168.10.3:8006
+        </text>
+
+        {/* Right: Home LAN */}
+        <rect
+          x="544"
+          y="16"
+          width="260"
+          height="278"
+          rx="12"
+          fill="#fffbeb"
+          stroke="#d97706"
+          strokeWidth="1.6"
+          strokeDasharray="6 4"
+        />
+        <text x="674" y="40" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#92400e">
+          家庭内网 192.168.10.0/24（无公网 IP）
+        </text>
+
+        {/* PVE Host Box */}
+        <rect
+          x="560"
+          y="54"
+          width="228"
+          height="148"
+          rx="10"
+          fill="#ffffff"
+          stroke="#f59e0b"
+          strokeWidth="1.5"
+        />
+        <text x="674" y="75" textAnchor="middle" fontSize="12" fontWeight="700" fill="#78350f">
+          Proxmox VE 宿主机
+        </text>
+        <text x="674" y="93" textAnchor="middle" fontSize="10.5" fill="#92400e" fontFamily={mono}>
+          https://192.168.10.3:8006
+        </text>
+
+        {/* LXC inside PVE */}
+        <rect
+          x="574"
+          y="106"
+          width="200"
+          height="84"
+          rx="8"
+          fill="#f0fdf4"
+          stroke="#16a34a"
+          strokeWidth="1.4"
+        />
+        <text x="674" y="126" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#166534">
+          Debian 12 LXC（wg-node）
+        </text>
+        <text x="674" y="144" textAnchor="middle" fontSize="10" fill="#334155" fontFamily={mono}>
+          1C / 256MB · LAN .250 · WG 10.68.0.2
+        </text>
+        <text x="674" y="162" textAnchor="middle" fontSize="10" fill="#15803d">
+          主动连云端 + ip_forward + MASQUERADE
+        </text>
+        <text x="674" y="179" textAnchor="middle" fontSize="9.5" fill="#475569">
+          共享宿主机内核 · 开机自启 7×24 稳定
+        </text>
+
+        {/* Other Home LAN Devices */}
+        <rect x="560" y="216" width="228" height="62" rx="9" fill="#ffffff" stroke="#cbd5e1" />
+        <text x="674" y="239" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#0f172a">
+          其他家庭局域网设备
+        </text>
+        <text x="674" y="259" textAnchor="middle" fontSize="10.5" fill="#475569" fontFamily={mono}>
+          Windows (.10) · NAS · 路由器 · VM
+        </text>
+
+        {/* Arrows */}
+        <line
+          x1="226"
+          y1="76"
+          x2="276"
+          y2="112"
+          stroke="#3268e7"
+          strokeWidth="2"
+          markerEnd="url(#c6-arr-blue)"
+        />
+        <line
+          x1="226"
+          y1="216"
+          x2="276"
+          y2="210"
+          stroke="#7c3aed"
+          strokeWidth="2"
+          markerEnd="url(#c6-arr-blue)"
+        />
+        <line
+          x1="492"
+          y1="146"
+          x2="572"
+          y2="146"
+          stroke="#16a34a"
+          strokeWidth="2.2"
+          markerStart="url(#c6-arr-green)"
+          markerEnd="url(#c6-arr-green)"
+        />
+        <text x="532" y="136" textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#166534">
+          UDP 51820
+        </text>
+        <line
+          x1="674"
+          y1="190"
+          x2="674"
+          y2="214"
+          stroke="#d97706"
+          strokeWidth="1.8"
+          markerEnd="url(#c6-arr-amber)"
+        />
+      </svg>
+    </WikiSvgFrame>
+  )
+}
