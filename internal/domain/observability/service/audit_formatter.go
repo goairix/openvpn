@@ -45,6 +45,12 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 		if strings.HasPrefix(id, "local:") {
 			return strings.TrimPrefix(id, "local:")
 		}
+		if strings.HasPrefix(id, "scim:") {
+			return "SCIM (" + strings.TrimPrefix(id, "scim:") + ")"
+		}
+		if strings.HasPrefix(id, "sa:") {
+			return "服务账号 (" + strings.TrimPrefix(id, "sa:") + ")"
+		}
 		if id == "admin" {
 			return "管理员"
 		}
@@ -143,9 +149,13 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 				"user.delete":          "删除用户",
 			}[code]
 			entry.Target = userName(id)
-		case "account.password.change":
+		case "account.password.change", "user.password.change":
 			entry.Operation = "修改个人密码"
-			entry.Target = userName(event.Actor)
+			if id != "" {
+				entry.Target = userName(id)
+			} else {
+				entry.Target = userName(event.Actor)
+			}
 		case "mfa.enable", "mfa.disable", "mfa.recovery.rotate", "mfa.recovery.used":
 			entry.Operation = map[string]string{
 				"mfa.enable":          "启用两步验证（2FA）",
@@ -421,14 +431,146 @@ func (f *AuditFormatter) Format(events []model.AuditEvent, catalog model.AuditCa
 			} else {
 				entry.Detail = "系统自动撤销已到期限时授权"
 			}
-		case "directory.configure", "directory.sync":
+		case "directory.configure", "directory.sync", "directory.cloud.configure":
 			entry.Operation = map[string]string{
-				"directory.configure": "更新 LDAP 设置",
-				"directory.sync":      "同步目录用户",
+				"directory.configure":       "更新 LDAP 设置",
+				"directory.sync":            "同步目录用户",
+				"directory.cloud.configure": "更新云目录同步配置",
 			}[code]
 			entry.Target = "身份集成"
+			if code == "directory.cloud.configure" && params["count"] != "" {
+				entry.Detail = "已配置云目录源 " + params["count"] + " 个"
+			}
+		case "scim.configure", "scim.token.rotate":
+			entry.Operation = map[string]string{
+				"scim.configure":    "更新 SCIM 2.0 自动供号配置",
+				"scim.token.rotate": "轮换 SCIM 2.0 认证令牌",
+			}[code]
+			entry.Target = "SCIM 2.0"
+			if code == "scim.configure" && params["enabled"] != "" {
+				st := "关闭"
+				if params["enabled"] == "true" {
+					st = "开启"
+				}
+				entry.Detail = "状态：" + st
+				if params["source"] != "" {
+					entry.Detail += "；来源标识：" + params["source"]
+				}
+			}
+		case "scim.user.create", "scim.user.update", "scim.user.patch", "scim.user.delete":
+			entry.Operation = map[string]string{
+				"scim.user.create": "SCIM 创建用户",
+				"scim.user.update": "SCIM 更新用户",
+				"scim.user.patch":  "SCIM 局部更新用户",
+				"scim.user.delete": "SCIM 删除用户",
+			}[code]
+			entry.Target = userName(id)
+		case "scim.group.create", "scim.group.update", "scim.group.patch", "scim.group.delete":
+			entry.Operation = map[string]string{
+				"scim.group.create": "SCIM 创建目录组",
+				"scim.group.update": "SCIM 更新目录组",
+				"scim.group.patch":  "SCIM 局部更新目录组",
+				"scim.group.delete": "SCIM 删除目录组",
+			}[code]
+			entry.Target = catalog.GroupNames[id]
+			if entry.Target == "" {
+				entry.Target = id
+			}
 		case "wireguard.configure":
 			entry.Operation, entry.Target, entry.Detail = "保存 WireGuard 配置", "WireGuard 配置", "请以网关确认的发布状态为准"
+		case "wireguard.psk_rotate":
+			entry.Operation, entry.Target, entry.Detail = "轮换 WireGuard 预共享密钥（PQ-PSK）", "WireGuard 配置", "已轮换设备级后量子 PSK，请以网关确认的发布状态为准"
+		case "ipsec.configure":
+			entry.Operation, entry.Target, entry.Detail = "保存 IPsec / IKEv2 配置", "IPsec / IKEv2 配置", "请以网关确认的发布状态为准"
+		case "ztna.app.save", "ztna.app.delete":
+			entry.Operation = map[string]string{
+				"ztna.app.save":   "保存 ZTNA 应用",
+				"ztna.app.delete": "删除 ZTNA 应用",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = params["id"]
+			}
+			if entry.Target == "" {
+				entry.Target = "ZTNA 应用"
+			}
+		case "dns_proxy.configure":
+			entry.Operation = "更新私有 DNS 代理配置"
+			entry.Target = "私有 DNS 代理"
+			if params["enabled"] != "" {
+				st := "关闭"
+				if params["enabled"] == "true" {
+					st = "开启"
+				}
+				enforce := "关闭"
+				if params["enforce"] == "true" {
+					enforce = "开启"
+				}
+				entry.Detail = "状态：" + st + "；端口：" + params["port"] + "；授权隔离：" + enforce + "；日志保留：" + params["retention"] + " 天"
+			}
+		case "exit_node.configure":
+			entry.Operation = "更新出口节点（Exit Node）策略"
+			entry.Target = "出口节点"
+			if params["enabled"] != "" {
+				st := "关闭"
+				if params["enabled"] == "true" {
+					st = "开启"
+				}
+				entry.Detail = "状态：" + st + "；白名单用户/部门/组：" + params["users"] + "/" + params["depts"] + "/" + params["groups"]
+			}
+		case "site_route.save", "site_route.delete":
+			entry.Operation = map[string]string{
+				"site_route.save":   "保存站点互联路由",
+				"site_route.delete": "删除站点互联路由",
+			}[code]
+			entry.Target = params["id"]
+			if entry.Target == "" {
+				entry.Target = "站点互联路由"
+			}
+		case "syslog.configure":
+			entry.Operation = "更新 Syslog SIEM 外发配置"
+			entry.Target = "Syslog 外发"
+			if params["enabled"] != "" {
+				st := "关闭"
+				if params["enabled"] == "true" {
+					st = "开启"
+				}
+				entry.Detail = "状态：" + st + "；协议：" + params["proto"] + "；目标：" + params["host"] + "；订阅类别：" + params["categories"] + " 项"
+			}
+		case "api_token.create", "api_token.rotate", "api_token.revoke":
+			entry.Operation = map[string]string{
+				"api_token.create": "创建 API 令牌",
+				"api_token.rotate": "轮换 API 令牌",
+				"api_token.revoke": "吊销 API 令牌",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = params["id"]
+			}
+			if entry.Target == "" {
+				entry.Target = "API 令牌"
+			}
+			if params["kind"] == "service_account" {
+				entry.Detail = "类型：服务账号令牌"
+				if params["modules"] != "" {
+					entry.Detail += "；授权模块数：" + params["modules"]
+				}
+			} else if params["kind"] == "personal_sync" {
+				entry.Detail = "类型：个人 CLI 同步令牌"
+			}
+		case "webauthn.register", "webauthn.delete", "webauthn.login":
+			entry.Operation = map[string]string{
+				"webauthn.register": "注册通行密钥（Passkey）",
+				"webauthn.delete":   "删除通行密钥（Passkey）",
+				"webauthn.login":    "通行密钥（Passkey）登录",
+			}[code]
+			entry.Target = params["name"]
+			if entry.Target == "" {
+				entry.Target = userName(event.Actor)
+			}
+			if params["id"] != "" {
+				entry.Detail = "凭证 ID：" + params["id"]
+			}
 		case "wireguard.profile.issue", "wireguard.profile.activate", "wireguard.profile.download":
 			entry.Operation = map[string]string{
 				"wireguard.profile.issue":    "申请 WireGuard 凭证",

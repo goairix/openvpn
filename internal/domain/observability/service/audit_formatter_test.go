@@ -103,3 +103,52 @@ func TestAuditFormatterCSVFormulaGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditFormatterExtendedM5ToM8Actions(t *testing.T) {
+	formatter := NewAuditFormatter()
+	catalog := model.AuditCatalog{
+		UserNames:  map[string]string{"local:admin": "管理员（admin）"},
+		GroupNames: map[string]string{"grp-1": "研发组"},
+	}
+	cases := []struct {
+		actor      string
+		action     string
+		wantOp     string
+		wantTarget string
+	}{
+		{"local:admin", "ztna.app.save name=pve-manager", "保存 ZTNA 应用", "pve-manager"},
+		{"local:admin", "ztna.app.delete id=app-123", "删除 ZTNA 应用", "app-123"},
+		{"local:admin", "ipsec.configure", "保存 IPsec / IKEv2 配置", "IPsec / IKEv2 配置"},
+		{"local:admin", "wireguard.psk_rotate", "轮换 WireGuard 预共享密钥（PQ-PSK）", "WireGuard 配置"},
+		{"local:admin", "dns_proxy.configure enabled=true port=5353 enforce=true retention=7", "更新私有 DNS 代理配置", "私有 DNS 代理"},
+		{"local:admin", "exit_node.configure enabled=true users=2 depts=1 groups=0", "更新出口节点（Exit Node）策略", "出口节点"},
+		{"local:admin", "site_route.save", "保存站点互联路由", "站点互联路由"},
+		{"local:admin", "site_route.delete id=s2s-1", "删除站点互联路由", "s2s-1"},
+		{"local:admin", "directory.cloud.configure count=2", "更新云目录同步配置", "身份集成"},
+		{"local:admin", "scim.configure enabled=true source=okta", "更新 SCIM 2.0 自动供号配置", "SCIM 2.0"},
+		{"local:admin", "scim.token.rotate", "轮换 SCIM 2.0 认证令牌", "SCIM 2.0"},
+		{"scim:okta", "scim.user.create local:admin", "SCIM 创建用户", "管理员（admin）"},
+		{"scim:okta", "scim.group.update grp-1", "SCIM 更新目录组", "研发组"},
+		{"local:admin", "syslog.configure enabled=true proto=tls host=siem.local:6514 categories=4", "更新 Syslog SIEM 外发配置", "Syslog 外发"},
+		{"local:admin", "api_token.create id=tok-1 kind=service_account name=ci-bot modules=3", "创建 API 令牌", "ci-bot"},
+		{"local:admin", "webauthn.register id=cred-1 name=MacBook alg=-7", "注册通行密钥（Passkey）", "MacBook"},
+		{"local:admin", "user.password.change local:admin", "修改个人密码", "管理员（admin）"},
+	}
+
+	events := make([]model.AuditEvent, len(cases))
+	for i, tc := range cases {
+		events[i] = model.AuditEvent{At: "2026-12-25T06:00:00.000000Z", Actor: tc.actor, Action: tc.action}
+	}
+	entries := formatter.Format(events, catalog)
+	for i, tc := range cases {
+		if entries[i].Result != "recorded" {
+			t.Errorf("case %q: result = %q, want recorded", tc.action, entries[i].Result)
+		}
+		if entries[i].Operation != tc.wantOp {
+			t.Errorf("case %q: operation = %q, want %q", tc.action, entries[i].Operation, tc.wantOp)
+		}
+		if entries[i].Target != tc.wantTarget {
+			t.Errorf("case %q: target = %q, want %q", tc.action, entries[i].Target, tc.wantTarget)
+		}
+	}
+}
