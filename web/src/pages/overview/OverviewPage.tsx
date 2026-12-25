@@ -43,7 +43,7 @@ export function OverviewPage() {
       if (document.visibilityState === 'visible') {
         void refresh(true)
       }
-    }, 5000)
+    }, 10000)
     return () => window.clearInterval(timer)
   }, [refresh])
 

@@ -93,12 +93,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	dsn := url.URL{Scheme: "file", Path: absolute}
-	dsn.RawQuery = "_pragma=busy_timeout%285000%29&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn.String())
-	if err != nil {
-		return nil, err
-	}
+	dsn.RawQuery = "_pragma=busy_timeout%285000%29&_pragma=journal_mode%28WAL%29&_pragma=synchronous%28NORMAL%29&_txlock=immediate"
+	db := sql.OpenDB(newSafeSQLiteConnector(dsn.String()))
 	db.SetMaxOpenConns(1)
+	db.SetConnMaxIdleTime(0)
+	db.SetConnMaxLifetime(0)
 	for _, migration := range sqliteMigrations {
 		if _, err := db.ExecContext(ctx, migration); err != nil {
 			_ = db.Close()
