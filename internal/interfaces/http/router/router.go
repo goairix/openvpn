@@ -688,7 +688,7 @@ func New(d Deps) http.Handler {
 	// Static SPA fallback.
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))
 
-	var root http.Handler = mux
+	var root http.Handler = middleware.RealmGuard(mux)
 	if d.ZTNAHandler != nil {
 		ztnaMux := http.NewServeMux()
 		ztnaMux.HandleFunc("/ztna/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -697,14 +697,18 @@ func New(d Deps) http.Handler {
 		ztnaMux.HandleFunc("/ztna/{id}/{rest...}", func(w http.ResponseWriter, r *http.Request) {
 			d.ZTNAHandler.Proxy(w, r, d.Authenticator, d.TrustedProxies)
 		})
+		base := root
 		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d.ZTNAHandler.TryServePublicHost(w, r, d.Authenticator, d.TrustedProxies) {
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/ztna/") {
 				ztnaMux.ServeHTTP(w, r)
 				return
 			}
-			mux.ServeHTTP(w, r)
+			base.ServeHTTP(w, r)
 		})
 	}
 
-	return middleware.RealmGuard(root)
+	return root
 }

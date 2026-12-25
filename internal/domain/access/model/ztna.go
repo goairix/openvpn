@@ -10,18 +10,24 @@ import (
 	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
 )
 
-var ztnaSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var (
+	ztnaSlugPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	ztnaHostLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+)
 
 // ZTNAApp registers an internal HTTP/HTTPS or WebSocket application exposed via /ztna/<ID>/...
-// without requiring a VPN client, reusing the linked Resource's grants, conditions, and Step-Up policy.
+// or an optional dedicated PublicHost subdomain without requiring a VPN client,
+// reusing the linked Resource's grants, conditions, and Step-Up policy.
 type ZTNAApp struct {
 	ID                    string `json:"ID"`
 	Name                  string `json:"Name"`
 	ResourceID            string `json:"ResourceID"`
 	UpstreamURL           string `json:"UpstreamURL"`
+	PublicHost            string `json:"PublicHost,omitempty"`
 	AllowWebSocket        bool   `json:"AllowWebSocket"`
 	InsecureSkipVerify    bool   `json:"InsecureSkipVerify"`
 	StripPrefix           bool   `json:"StripPrefix"`
+	DisableSubpathRewrite bool   `json:"DisableSubpathRewrite,omitempty"`
 	InjectIdentityHeaders bool   `json:"InjectIdentityHeaders"`
 	Enabled               bool   `json:"Enabled"`
 	Description           string `json:"Description,omitempty"`
@@ -34,6 +40,7 @@ type PersonalZTNAApp struct {
 	ResourceID     string `json:"ResourceID"`
 	ResourceName   string `json:"ResourceName,omitempty"`
 	LaunchPath     string `json:"LaunchPath"`
+	PublicHost     string `json:"PublicHost,omitempty"`
 	AllowWebSocket bool   `json:"AllowWebSocket"`
 	StepUpRequired bool   `json:"StepUpRequired"`
 	StepUpActive   bool   `json:"StepUpActive"`
@@ -46,6 +53,7 @@ func (a *ZTNAApp) NormalizeAndValidate() error {
 	a.Name = strings.TrimSpace(a.Name)
 	a.ResourceID = strings.TrimSpace(a.ResourceID)
 	a.UpstreamURL = strings.TrimSpace(a.UpstreamURL)
+	a.PublicHost = NormalizeZTNAPublicHost(a.PublicHost)
 	a.Description = strings.TrimSpace(a.Description)
 	if a.ID != "" && !ztnaSlugPattern.MatchString(a.ID) {
 		return sharederr.ErrValidation.WithMessage("ZTNA 应用 ID 仅支持小写字母、数字、横线与下划线（最长 64 字符）")
@@ -55,6 +63,11 @@ func (a *ZTNAApp) NormalizeAndValidate() error {
 	}
 	if a.ResourceID == "" {
 		return sharederr.ErrValidation.WithMessage("ZTNA 应用必须绑定一个受管资源以继承零信任授权")
+	}
+	if a.PublicHost != "" {
+		if err := validateZTNAPublicHost(a.PublicHost); err != nil {
+			return err
+		}
 	}
 	u, err := url.Parse(a.UpstreamURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -74,6 +87,33 @@ func (a *ZTNAApp) NormalizeAndValidate() error {
 	}
 	if len(a.Description) > 256 {
 		a.Description = a.Description[:256]
+	}
+	return nil
+}
+
+// NormalizeZTNAPublicHost canonicalizes an optional ZTNA public hostname.
+func NormalizeZTNAPublicHost(raw string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+}
+
+func validateZTNAPublicHost(host string) error {
+	if len(host) > 253 || strings.ContainsAny(host, ":/\\ \t\r\n*?") {
+		return sharederr.ErrValidation.WithMessage("独立子域名仅填写纯域名（如 pve.vpn.example.com），不要包含协议、端口、路径或通配符")
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return sharederr.ErrValidation.WithMessage("独立子域名不能使用 localhost")
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return sharederr.ErrValidation.WithMessage("独立子域名必须为域名，不能为 IP 地址")
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) < 2 {
+		return sharederr.ErrValidation.WithMessage("独立子域名需为完整域名（如 pve.vpn.example.com）")
+	}
+	for _, label := range labels {
+		if !ztnaHostLabelPattern.MatchString(label) {
+			return sharederr.ErrValidation.WithMessage("独立子域名格式无效，仅支持小写字母、数字和横线")
+		}
 	}
 	return nil
 }

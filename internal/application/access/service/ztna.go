@@ -87,6 +87,17 @@ func (s *ZTNAService) SaveApp(ctx context.Context, actorID string, app model.ZTN
 			}
 			app.ID = "app-" + hexID
 		}
+		if app.PublicHost != "" {
+			existing, err := s.repo.ListApps(txCtx)
+			if err != nil {
+				return err
+			}
+			for _, other := range existing {
+				if other.ID != app.ID && model.NormalizeZTNAPublicHost(other.PublicHost) == app.PublicHost {
+					return sharederr.ErrConflict.WithMessage("该独立子域名已被其他 ZTNA 应用占用")
+				}
+			}
+		}
 		saved = app
 		return s.repo.SaveApp(txCtx, app)
 	})
@@ -113,6 +124,24 @@ func (s *ZTNAService) DeleteApp(ctx context.Context, actorID, id string) error {
 		return s.repo.DeleteApp(txCtx, id)
 	})
 	return wrapPolicyTxError(err)
+}
+
+// FindAppByPublicHost resolves an enabled ZTNA application matching the given request hostname.
+func (s *ZTNAService) FindAppByPublicHost(ctx context.Context, host string) (model.ZTNAApp, bool, error) {
+	norm := model.NormalizeZTNAPublicHost(host)
+	if norm == "" {
+		return model.ZTNAApp{}, false, nil
+	}
+	apps, err := s.repo.ListApps(ctx)
+	if err != nil {
+		return model.ZTNAApp{}, false, err
+	}
+	for _, app := range apps {
+		if app.Enabled && model.NormalizeZTNAPublicHost(app.PublicHost) == norm {
+			return app, true, nil
+		}
+	}
+	return model.ZTNAApp{}, false, nil
 }
 
 // ListMyApps returns enabled ZTNA applications that userID is granted access to (without exposing UpstreamURL).
@@ -148,6 +177,7 @@ func (s *ZTNAService) ListMyApps(ctx context.Context, userID string, sourceIP ne
 			ResourceID:     app.ResourceID,
 			ResourceName:   simCtx.ResourceNames[app.ResourceID],
 			LaunchPath:     "/ztna/" + app.ID + "/",
+			PublicHost:     app.PublicHost,
 			AllowWebSocket: app.AllowWebSocket,
 			StepUpRequired: reqStepUp,
 			StepUpActive:   !reqStepUp || stepUpActive,

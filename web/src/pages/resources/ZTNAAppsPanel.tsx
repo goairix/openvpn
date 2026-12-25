@@ -18,11 +18,15 @@ import { useSession } from '@/auth/sessionContext'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
+type ZTNAFormValues = ZTNAApp & {
+  EnableSubpathRewrite: boolean
+}
+
 export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
   const { request } = useSession()
   const [apps, setApps] = useState<ZTNAApp[]>([])
-  const [editing, setEditing] = useState<Partial<ZTNAApp>>()
-  const [form] = Form.useForm<ZTNAApp>()
+  const [editing, setEditing] = useState<Partial<ZTNAFormValues>>()
+  const [form] = Form.useForm<ZTNAFormValues>()
   const { act, busy, error, notice, clear } = useAction()
 
   const resourceNames = data?.ResourceNames || {}
@@ -46,25 +50,31 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
 
   const openEditor = (app?: ZTNAApp) => {
     clear()
-    const draft: Partial<ZTNAApp> = app
-      ? { ...app }
+    const draft: Partial<ZTNAFormValues> = app
+      ? {
+          ...app,
+          PublicHost: app.PublicHost || '',
+          EnableSubpathRewrite: !app.DisableSubpathRewrite,
+        }
       : {
           ID: '',
           Name: '',
           ResourceID: '',
           UpstreamURL: '',
+          PublicHost: '',
           AllowWebSocket: true,
           InsecureSkipVerify: false,
           StripPrefix: true,
+          EnableSubpathRewrite: true,
           InjectIdentityHeaders: true,
           Enabled: true,
           Description: '',
         }
     setEditing(draft)
-    form.setFieldsValue(draft as ZTNAApp)
+    form.setFieldsValue(draft as ZTNAFormValues)
   }
 
-  const saveApp = (values: ZTNAApp) =>
+  const saveApp = (values: ZTNAFormValues) =>
     void act(async () => {
       const id = (editing?.ID || values.ID || '').trim()
       const payload: ZTNAApp = {
@@ -72,9 +82,11 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
         Name: values.Name,
         ResourceID: values.ResourceID,
         UpstreamURL: values.UpstreamURL,
+        PublicHost: (values.PublicHost || '').trim(),
         AllowWebSocket: Boolean(values.AllowWebSocket),
         InsecureSkipVerify: Boolean(values.InsecureSkipVerify),
         StripPrefix: Boolean(values.StripPrefix),
+        DisableSubpathRewrite: !values.EnableSubpathRewrite,
         InjectIdentityHeaders: Boolean(values.InjectIdentityHeaders),
         Enabled: Boolean(values.Enabled),
         Description: values.Description || '',
@@ -120,7 +132,11 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
             render: (_, app) => (
               <Space orientation="vertical" size={0}>
                 <strong>{app.Name}</strong>
-                <Typography.Text code>/ztna/{app.ID}/</Typography.Text>
+                {app.PublicHost ? (
+                  <Typography.Text code>https://{app.PublicHost}</Typography.Text>
+                ) : (
+                  <Typography.Text code>/ztna/{app.ID}/</Typography.Text>
+                )}
               </Space>
             ),
           },
@@ -138,6 +154,12 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
             title: '特性',
             render: (_, app) => (
               <Space size={4} wrap>
+                {app.PublicHost ? (
+                  <Tag color="geekblue">独立子域名</Tag>
+                ) : (
+                  app.StripPrefix &&
+                  !app.DisableSubpathRewrite && <Tag color="gold">子路径重写</Tag>
+                )}
                 {app.AllowWebSocket && <Tag color="purple">WebSocket</Tag>}
                 {app.InjectIdentityHeaders && <Tag color="cyan">身份头注入</Tag>}
                 <Tag color={app.Enabled ? 'green' : 'default'}>
@@ -221,11 +243,25 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
           >
             <Input placeholder="http://10.20.0.15:3000" />
           </Form.Item>
+          <Form.Item
+            name="PublicHost"
+            label="独立子域名（可选，推荐用于 PVE / 群晖等写死根路径的应用）"
+            extra="仅填写纯域名（如 pve.vpn.example.com），需将该子域解析至网关并配置对应或泛域名 TLS 证书；留空则使用 /ztna/<id>/ 子路径模式。"
+          >
+            <Input placeholder="例如：pve.vpn.example.com" maxLength={253} />
+          </Form.Item>
           <Space wrap size="large" style={{ marginBottom: 12 }}>
             <Form.Item name="AllowWebSocket" label="允许 WebSocket" valuePropName="checked">
               <Switch />
             </Form.Item>
             <Form.Item name="StripPrefix" label="剥离 /ztna/<id> 前缀" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+            <Form.Item
+              name="EnableSubpathRewrite"
+              label="子路径资源自动重写"
+              valuePropName="checked"
+            >
               <Switch />
             </Form.Item>
             <Form.Item

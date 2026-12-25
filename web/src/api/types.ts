@@ -299,9 +299,11 @@ export type ZTNAApp = {
   Name: string
   ResourceID: string
   UpstreamURL: string
+  PublicHost?: string
   AllowWebSocket: boolean
   InsecureSkipVerify: boolean
   StripPrefix: boolean
+  DisableSubpathRewrite?: boolean
   InjectIdentityHeaders: boolean
   Enabled: boolean
   Description?: string
@@ -313,6 +315,7 @@ export type PersonalZTNAApp = {
   ResourceID: string
   ResourceName?: string
   LaunchPath: string
+  PublicHost?: string
   AllowWebSocket: boolean
   StepUpRequired: boolean
   StepUpActive: boolean

@@ -70,6 +70,7 @@ export function PersonalZTNACard({ username }: { username: string }) {
                 <div>
                   <Space size={6} wrap>
                     <strong>{app.Name}</strong>
+                    {app.PublicHost && <Tag color="geekblue">{app.PublicHost}</Tag>}
                     {app.AllowWebSocket && <Tag color="purple">WebSocket</Tag>}
                     {app.StepUpRequired && (
                       <Tag color={app.StepUpActive ? 'green' : 'volcano'}>

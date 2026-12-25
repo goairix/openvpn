@@ -491,9 +491,11 @@ type ZTNAApp struct {
 	Name                  string `json:",omitempty"`
 	ResourceID            string `json:",omitempty"`
 	UpstreamURL           string `json:",omitempty"`
+	PublicHost            string `json:",omitempty"`
 	AllowWebSocket        bool   `json:",omitempty"`
 	InsecureSkipVerify    bool   `json:",omitempty"`
 	StripPrefix           bool   `json:",omitempty"`
+	DisableSubpathRewrite bool   `json:",omitempty"`
 	InjectIdentityHeaders bool   `json:",omitempty"`
 	Enabled               bool   `json:",omitempty"`
 	Description           string `json:",omitempty"`
