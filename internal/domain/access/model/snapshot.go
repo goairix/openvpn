@@ -94,6 +94,12 @@ type IPsecPolicy struct {
 	Config IPsecSettings `json:",omitempty"`
 }
 
+// ZTNATargetPolicy authorizes gateway-local Clientless ZTNA reverse proxy TCP egress to one registered upstream target.
+type ZTNATargetPolicy struct {
+	Prefix netip.Prefix
+	Port   uint16
+}
+
 // PolicySnapshot is the complete desired gateway authorization snapshot for a monotonic policy version.
 type PolicySnapshot struct {
 	WireGuard     *WireGuardPolicy `json:",omitempty"`
@@ -101,10 +107,11 @@ type PolicySnapshot struct {
 	Sites         []SitePolicy     `json:",omitempty"`
 	Version       uint64
 	Devices       []DevicePolicy
-	NAT           bool              `json:",omitempty"`
-	FlowAuditMode string            `json:",omitempty"`
-	DNSProxy      *DNSProxyPolicy   `json:",omitempty"`
-	SiteRoutes    []SiteRoutePolicy `json:",omitempty"`
+	NAT           bool               `json:",omitempty"`
+	FlowAuditMode string             `json:",omitempty"`
+	DNSProxy      *DNSProxyPolicy    `json:",omitempty"`
+	SiteRoutes    []SiteRoutePolicy  `json:",omitempty"`
+	ZTNATargets   []ZTNATargetPolicy `json:",omitempty"`
 }
 
 // SimulationUser holds user identity and lifecycle attributes for read-only policy simulation.

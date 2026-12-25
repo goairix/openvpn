@@ -134,6 +134,25 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 				}
 			}
 		}
+		if len(snapshot.ZTNATargets) > 0 {
+			for _, iface := range managedNames {
+				for _, target := range snapshot.ZTNATargets {
+					if hook == "output" {
+						if target.Prefix.Addr().Is4() {
+							fmt.Fprintf(&rules, " oifname %q ip daddr %s tcp dport %d accept\n", iface, target.Prefix, target.Port)
+						} else if target.Prefix.Addr().Is6() {
+							fmt.Fprintf(&rules, " oifname %q ip6 daddr %s tcp dport %d accept\n", iface, target.Prefix, target.Port)
+						}
+					} else {
+						if target.Prefix.Addr().Is4() {
+							fmt.Fprintf(&rules, " iifname %q ct direction reply ct state established ip saddr %s tcp sport %d accept\n", iface, target.Prefix, target.Port)
+						} else if target.Prefix.Addr().Is6() {
+							fmt.Fprintf(&rules, " iifname %q ct direction reply ct state established ip6 saddr %s tcp sport %d accept\n", iface, target.Prefix, target.Port)
+						}
+					}
+				}
+			}
+		}
 		for _, iface := range managedNames {
 			direction := "iifname"
 			if hook == "output" {

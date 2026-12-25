@@ -183,6 +183,12 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 			}
 		}
 	}
+	if len(snap.ZTNATargets) > 0 {
+		out.ZTNATargets = make([]accessmodel.ZTNATargetPolicy, len(snap.ZTNATargets))
+		for i, z := range snap.ZTNATargets {
+			out.ZTNATargets[i] = accessmodel.ZTNATargetPolicy{Prefix: z.Prefix, Port: z.Port}
+		}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]accessmodel.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {
@@ -341,6 +347,12 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 				Ports:         ports,
 				Bidirectional: sr.Bidirectional,
 			}
+		}
+	}
+	if len(snap.ZTNATargets) > 0 {
+		out.ZTNATargets = make([]domain.ZTNATargetPolicy, len(snap.ZTNATargets))
+		for i, z := range snap.ZTNATargets {
+			out.ZTNATargets[i] = domain.ZTNATargetPolicy{Prefix: z.Prefix, Port: z.Port}
 		}
 	}
 	if len(snap.Devices) > 0 {

@@ -190,7 +190,7 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 	devices := make([]DevicePolicy, len(snapshot.Devices))
 	seen := make(map[netip.Addr]bool, len(devices))
-	if snapshot.Version == 0 && (len(devices) > 0 || len(snapshot.Sites) > 0) {
+	if snapshot.Version == 0 && (len(devices) > 0 || len(snapshot.Sites) > 0 || len(snapshot.ZTNATargets) > 0) {
 		return Snapshot{}, "", fmt.Errorf("bootstrap policy must be empty")
 	}
 	for index, device := range snapshot.Devices {
@@ -437,6 +437,27 @@ func canonicalSnapshot(snapshot Snapshot) (Snapshot, string, error) {
 			dp.TunnelGateways = slices.Compact(dp.TunnelGateways)
 			snapshot.DNSProxy = &dp
 		}
+	}
+	if len(snapshot.ZTNATargets) > 0 {
+		targets := make([]domain.ZTNATargetPolicy, 0, len(snapshot.ZTNATargets))
+		for _, t := range snapshot.ZTNATargets {
+			if !t.Prefix.IsValid() || t.Prefix.Bits() == 0 || (!t.Prefix.Addr().Is4() && !t.Prefix.Addr().Is6()) || t.Port == 0 {
+				return Snapshot{}, "", fmt.Errorf("invalid ZTNA upstream target %s:%d", t.Prefix, t.Port)
+			}
+			targets = append(targets, domain.ZTNATargetPolicy{Prefix: t.Prefix.Masked(), Port: t.Port})
+		}
+		slices.SortFunc(targets, func(a, b domain.ZTNATargetPolicy) int {
+			if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+				return c
+			}
+			if a.Prefix.Bits() != b.Prefix.Bits() {
+				return a.Prefix.Bits() - b.Prefix.Bits()
+			}
+			return int(a.Port) - int(b.Port)
+		})
+		snapshot.ZTNATargets = slices.Compact(targets)
+	} else {
+		snapshot.ZTNATargets = nil
 	}
 	data, err := json.Marshal(snapshot)
 	if err != nil {

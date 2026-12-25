@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -197,7 +199,78 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 		cp.DNSDomains = slices.Clone(cp.DNSDomains)
 		snapshot.IPsec = &domain.IPsecPolicy{Config: cp}
 	}
+	if targets := compileZTNATargets(state, inputs); len(targets) > 0 {
+		snapshot.ZTNATargets = targets
+	}
 	return snapshot, err
+}
+
+func isSafeZTNATargetIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsValid() && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast()
+}
+
+// compileZTNATargets derives least-privilege TCP egress targets for enabled Clientless ZTNA apps
+// so gateway-local reverse proxy traffic can traverse managed VPN interfaces through vpn_output/vpn_input.
+func compileZTNATargets(state domain.State, inputs DynamicPolicyInputs) []domain.ZTNATargetPolicy {
+	if len(state.ZTNAApps) == 0 {
+		return nil
+	}
+	var targets []domain.ZTNATargetPolicy
+	addPrefix := func(pfx netip.Prefix, port uint16) {
+		if !pfx.IsValid() || pfx.Bits() == 0 || !isSafeZTNATargetIP(pfx.Addr()) {
+			return
+		}
+		targets = append(targets, domain.ZTNATargetPolicy{Prefix: pfx.Masked(), Port: port})
+	}
+	for _, app := range state.ZTNAApps {
+		if !app.Enabled {
+			continue
+		}
+		u, err := url.Parse(strings.TrimSpace(app.UpstreamURL))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			continue
+		}
+		port := uint16(80)
+		if u.Scheme == "https" {
+			port = 443
+		}
+		if rawPort := strings.TrimSpace(u.Port()); rawPort != "" {
+			p, err := strconv.ParseUint(rawPort, 10, 16)
+			if err != nil || p == 0 {
+				continue
+			}
+			port = uint16(p)
+		}
+		host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+		if host == "" {
+			continue
+		}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			ip = ip.Unmap()
+			if isSafeZTNATargetIP(ip) {
+				targets = append(targets, domain.ZTNATargetPolicy{
+					Prefix: netip.PrefixFrom(ip, ip.BitLen()),
+					Port:   port,
+				})
+			}
+			continue
+		}
+		trimmedHost := strings.TrimSuffix(host, ".")
+		for _, pfx := range inputs.ResolvedDomains[trimmedHost] {
+			addPrefix(pfx, port)
+		}
+		for _, pfx := range state.Resources[app.ResourceID] {
+			addPrefix(pfx, port)
+		}
+		for _, dom := range state.ResourceDomains[app.ResourceID] {
+			norm := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(dom), "."))
+			for _, pfx := range inputs.ResolvedDomains[norm] {
+				addPrefix(pfx, port)
+			}
+		}
+	}
+	return targets
 }
 
 // SyncDynamicPolicy recompiles the desired policy with live dynamic inputs and persists a new version

@@ -639,6 +639,12 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 			}
 		}
 	}
+	if len(snap.ZTNATargets) > 0 {
+		out.ZTNATargets = make([]domain.ZTNATargetPolicy, len(snap.ZTNATargets))
+		for i, z := range snap.ZTNATargets {
+			out.ZTNATargets[i] = domain.ZTNATargetPolicy{Prefix: z.Prefix, Port: z.Port}
+		}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]gateway.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {

@@ -2,6 +2,7 @@
 package router
 
 import (
+	"context"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -564,18 +565,23 @@ func New(d Deps) http.Handler {
 		d.SimulateHandler.Simulate(w, r, caller.IsSuperAdmin(), caller.Can(idmodel.ModuleAccounts))
 	})
 	if d.ZTNAHandler != nil {
+		publishSilent := func(ctx context.Context) {
+			if d.PublishHandler != nil {
+				d.PublishHandler.PublishSilent(ctx)
+			}
+		}
 		route("GET /api/me/ztna/apps", func(w http.ResponseWriter, r *http.Request) {
 			d.ZTNAHandler.ListMyApps(w, r, middleware.Principal(r).ID, clientIP(r))
 		})
 		route("GET /api/ztna/apps", d.ZTNAHandler.ListApps)
 		route("POST /api/ztna/apps", func(w http.ResponseWriter, r *http.Request) {
-			d.ZTNAHandler.SaveApp(w, r, middleware.Principal(r).ID)
+			d.ZTNAHandler.SaveApp(w, r, middleware.Principal(r).ID, publishSilent)
 		})
 		route("PUT /api/ztna/apps/{id}", func(w http.ResponseWriter, r *http.Request) {
-			d.ZTNAHandler.SaveApp(w, r, middleware.Principal(r).ID)
+			d.ZTNAHandler.SaveApp(w, r, middleware.Principal(r).ID, publishSilent)
 		})
 		route("DELETE /api/ztna/apps/{id}", func(w http.ResponseWriter, r *http.Request) {
-			d.ZTNAHandler.DeleteApp(w, r, middleware.Principal(r).ID)
+			d.ZTNAHandler.DeleteApp(w, r, middleware.Principal(r).ID, publishSilent)
 		})
 	}
 

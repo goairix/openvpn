@@ -45,7 +45,7 @@ func (h *ZTNAHandler) ListApps(w http.ResponseWriter, r *http.Request) {
 }
 
 // SaveApp handles POST /api/ztna/apps and PUT /api/ztna/apps/{id}.
-func (h *ZTNAHandler) SaveApp(w http.ResponseWriter, r *http.Request, actorID string) {
+func (h *ZTNAHandler) SaveApp(w http.ResponseWriter, r *http.Request, actorID string, onSaved func(context.Context)) {
 	var app accessmodel.ZTNAApp
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
@@ -61,14 +61,20 @@ func (h *ZTNAHandler) SaveApp(w http.ResponseWriter, r *http.Request, actorID st
 		api.WriteError(w, err)
 		return
 	}
+	if onSaved != nil {
+		onSaved(r.Context())
+	}
 	api.WriteJSON(w, http.StatusOK, saved)
 }
 
 // DeleteApp handles DELETE /api/ztna/apps/{id}.
-func (h *ZTNAHandler) DeleteApp(w http.ResponseWriter, r *http.Request, actorID string) {
+func (h *ZTNAHandler) DeleteApp(w http.ResponseWriter, r *http.Request, actorID string, onDeleted func(context.Context)) {
 	if err := h.svc.DeleteApp(r.Context(), actorID, r.PathValue("id")); err != nil {
 		api.WriteError(w, err)
 		return
+	}
+	if onDeleted != nil {
+		onDeleted(r.Context())
 	}
 	api.WriteJSON(w, http.StatusOK, struct{}{})
 }
