@@ -91,6 +91,87 @@ async function main() {
                 Error: '',
               },
             })
+          if (endpoint === '/api/overview')
+            return json({
+              ObservedAt: new Date().toISOString(),
+              Host: {
+                Hostname: 'vpn-gateway',
+                OS: 'Debian GNU/Linux 13',
+                Kernel: 'Linux 6.8.0',
+                Arch: 'amd64',
+                UptimeSeconds: 7740,
+                Timezone: 'CST UTC+08:00',
+              },
+              Process: {
+                Version: '1.4.0',
+                Commit: 'abc1234',
+                BuildTime: '2026-12-25T00:00:00Z',
+                StartedAt: new Date(Date.now() - 1380_000).toISOString(),
+                UptimeSeconds: 1380,
+                PID: 1001,
+                GoVersion: 'go1.26.0',
+                Platform: 'linux/amd64',
+                CPUPercent: 1.2,
+                RSSBytes: 64 * 1024 * 1024,
+                HeapAllocBytes: 24 * 1024 * 1024,
+                HeapSysBytes: 48 * 1024 * 1024,
+                Goroutines: 32,
+              },
+              Resources: {
+                CPU: {
+                  Available: true,
+                  UsagePercent: 15,
+                  PeakPercent: 22,
+                  AvgPercent: 11,
+                  Cores: 4,
+                  Load1: 0.42,
+                  Load5: 0.35,
+                  Load15: 0.28,
+                },
+                Memory: {
+                  Available: true,
+                  UsedBytes: 1.1e9,
+                  TotalBytes: 4e9,
+                  AvailableBytes: 2.9e9,
+                  UsagePercent: 28,
+                  PeakPercent: 30,
+                  AvgPercent: 27,
+                  SwapEnabled: false,
+                  SwapUsedBytes: 0,
+                  SwapTotalBytes: 0,
+                },
+                Disk: {
+                  Available: true,
+                  Path: '/var/lib/openvpn-management',
+                  UsedBytes: 1.6e9,
+                  TotalBytes: 20e9,
+                  FreeBytes: 18.4e9,
+                  UsagePercent: 8,
+                },
+                Network: {
+                  Available: true,
+                  RxBytesPerSec: 1024,
+                  TxBytesPerSec: 2048,
+                  RxTotalBytes: 87e6,
+                  TxTotalBytes: 52e6,
+                  PeakRxBytesRate: 4096,
+                  PeakTxBytesRate: 8192,
+                },
+              },
+              Interfaces: { PublicHost: 'vpn.example.com', Items: [] },
+              Services: [
+                {
+                  Key: 'openvpn',
+                  Name: 'OpenVPN 服务',
+                  Status: 'healthy',
+                  Highlights: [{ Label: '运行中', Value: 'UDP :1194', Tone: 'success' }],
+                  Route: 'openvpn',
+                },
+              ],
+              AttentionCount: 0,
+              CanDiagnose: state.User.SuperAdmin,
+              CanPublish: state.User.SuperAdmin,
+            })
           if (endpoint === '/api/wireguard/peers') return json({ Available: true, Peers: [] })
           if (endpoint === '/api/sessions')
             return json({ Available: true, Sessions: [], OnlineUsers: 0 })
@@ -177,9 +258,10 @@ async function main() {
     for (const path of ['/admin', '/admin/']) {
       const admin = await scenario(path)
       await login(admin.page, '登录管理端')
-      await admin.page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
+      await admin.page.getByRole('heading', { name: 'vpn-gateway', exact: true }).waitFor()
+      assert.equal(new URL(admin.page.url()).pathname, '/admin/overview')
       await admin.page.reload()
-      await admin.page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
+      await admin.page.getByRole('heading', { name: 'vpn-gateway', exact: true }).waitFor()
       await admin.page.goto(new URL('/', url).href)
       await login(admin.page, '登录我的 VPN')
       await admin.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
@@ -213,12 +295,12 @@ async function main() {
       authenticated: true,
       User: { ...user, SuperAdmin: false, Modules: ['resources'] },
     })
-    await limited.page.getByRole('heading', { name: '资源授权', exact: true }).waitFor()
+    await limited.page.getByRole('heading', { name: 'vpn-gateway', exact: true }).waitFor()
     assert.equal(
       await limited.page.getByRole('menuitem', { name: '用户管理', exact: true }).count(),
       0,
     )
-    assert.equal(new URL(limited.page.url()).pathname, '/admin/resources')
+    assert.equal(new URL(limited.page.url()).pathname, '/admin/overview')
     await limited.context.close()
 
     const noModules = await scenario('/admin', {

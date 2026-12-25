@@ -26,7 +26,8 @@ async function main() {
     await page.getByLabel('账号名', { exact: true }).fill(username)
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByRole('button', { name: /^登\s*录$/ }).click()
-    await page.getByRole('heading', { name: '在线会话', exact: true }).waitFor()
+    await page.waitForURL('**/admin/overview')
+    await page.getByText('服务状态', { exact: true }).waitFor()
 
     const go = async (name) => {
       await page.getByRole('menuitem', { name, exact: true }).click()

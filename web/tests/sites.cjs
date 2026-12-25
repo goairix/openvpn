@@ -260,8 +260,7 @@ async function main() {
     })
     user = { ...user, Modules: ['resources'] }
     await page.goto(new URL('/admin/sites', process.env.OPENVPN_TEST_URL).href)
-    await page.waitForURL('**/admin/resources')
-    await page.getByRole('heading', { name: '资源授权', exact: true }).waitFor()
+    await page.waitForURL('**/admin/overview')
     assert.equal(await page.getByRole('menuitem', { name: '接入节点', exact: true }).count(), 0)
     assert.deepEqual(errors, [])
     console.log(

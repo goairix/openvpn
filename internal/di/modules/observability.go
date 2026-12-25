@@ -10,6 +10,8 @@ import (
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	"github.com/goairix/openvpn/internal/di/provider"
+	accessrepo "github.com/goairix/openvpn/internal/domain/access/repository"
 	gwport "github.com/goairix/openvpn/internal/domain/gateway/port"
 	gwrepo "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	gwsvc "github.com/goairix/openvpn/internal/domain/gateway/service"
@@ -25,6 +27,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
 	dataplane "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
@@ -227,7 +230,46 @@ func ProvideSyslogSink(d *syslog.Dispatcher) obsport.SyslogSink {
 	return d
 }
 
-// ObservabilityModuleSet wires audit, alert, syslog, session history, and Prometheus metrics components.
+// ProvideHostMetricsCollector constructs the cross-platform host & process metrics sampler.
+func ProvideHostMetricsCollector(cfg provider.AdminConfig) *sysmetrics.Collector {
+	path := cfg.DatabasePath
+	if cfg.Driver == "postgres" || path == "" {
+		path = "."
+	}
+	return sysmetrics.NewCollector(path)
+}
+
+// ProvideHostMetricsReader binds *sysmetrics.Collector to obsport.HostMetricsReader.
+func ProvideHostMetricsReader(c *sysmetrics.Collector) obsport.HostMetricsReader {
+	return c
+}
+
+// ProvidePlatformOverviewSource constructs the RBAC-clipped platform service overview adapter.
+func ProvidePlatformOverviewSource(
+	committer *uow.PolicyCommitter,
+	coordinator *gwapp.PublishCoordinator,
+	runtime gwport.RuntimeQueryPort,
+	directory *idapp.DirectoryService,
+	anomalies obsrepoContract.AnomalyRepository,
+	cluster gwrepo.ClusterRepository,
+	requests accessrepo.AccessRequestRepository,
+	reviews accessrepo.ReviewRepository,
+	clock sharedport.Clock,
+) obsport.PlatformOverviewSource {
+	return obsadapter.NewPlatformOverviewAdapter(
+		committer,
+		coordinator,
+		runtime,
+		directory,
+		anomalies,
+		cluster,
+		requests,
+		reviews,
+		clock,
+	)
+}
+
+// ObservabilityModuleSet wires audit, alert, syslog, session history, overview, and Prometheus metrics components.
 var ObservabilityModuleSet = wire.NewSet(
 	ProvideAuditRepository,
 	ProvideAuditFormatter,
@@ -258,5 +300,10 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvideBackupEngine,
 	ProvideBackupService,
 	obshandler.NewBackupHandler,
+	ProvideHostMetricsCollector,
+	ProvideHostMetricsReader,
+	ProvidePlatformOverviewSource,
+	obsapp.NewOverviewService,
+	obshandler.NewOverviewHandler,
 	ProvideTelemetryCollector,
 )

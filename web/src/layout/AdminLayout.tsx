@@ -113,11 +113,15 @@ function AdminWorkspace() {
       <Layout className="workspace">
         <Layout.Header className="topbar">
           <Breadcrumb
-            items={[
-              { title: <Icon name="home" /> },
-              { title: current.group },
-              { title: current.title },
-            ]}
+            items={
+              current.group === current.title
+                ? [{ title: <Icon name="home" /> }, { title: current.title }]
+                : [
+                    { title: <Icon name="home" /> },
+                    { title: current.group },
+                    { title: current.title },
+                  ]
+            }
           />
           <Space size="middle">
             {policy && (

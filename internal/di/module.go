@@ -66,6 +66,7 @@ func ProvideRouterDeps(
 	dnsProxyHandler *obshandler.DNSProxyHandler,
 	anomalyHandler *obshandler.AnomalyHandler,
 	backupHandler *obshandler.BackupHandler,
+	overviewHandler *obshandler.OverviewHandler,
 	stateHandler *statehandler.Handler,
 ) router.Deps {
 	return router.Deps{
@@ -113,6 +114,7 @@ func ProvideRouterDeps(
 		DNSProxyHandler:       dnsProxyHandler,
 		AnomalyHandler:        anomalyHandler,
 		BackupHandler:         backupHandler,
+		OverviewHandler:       overviewHandler,
 		StateHandler:          stateHandler,
 	}
 }

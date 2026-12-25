@@ -779,3 +779,129 @@ export type Config = {
   TLSCryptV2?: boolean
   ExtraRemotes?: RemoteEndpoint[] | null
 }
+
+export type OverviewPolicySummary = {
+  State: string
+  ActiveVersion: number
+  DesiredVersion: number
+  IsolatedCount: number
+  Error?: string
+}
+
+export type HostOverview = {
+  Hostname: string
+  OS: string
+  Kernel: string
+  Arch: string
+  UptimeSeconds: number
+  Timezone: string
+}
+
+export type ProcessOverview = {
+  Version: string
+  Commit: string
+  BuildTime: string
+  StartedAt: string
+  UptimeSeconds: number
+  PID: number
+  GoVersion: string
+  Platform: string
+  CPUPercent: number
+  RSSBytes: number
+  HeapAllocBytes: number
+  HeapSysBytes: number
+  Goroutines: number
+}
+
+export type CPUOverview = {
+  Available: boolean
+  UsagePercent: number
+  PeakPercent: number
+  AvgPercent: number
+  Cores: number
+  Load1?: number
+  Load5?: number
+  Load15?: number
+}
+
+export type MemoryOverview = {
+  Available: boolean
+  UsedBytes: number
+  TotalBytes: number
+  AvailableBytes: number
+  UsagePercent: number
+  PeakPercent: number
+  AvgPercent: number
+  SwapEnabled: boolean
+  SwapUsedBytes: number
+  SwapTotalBytes: number
+}
+
+export type DiskOverview = {
+  Available: boolean
+  Path: string
+  UsedBytes: number
+  TotalBytes: number
+  FreeBytes: number
+  UsagePercent: number
+}
+
+export type NetworkOverview = {
+  Available: boolean
+  RxBytesPerSec: number
+  TxBytesPerSec: number
+  RxTotalBytes: number
+  TxTotalBytes: number
+  PeakRxBytesRate: number
+  PeakTxBytesRate: number
+}
+
+export type NetworkInterfaceItem = {
+  Name: string
+  Kind: 'physical' | 'openvpn' | 'wireguard' | 'ipsec' | 'virtual' | string
+  MAC?: string
+  Up: boolean
+  MTU: number
+  IPv4?: string[]
+  IPv6?: string[]
+  RxBytes: number
+  TxBytes: number
+  RxBytesPerSec: number
+  TxBytesPerSec: number
+  HasCounters: boolean
+}
+
+export type ServiceHighlight = {
+  Label?: string
+  Value: string
+  Tone?: 'success' | 'warning' | 'error' | 'muted' | 'default' | string
+}
+
+export type ServiceStatusItem = {
+  Key: string
+  Name: string
+  Status: 'healthy' | 'warning' | 'error' | 'disabled' | string
+  Highlights?: ServiceHighlight[]
+  Route?: string
+}
+
+export type SystemOverview = {
+  ObservedAt: string
+  Host: HostOverview
+  Process: ProcessOverview
+  Resources: {
+    CPU: CPUOverview
+    Memory: MemoryOverview
+    Disk: DiskOverview
+    Network: NetworkOverview
+  }
+  Interfaces: {
+    PublicHost?: string
+    Items: NetworkInterfaceItem[]
+  }
+  Services: ServiceStatusItem[]
+  AttentionCount: number
+  CanDiagnose: boolean
+  CanPublish: boolean
+  Policy?: OverviewPolicySummary
+}

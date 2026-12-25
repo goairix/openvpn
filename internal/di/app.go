@@ -19,6 +19,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 )
@@ -41,6 +42,7 @@ type AdminApp struct {
 	Backups               *obsapp.BackupService
 	HistoryMetrics        *obsapp.HistoryMetricsService
 	HistoryMetricsHandler *obshandler.HistoryMetricsHandler
+	HostMetrics           *sysmetrics.Collector
 	Telemetry             obsapp.LiveTelemetrySource
 	Alerts                *obsapp.AlertService
 	Syslog                *obsapp.SyslogService
@@ -66,6 +68,7 @@ func NewAdminApp(
 	backups *obsapp.BackupService,
 	historyMetrics *obsapp.HistoryMetricsService,
 	historyMetricsHandler *obshandler.HistoryMetricsHandler,
+	hostMetrics *sysmetrics.Collector,
 	telemetry obsapp.LiveTelemetrySource,
 	alerts *obsapp.AlertService,
 	syslogSvc *obsapp.SyslogService,
@@ -89,6 +92,7 @@ func NewAdminApp(
 		Backups:               backups,
 		HistoryMetrics:        historyMetrics,
 		HistoryMetricsHandler: historyMetricsHandler,
+		HostMetrics:           hostMetrics,
 		Telemetry:             telemetry,
 		Alerts:                alerts,
 		Syslog:                syslogSvc,
@@ -198,6 +202,14 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		a.HistoryMetrics.RunLoopWith(runCtx, a.Config.HistoryRetentionDays, a.Telemetry)
 	}()
 
+	hostMetricsDone := make(chan struct{})
+	go func() {
+		defer close(hostMetricsDone)
+		if a.HostMetrics != nil {
+			a.HostMetrics.RunLoop(runCtx)
+		}
+	}()
+
 	metricsDone := make(chan struct{})
 	if a.MetricsListener.Listener != nil {
 		ln := a.MetricsListener.Listener
@@ -230,6 +242,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-anomalyDone
 		<-backupDone
 		<-obsDone
+		<-hostMetricsDone
 		<-metricsDone
 		a.Notifier.Wait()
 		if a.SyslogDispatcher != nil {

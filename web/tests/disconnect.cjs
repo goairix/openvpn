@@ -74,7 +74,7 @@ async function main() {
         await route.fulfill({ json: {} })
       }
     })
-    await page.goto(new URL('/admin', url).href)
+    await page.goto(new URL('/admin/sessions', url).href)
     await page.getByLabel('账号名', { exact: true }).fill(username)
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByRole('button', { name: /^登\s*录$/ }).click()

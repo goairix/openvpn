@@ -68,6 +68,7 @@ type Deps struct {
 	DNSProxyHandler       *obshandler.DNSProxyHandler
 	AnomalyHandler        *obshandler.AnomalyHandler
 	BackupHandler         *obshandler.BackupHandler
+	OverviewHandler       *obshandler.OverviewHandler
 	StateHandler          *statehandler.Handler
 }
 
@@ -314,6 +315,9 @@ func New(d Deps) http.Handler {
 
 	// Management overview & audit routes.
 	route("GET /api/state", d.StateHandler.ManagementState)
+	if d.OverviewHandler != nil {
+		route("GET /api/overview", d.OverviewHandler.Read)
+	}
 	route("GET /api/audit", d.AuditHandler.Read)
 	route("GET /api/audit/export", d.AuditHandler.Export)
 

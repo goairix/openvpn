@@ -3,6 +3,9 @@ import { can, type ManagementUser, type Module } from '@/auth/access'
 import type { Icon } from '@/components/ui'
 import type { PageInfo } from '@/layout/AdminPage'
 
+const OverviewPage = lazy(() =>
+  import('@/pages/overview/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+)
 const AccountsPage = lazy(() =>
   import('@/pages/accounts/AccountsPage').then((m) => ({ default: m.AccountsPage })),
 )
@@ -50,12 +53,24 @@ export type AdminRoute = PageInfo & {
   legacyPath?: string
   module?: Module
   superAdminOnly?: boolean
+  requiresAnyModule?: boolean
+  placement?: 'top' | 'group' | 'bottom'
   group: string
   icon: Parameters<typeof Icon>[0]['name']
   Page: ComponentType<{ page: PageInfo }>
 }
 
 export const adminRoutes: AdminRoute[] = [
+  {
+    path: 'overview',
+    title: '概览',
+    group: '概览',
+    requiresAnyModule: true,
+    placement: 'top',
+    description: '查看网关主机资源、网络接口、服务进程与各模块实时运行状态。',
+    icon: 'overview',
+    Page: OverviewPage,
+  },
   {
     path: 'sessions',
     module: 'sessions',
@@ -160,6 +175,7 @@ export const adminRoutes: AdminRoute[] = [
     path: 'connection',
     title: '我的连接',
     group: '个人服务',
+    placement: 'bottom',
     description: '获取个人 VPN 配置，查看已获授权的网络资源。',
     icon: 'shield',
     Page: AdminConnectionPage,
@@ -168,6 +184,7 @@ export const adminRoutes: AdminRoute[] = [
     path: 'guide',
     title: '使用文档',
     group: '管理指南',
+    placement: 'bottom',
     description: '管理员专属参考手册：核心概念、配置步骤、安全机制与常见排障。',
     icon: 'book',
     Page: AdminGuidePage,
@@ -177,6 +194,7 @@ export const adminRoutes: AdminRoute[] = [
 export function visibleRoutes(user: ManagementUser) {
   return adminRoutes.filter((route) => {
     if (route.superAdminOnly) return user.SuperAdmin
+    if (route.requiresAnyModule) return user.SuperAdmin || Boolean(user.Modules?.length)
     return !route.module || can(user, route.module)
   })
 }

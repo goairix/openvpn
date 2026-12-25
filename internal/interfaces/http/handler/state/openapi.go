@@ -105,6 +105,9 @@ func BuildOpenAPIDocument() map[string]any {
 			"/api/state": map[string]any{
 				"get": op("Platform", "Read module-clipped management state", "any admin module", nil, "Current clipped state"),
 			},
+			"/api/overview": map[string]any{
+				"get": op("Platform", "Read host telemetry and RBAC-clipped service overview", "any admin module", nil, "System overview snapshot"),
+			},
 			"/api/openapi.json": map[string]any{
 				"get": op("Platform", "Read OpenAPI 3.1 specification", "any admin module", nil, "OpenAPI 3.1 JSON"),
 			},

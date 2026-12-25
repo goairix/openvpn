@@ -50,6 +50,8 @@ func Permitted(user idmodel.User, pattern string) bool {
 	switch pattern {
 	case "GET /api/state", "GET /api/openapi.json":
 		return user.Admin
+	case "GET /api/overview":
+		return user.Admin && (user.IsSuperAdmin() || len(user.Modules) > 0)
 	case "PUT /api/users/{id}/modules", "DELETE /api/users/{id}/mfa",
 		"GET /api/auth/oidc", "PUT /api/auth/oidc", "POST /api/auth/oidc/test",
 		"GET /api/security/policy", "PUT /api/security/policy",

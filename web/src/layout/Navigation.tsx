@@ -15,9 +15,19 @@ export function Navigation({
   onNavigate?: () => void
 }) {
   const navigate = useNavigate()
-  const items: MenuProps['items'] = groups.flatMap((group) => {
+  const topItems: MenuProps['items'] = routes
+    .filter((route) => route.placement === 'top')
+    .map((route) => ({
+      key: route.path,
+      label: route.title,
+      icon: <Icon name={route.icon} />,
+    }))
+  const groupItems: MenuProps['items'] = groups.flatMap((group) => {
     const children = routes
-      .filter((route) => route.group === group)
+      .filter(
+        (route) =>
+          route.group === group && route.placement !== 'top' && route.placement !== 'bottom',
+      )
       .map((route) => ({
         key: route.path,
         label: route.title,
@@ -25,12 +35,13 @@ export function Navigation({
       }))
     return children.length ? [{ type: 'group' as const, key: group, label: group, children }] : []
   })
+  const items: MenuProps['items'] = [...topItems, ...groupItems]
   const onClick: MenuProps['onClick'] = ({ key }) => {
     if (key !== current.path) void navigate('/admin/' + key)
     onNavigate?.()
   }
   const personal = routes
-    .filter((route) => !route.module && !route.superAdminOnly)
+    .filter((route) => route.placement === 'bottom')
     .map((route) => ({
       key: route.path,
       label: route.title,
