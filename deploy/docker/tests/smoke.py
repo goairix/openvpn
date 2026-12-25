@@ -70,6 +70,8 @@ def run_mode(image, db_mode, postgres_image):
             OPENVPN_PORT='1196',
             WIREGUARD_PORT='51829',
             MAPPING_PORT_RANGE='52200-52201',
+            IPSEC_IKE_PORT='15500',
+            IPSEC_NATT_PORT='15501',
             POSTGRES_IMAGE=postgres_image,
         )
         environment.pop('COMPOSE_PROFILES', None)

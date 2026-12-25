@@ -64,6 +64,7 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 - **Prometheus `/metrics` 监控与会话历史留存**：可在 `.env` 中设置 `METRICS_ADDR`（如 `127.0.0.1:9090`；非回环监听地址强制要求提供至少 16 字节的 `secrets/metrics-token` 启用 Bearer Token 鉴权，并自动复用 HTTPS 证书保护传输）及 `HISTORY_RETENTION_DAYS`（默认 `90` 天）。
 - **前置 Nginx / 反向代理**：在 `.env` 设置 `TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12`，使登录限流正确识别 `X-Forwarded-For` 中的真实客户端 IP。
 - **持久化会话**：登录会话以 SHA-256 哈希持久化在 SQLite 或 PostgreSQL `sessions` 表中，重启 `admin` 容器不会丢失在线会话。
+- **内置 strongSwan（原生 IPsec / IKEv2）**：网关镜像已预装 `strongswan-swanctl` 与 `strongswan-charon`（由 `supervisord` 托管，默认空闲不接受任何连接），Compose 默认映射 `IPSEC_IKE_PORT=500/udp` 与 `IPSEC_NATT_PORT=4500/udp`。在「VPN 配置 → 原生 IPsec / IKEv2 网关」中启用后即可直接生效（需宿主机内核支持 `xfrm_interface`）。
 
 ### 数据库后端选择（SQLite / 内置 PostgreSQL / 外部 PostgreSQL）
 

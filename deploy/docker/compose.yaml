@@ -28,6 +28,8 @@ services:
       - "${VPN_BIND_IP:-0.0.0.0}:${OPENVPN_PORT:-1194}:${OPENVPN_PORT:-1194}/tcp"
       - "${VPN_BIND_IP:-0.0.0.0}:${WIREGUARD_PORT:-51820}:${WIREGUARD_PORT:-51820}/udp"
       - "${VPN_BIND_IP:-0.0.0.0}:${MAPPING_PORT_RANGE:-52000-52199}:${MAPPING_PORT_RANGE:-52000-52199}/udp"
+      - "${VPN_BIND_IP:-0.0.0.0}:${IPSEC_IKE_PORT:-500}:500/udp"
+      - "${VPN_BIND_IP:-0.0.0.0}:${IPSEC_NATT_PORT:-4500}:4500/udp"
     volumes:
       - gateway-data:/var/lib/openvpn-management
       - gateway-socket:/run/openvpn-management

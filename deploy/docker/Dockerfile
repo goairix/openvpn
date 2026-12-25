@@ -40,8 +40,10 @@ RUN if [ -n "$APT_MIRROR" ]; then \
     fi \
  && apt-get update && apt-get install --no-install-recommends -y \
       ca-certificates openssl openvpn nftables iproute2 wireguard-tools \
+      strongswan-swanctl strongswan-charon libstrongswan-standard-plugins libcharon-extra-plugins \
       python3 supervisor gosu bash procps \
  && rm -rf /var/lib/apt/lists/* \
+ && printf 'charon {\n  install_routes = no\n  load_modular = yes\n}\n' > /etc/strongswan.d/z-openvpn-management.conf \
  && groupadd --gid 10001 openvpn-admin \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin openvpn-admin
 COPY LICENSE /usr/local/share/licenses/goairix-openvpn/LICENSE
