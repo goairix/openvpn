@@ -12,9 +12,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
-)
 
-const cliVersion = "1.6.0"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo"
+)
 
 func main() {
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
@@ -40,7 +40,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	case "tunnel":
 		return runTunnelCmd(ctx, args[1:], stdout, stderr)
 	case "version", "-v", "--version":
-		fmt.Fprintf(stdout, "openvpn-sync %s\n", cliVersion)
+		fmt.Fprintln(stdout, buildinfo.FormatLine("openvpn-sync"))
 		return 0
 	case "-h", "--help", "help":
 		printUsage(stdout)

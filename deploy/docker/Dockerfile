@@ -15,7 +15,7 @@ RUN npm run build
 
 FROM ${GO_IMAGE} AS backend
 ARG GOPROXY
-ARG BUILD_VERSION
+ARG BUILD_VERSION=1.0.0
 ARG BUILD_COMMIT
 ARG BUILD_TIME
 WORKDIR /src
@@ -42,8 +42,8 @@ RUN commit="${BUILD_COMMIT}"; \
     fi; \
     commit="$(printf '%s' "$commit" | cut -c1-7)"; \
     build_time="${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"; \
-    ldflags="-s -w"; \
-    if [ -n "${BUILD_VERSION}" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Version=${BUILD_VERSION}"; fi; \
+    version="${BUILD_VERSION:-1.0.0}"; \
+    ldflags="-s -w -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Version=${version}"; \
     if [ -n "$commit" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Commit=${commit}"; fi; \
     if [ -n "$build_time" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.BuildTime=${build_time}"; fi; \
     go build -trimpath -ldflags "$ldflags" -o /out/openvpn-admin ./cmd/openvpn-admin \
@@ -51,7 +51,9 @@ RUN commit="${BUILD_COMMIT}"; \
 
 FROM ${RUNTIME_IMAGE}
 ARG APT_MIRROR
+ARG BUILD_VERSION=1.0.0
 LABEL org.opencontainers.image.title="GoAirix OpenVPN" \
+      org.opencontainers.image.version="${BUILD_VERSION}" \
       org.opencontainers.image.source="https://github.com/goairix/openvpn" \
       org.opencontainers.image.licenses="MIT"
 RUN if [ -n "$APT_MIRROR" ]; then \

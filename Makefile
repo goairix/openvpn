@@ -15,7 +15,7 @@ vet:
 	go vet ./...
 
 BUILD_PKG := github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo
-BUILD_VERSION ?=
+BUILD_VERSION ?= 1.0.0
 BUILD_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 BUILD_LDFLAGS := -s -w \
@@ -26,6 +26,7 @@ BUILD_LDFLAGS := -s -w \
 build:
 	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" ./cmd/openvpn-admin
 	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" ./cmd/openvpn-gateway
+	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" ./cmd/openvpn-sync
 
 wire:
 	PATH="$$PATH:$$(go env GOPATH)/bin" wire ./internal/di
