@@ -258,10 +258,10 @@ async function main() {
     for (const path of ['/admin', '/admin/']) {
       const admin = await scenario(path)
       await login(admin.page, '登录管理端')
-      await admin.page.getByRole('heading', { name: 'GoAirix OpenVPN', exact: true }).waitFor()
+      await admin.page.getByRole('heading', { name: '概览', exact: true }).waitFor()
       assert.equal(new URL(admin.page.url()).pathname, '/admin/overview')
       await admin.page.reload()
-      await admin.page.getByRole('heading', { name: 'GoAirix OpenVPN', exact: true }).waitFor()
+      await admin.page.getByRole('heading', { name: '概览', exact: true }).waitFor()
       await admin.page.goto(new URL('/', url).href)
       await login(admin.page, '登录我的 VPN')
       await admin.page.getByRole('heading', { name: '我的 OpenVPN', exact: true }).waitFor()
@@ -295,7 +295,7 @@ async function main() {
       authenticated: true,
       User: { ...user, SuperAdmin: false, Modules: ['resources'] },
     })
-    await limited.page.getByRole('heading', { name: 'GoAirix OpenVPN', exact: true }).waitFor()
+    await limited.page.getByRole('heading', { name: '概览', exact: true }).waitFor()
     assert.equal(
       await limited.page.getByRole('menuitem', { name: '用户管理', exact: true }).count(),
       0,

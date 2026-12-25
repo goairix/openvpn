@@ -17,10 +17,10 @@ export function RingGauge({
   const tone = !available
     ? '#cbd5e1'
     : clamped >= 90
-      ? '#dc2626'
+      ? '#cf1322'
       : clamped >= 75
-        ? '#d97706'
-        : '#0f9d76'
+        ? '#d48806'
+        : '#3268e7'
 
   return (
     <div className="overview-ring" style={{ width: size, height: size }}>

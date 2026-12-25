@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import type { NetworkInterfaceItem, ServiceStatusItem, SystemOverview } from '@/api/types'
 import { useSession } from '@/auth/sessionContext'
 import { Icon } from '@/components/ui'
+import { AdminPage, type PageInfo } from '@/layout/AdminPage'
 import { useAdminData } from '@/layout/useAdminState'
 import { GatewayDiagnosticsCard } from '@/pages/sessions/GatewayDiagnostics'
 import { useAction } from '@/shared/useAction'
@@ -24,7 +25,7 @@ const kindLabels: Record<string, { text: string; color: string }> = {
   ipsec: { text: 'IPsec', color: 'purple' },
 }
 
-export function OverviewPage() {
+export function OverviewPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
   const { mutate, refresh: refreshAdmin } = useAdminData()
   const navigate = useNavigate()
@@ -53,24 +54,24 @@ export function OverviewPage() {
 
   if (!data && !error) {
     return (
-      <div className="overview-page">
-        <Card className="overview-hero-card">
+      <AdminPage page={page} refresh={handleManualRefresh}>
+        <Card>
           <Skeleton active paragraph={{ rows: 2 }} />
         </Card>
         <div className="overview-metrics-grid">
           {[0, 1, 2, 3].map((idx) => (
-            <Card key={idx} className="overview-card">
+            <Card key={idx}>
               <Skeleton active paragraph={{ rows: 3 }} />
             </Card>
           ))}
         </div>
-      </div>
+      </AdminPage>
     )
   }
 
   if (!data) {
     return (
-      <div className="overview-page">
+      <AdminPage page={page} refresh={handleManualRefresh}>
         <Alert
           type="error"
           showIcon
@@ -81,7 +82,7 @@ export function OverviewPage() {
             </Button>
           }
         />
-      </div>
+      </AdminPage>
     )
   }
 
@@ -98,42 +99,52 @@ export function OverviewPage() {
       : '—'
 
   return (
-    <div className="overview-page">
+    <AdminPage
+      page={page}
+      refresh={handleManualRefresh}
+      actions={
+        data.CanDiagnose && (
+          <Button type="primary" icon={<Icon name="activity" />} onClick={() => setDiagOpen(true)}>
+            网关自检
+          </Button>
+        )
+      }
+    >
       {error && <Alert type="warning" showIcon title={error} />}
       {actionError && <Alert type="error" showIcon title={actionError} />}
       {actionNotice && <Alert type="success" showIcon title={actionNotice} />}
 
-      {/* Top Host & Platform Hero Card */}
-      <div className="overview-hero-card">
-        <div className="overview-hero-left">
-          <div className="overview-hero-badge">
-            <Icon name="server" />
+      {/* Host & Platform Summary Card */}
+      <Card className="overview-hero-card">
+        <div className="overview-hero-inner">
+          <div className="overview-hero-left">
+            <div className="overview-hero-badge">
+              <Icon name="server" />
+            </div>
+            <div className="overview-hero-identity">
+              <div className="overview-hero-title-row">
+                <h2>GoAirix OpenVPN</h2>
+                {Host.Hostname && <Tag className="overview-host-tag">{Host.Hostname}</Tag>}
+              </div>
+              <div className="overview-hero-subtitle">
+                {[Host.OS, Host.Kernel, Host.Arch].filter(Boolean).join(' · ')}
+              </div>
+              <div className="overview-hero-meta">
+                {Host.UptimeSeconds > 0 && (
+                  <span>系统已运行 {formatDuration(Host.UptimeSeconds)}</span>
+                )}
+                {Host.Timezone && <span>{Host.Timezone}</span>}
+                <span className="overview-live-indicator">
+                  <i className="overview-pulse-dot" />
+                  更新于 {formatTime(data.ObservedAt)}
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="overview-hero-identity">
-            <div className="overview-hero-title-row">
-              <h1>GoAirix OpenVPN</h1>
-              {Host.Hostname && <span className="overview-host-badge">{Host.Hostname}</span>}
-            </div>
-            <div className="overview-hero-subtitle">
-              {[Host.OS, Host.Kernel, Host.Arch].filter(Boolean).join(' · ')}
-            </div>
-            <div className="overview-hero-meta">
-              {Host.UptimeSeconds > 0 && (
-                <span>系统已运行 {formatDuration(Host.UptimeSeconds)}</span>
-              )}
-              {Host.Timezone && <span>{Host.Timezone}</span>}
-              <span className="overview-live-indicator">
-                <i className="overview-pulse-dot" />
-                更新于 {formatTime(data.ObservedAt)}
-              </span>
-            </div>
-          </div>
-        </div>
 
-        <div className="overview-hero-right">
           <div className="overview-hero-kpis">
             <div className="overview-hero-kpi">
-              <small>GoAirix OpenVPN</small>
+              <small>版本</small>
               <strong>{versionText}</strong>
             </div>
             <div className="overview-hero-kpi">
@@ -141,45 +152,27 @@ export function OverviewPage() {
               <strong>{formatDuration(Process.UptimeSeconds)}</strong>
             </div>
             <div className="overview-hero-kpi">
-              <small>服务</small>
-              <span
-                className={
-                  'overview-attention-pill ' + (AttentionCount > 0 ? 'warning' : 'healthy')
-                }
-              >
-                <i />
+              <small>服务健康</small>
+              <Tag color={AttentionCount > 0 ? 'warning' : 'success'}>
                 {AttentionCount > 0 ? `${AttentionCount} 项需关注` : '全部正常'}
-              </span>
+              </Tag>
             </div>
           </div>
-          <Space size={8} className="overview-hero-actions">
-            {data.CanDiagnose && (
-              <Button icon={<Icon name="activity" />} onClick={() => setDiagOpen(true)}>
-                网关自检
-              </Button>
-            )}
-            <Tooltip title="立即刷新">
-              <Button
-                icon={<Icon name="refresh" />}
-                loading={actionBusy}
-                aria-label="刷新概览"
-                onClick={() => void act(handleManualRefresh)}
-              />
-            </Tooltip>
-          </Space>
         </div>
-      </div>
+      </Card>
 
       {/* 4-Column Host Resource Cards */}
       <div className="overview-metrics-grid">
         {/* CPU */}
-        <section className="overview-card overview-metric-card">
-          <header className="overview-card-head">
+        <Card
+          className="overview-metric-card"
+          title={
             <span className="overview-card-title">
               <Icon name="cpu" />
               <span>CPU</span>
             </span>
-          </header>
+          }
+        >
           <div className="overview-metric-body">
             <RingGauge percent={CPU.UsagePercent} available={CPU.Available} />
             <div className="overview-metric-detail">
@@ -204,16 +197,18 @@ export function OverviewPage() {
               </dl>
             </div>
           </div>
-        </section>
+        </Card>
 
         {/* Memory */}
-        <section className="overview-card overview-metric-card">
-          <header className="overview-card-head">
+        <Card
+          className="overview-metric-card"
+          title={
             <span className="overview-card-title">
               <Icon name="memory" />
               <span>内存</span>
             </span>
-          </header>
+          }
+        >
           <div className="overview-metric-body">
             <RingGauge percent={Memory.UsagePercent} available={Memory.Available} />
             <div className="overview-metric-detail">
@@ -248,16 +243,18 @@ export function OverviewPage() {
               </dl>
             </div>
           </div>
-        </section>
+        </Card>
 
         {/* Disk */}
-        <section className="overview-card overview-metric-card">
-          <header className="overview-card-head">
+        <Card
+          className="overview-metric-card"
+          title={
             <span className="overview-card-title">
               <Icon name="disk" />
               <span>磁盘</span>
             </span>
-          </header>
+          }
+        >
           <div className="overview-metric-body">
             <RingGauge percent={Disk.UsagePercent} available={Disk.Available} />
             <div className="overview-metric-detail">
@@ -288,16 +285,18 @@ export function OverviewPage() {
             </div>
             <small>统计数据目录所在分区</small>
           </div>
-        </section>
+        </Card>
 
         {/* Network */}
-        <section className="overview-card overview-metric-card">
-          <header className="overview-card-head">
+        <Card
+          className="overview-metric-card"
+          title={
             <span className="overview-card-title">
               <Icon name="network" />
               <span>网络</span>
             </span>
-          </header>
+          }
+        >
           <div className="overview-net-body">
             {Network.Available ? (
               <>
@@ -328,22 +327,23 @@ export function OverviewPage() {
               </div>
             )}
           </div>
-        </section>
+        </Card>
       </div>
 
       {/* Lower Asymmetric 2-Column Section */}
       <div className="overview-lower-grid">
         <div className="overview-left-stack">
           {/* Network Interfaces Card */}
-          <section className="overview-card">
-            <header className="overview-card-head">
+          <Card
+            className="table-card"
+            title={
               <span className="overview-card-title">
                 <Icon name="interfaces" />
                 <span>网络接口</span>
               </span>
-              <span className="overview-card-extra">{Interfaces.Items.length} 个</span>
-            </header>
-
+            }
+            extra={<span className="count">{Interfaces.Items.length} 个</span>}
+          >
             {(Interfaces.PublicHost || primaryIPv4 || primaryIPv6) && (
               <div className="overview-endpoint-strip">
                 {Interfaces.PublicHost && (
@@ -375,19 +375,23 @@ export function OverviewPage() {
                 Interfaces.Items.map((iface) => <InterfaceRow key={iface.Name} iface={iface} />)
               )}
             </div>
-          </section>
+          </Card>
 
           {/* Process Card */}
-          <section className="overview-card">
-            <header className="overview-card-head">
+          <Card
+            className="table-card"
+            title={
               <span className="overview-card-title">
                 <Icon name="process" />
                 <span>GoAirix OpenVPN 进程</span>
               </span>
-              <span className="overview-card-extra overview-mono">
+            }
+            extra={
+              <span className="muted overview-mono">
                 {Process.Platform} · {Process.GoVersion}
               </span>
-            </header>
+            }
+          >
             <div className="overview-process-grid">
               <div className="overview-process-cell">
                 <small>版本</small>
@@ -424,23 +428,24 @@ export function OverviewPage() {
                 </strong>
               </div>
             </div>
-          </section>
+          </Card>
         </div>
 
         {/* Service Status Card */}
-        <section className="overview-card overview-services-card">
-          <header className="overview-card-head">
+        <Card
+          className="table-card"
+          title={
             <span className="overview-card-title">
               <Icon name="heart" />
               <span>服务状态</span>
             </span>
-            <span
-              className={'overview-attention-pill ' + (AttentionCount > 0 ? 'warning' : 'healthy')}
-            >
-              <i />
+          }
+          extra={
+            <Tag color={AttentionCount > 0 ? 'warning' : 'success'}>
               {AttentionCount > 0 ? `${AttentionCount} 项需关注` : '全部正常'}
-            </span>
-          </header>
+            </Tag>
+          }
+        >
           <div className="overview-service-list">
             {Services.length === 0 ? (
               <div className="overview-empty-text">当前管理角色暂无可展示的服务模块</div>
@@ -454,7 +459,7 @@ export function OverviewPage() {
               ))
             )}
           </div>
-        </section>
+        </Card>
       </div>
 
       {/* Gateway Self-Check Modal */}
@@ -486,7 +491,7 @@ export function OverviewPage() {
       >
         <GatewayDiagnosticsCard send={request} />
       </Modal>
-    </div>
+    </AdminPage>
   )
 }
 
