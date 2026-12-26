@@ -1435,3 +1435,184 @@ export function Case6HomePveSvg() {
     </WikiSvgFrame>
   )
 }
+
+export function Case6HomeVariantsSvg() {
+  return (
+    <WikiSvgFrame
+      title="无 PVE 场景拓扑对比：独立 Linux 全内网转发（免改路由器） vs Windows 接入节点（双模式）"
+      caption="左/上：无 PVE 时用任意常开 Linux 主机做 MASQUERADE 转发，免改路由器访问全内网；右/下：Windows 节点支持「隧道地址仅连本机」与「内网模式三层转发（需路由器回程）」两种模式。"
+    >
+      <svg viewBox="0 0 820 400" xmlns="http://www.w3.org/2000/svg" fontFamily={font}>
+        <Defs prefix="c6v" />
+
+        {/* === Top Lane: Scheme B - Standalone Linux Host === */}
+        <rect
+          x="12"
+          y="10"
+          width="796"
+          height="176"
+          rx="12"
+          fill="#f0fdf4"
+          stroke="#4ade80"
+          strokeWidth="1.4"
+        />
+        <text x="28" y="33" fontSize="12.5" fontWeight="700" fill="#166534">
+          方案 B（无 PVE 首选）：独立 Linux 主机 / 树莓派 / 软路由做全内网转发（SNAT 免改主路由）
+        </text>
+
+        <rect x="28" y="50" width="166" height="118" rx="9" fill="#eef4ff" stroke="#3268e7" />
+        <text x="111" y="76" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#1e3a8a">
+          云端网关 + 外出终端
+        </text>
+        <text x="111" y="98" textAnchor="middle" fontSize="10" fill="#334155" fontFamily={mono}>
+          WG 10.68.0.0/24
+        </text>
+        <text x="111" y="118" textAnchor="middle" fontSize="10" fill="#475569">
+          个人 WireGuard / ZTNA
+        </text>
+        <text x="111" y="138" textAnchor="middle" fontSize="10" fill="#1d4ed8">
+          nftables 默认拒绝鉴权
+        </text>
+
+        <rect
+          x="246"
+          y="50"
+          width="256"
+          height="118"
+          rx="9"
+          fill="#ffffff"
+          stroke="#16a34a"
+          strokeWidth="1.8"
+        />
+        <text x="374" y="75" textAnchor="middle" fontSize="12" fontWeight="700" fill="#166534">
+          独立 Linux 接入主机（Debian / Ubuntu）
+        </text>
+        <text x="374" y="96" textAnchor="middle" fontSize="10" fill="#334155" fontFamily={mono}>
+          LAN 192.168.10.250 · WG 10.68.0.2
+        </text>
+        <text x="374" y="117" textAnchor="middle" fontSize="10" fill="#15803d">
+          wg-quick@wg-node 开机自启
+        </text>
+        <text x="374" y="136" textAnchor="middle" fontSize="10" fill="#15803d">
+          ip_forward=1 + nft/iptables MASQUERADE
+        </text>
+        <text x="374" y="154" textAnchor="middle" fontSize="9.5" fill="#475569">
+          出局域网源 IP 自动伪装为 .250 → 无需改主路由
+        </text>
+
+        <rect x="554" y="50" width="236" height="118" rx="9" fill="#ffffff" stroke="#cbd5e1" />
+        <text x="672" y="75" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#0f172a">
+          家庭全内网 192.168.10.0/24
+        </text>
+        <text x="672" y="98" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          Windows 台式机 (.10) · RDP/SMB
+        </text>
+        <text x="672" y="118" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          NAS (.20) · 路由器 (.1) · 监控/IoT
+        </text>
+        <text x="672" y="142" textAnchor="middle" fontSize="10" fill="#166534">
+          零侵入 · 全内网主机直接回包给 .250
+        </text>
+
+        <line
+          x1="194"
+          y1="109"
+          x2="244"
+          y2="109"
+          stroke="#16a34a"
+          strokeWidth="2"
+          markerStart="url(#c6v-arr-green)"
+          markerEnd="url(#c6v-arr-green)"
+        />
+        <line
+          x1="502"
+          y1="109"
+          x2="552"
+          y2="109"
+          stroke="#16a34a"
+          strokeWidth="2"
+          markerEnd="url(#c6v-arr-green)"
+        />
+
+        {/* === Bottom Lane: Scheme C - Windows Access Node (2 Modes) === */}
+        <rect
+          x="12"
+          y="202"
+          width="796"
+          height="186"
+          rx="12"
+          fill="#fffbeb"
+          stroke="#f59e0b"
+          strokeWidth="1.4"
+        />
+        <text x="28" y="225" fontSize="12.5" fontWeight="700" fill="#92400e">
+          方案 C：Windows 作为 WireGuard 接入节点 —— 支持「仅连本机」与「三层路由转发」两种模式
+        </text>
+
+        {/* Mode C1: Tunnel Mode */}
+        <rect
+          x="28"
+          y="242"
+          width="368"
+          height="130"
+          rx="9"
+          fill="#ffffff"
+          stroke="#3268e7"
+          strokeWidth="1.5"
+        />
+        <rect x="28" y="242" width="368" height="26" rx="8" fill="#3268e7" />
+        <text x="212" y="259" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#ffffff">
+          模式 C1：隧道地址访问（tunnel）— 仅连这台 Windows
+        </text>
+        <text x="44" y="288" fontSize="10.5" fill="#1e293b">
+          • 仅访问节点固定隧道 IP（如{' '}
+          <tspan fontFamily={mono} fill="#1d4ed8">
+            10.68.0.2:3389
+          </tspan>
+          ）
+        </text>
+        <text x="44" y="310" fontSize="10.5" fill="#1e293b">
+          • 无需开网卡转发 / 弱主机，不改动家庭路由器
+        </text>
+        <text x="44" y="332" fontSize="10.5" fill="#1e293b">
+          • 仅本机可达，无法经此 Windows 访问局域网其他设备
+        </text>
+        <text x="44" y="354" fontSize="10" fill="#475569">
+          适合：只想远程桌面/文件连回家里这台 Windows 电脑
+        </text>
+
+        {/* Mode C2: LAN Routed Mode */}
+        <rect
+          x="416"
+          y="242"
+          width="376"
+          height="130"
+          rx="9"
+          fill="#ffffff"
+          stroke="#d97706"
+          strokeWidth="1.5"
+        />
+        <rect x="416" y="242" width="376" height="26" rx="8" fill="#d97706" />
+        <text x="604" y="259" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#ffffff">
+          模式 C2：内网资源访问（lan）— Windows 做三层路由转发
+        </text>
+        <text x="432" y="288" fontSize="10.5" fill="#1e293b">
+          • 运行 Windows 部署包{' '}
+          <tspan fontFamily={mono} fill="#92400e">
+            install.ps1
+          </tspan>
+          （自动设转发 + 每分钟修复）
+        </text>
+        <text x="432" y="310" fontSize="10.5" fill="#1e293b">
+          • 访问本机 LAN IP（.10）直通；访问其他设备须做路由回程：
+        </text>
+        <text x="432" y="332" fontSize="10.5" fill="#b45309" fontWeight="600" fontFamily={mono}>
+          主路由静态路由: 10.68.0.0/24 → 下一跳 192.168.10.10
+        </text>
+        <text x="432" y="354" fontSize="10" fill="#475569">
+          限制：Windows 不做 SNAT，且关机/休眠会导致全内网断连
+        </text>
+      </svg>
+    </WikiSvgFrame>
+  )
+}

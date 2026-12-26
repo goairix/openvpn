@@ -12,6 +12,7 @@ import {
   Case4GlobalSvg,
   Case5ZeroTrustSvg,
   Case6HomePveSvg,
+  Case6HomeVariantsSvg,
   OverlapNetnsSvg,
 } from '@/pages/docs/diagrams'
 import type { WikiArticle } from '@/pages/docs/types'
@@ -469,19 +470,26 @@ export const case5ZeroTrustArticle: WikiArticle = {
 export const case6HomePveArticle: WikiArticle = {
   slug: 'case-6-home-pve',
   category: '实战组网',
-  navTitle: '案例六：家庭 PVE 与全内网',
-  title: '组网案例六：家庭 Proxmox VE（PVE）与全内网远程访问（LXC 节点 + ZTNA）',
+  navTitle: '案例六：家庭与小型内网',
+  title: '组网案例六：家庭 / 小型内网远程访问全方案（PVE LXC · 独立 Linux · Windows 节点）',
   summary:
-    '无公网 IP 家庭宽带 / Homelab 最佳实践：在 PVE 内用极轻量 Debian LXC 运行 WireGuard 接入节点替代易掉线的 Windows 转发，实现外出 WireGuard 直连全内网以及浏览器免客户端 ZTNA 直开 PVE 管理端。',
-  audience: 'Homelab / PVE 玩家 / 个人开发者 / 远程运维',
-  readMinutes: 7,
+    '无公网 IP 家庭宽带与小型办公室全场景指南：系统对比 PVE Debian LXC、无 PVE 独立 Linux 主机全内网转发，以及仅用 Windows 作为 WireGuard 接入节点（仅连本机 vs 三层路由转发）三种落地方案，并结合免客户端 ZTNA 代理。',
+  audience: 'Homelab / PVE 玩家 / 个人开发者 / 远程办公运维',
+  readMinutes: 9,
   keywords: [
     '案例六',
     'PVE',
     'Proxmox',
     '家庭内网',
+    '无PVE',
+    'Linux 转发',
+    '树莓派',
     'LXC',
     'Debian',
+    'Windows 接入节点',
+    'Windows 部署包',
+    '隧道地址访问',
+    '回程路由',
     'WireGuard',
     'MASQUERADE',
     'ZTNA',
@@ -489,40 +497,83 @@ export const case6HomePveArticle: WikiArticle = {
     '子路径重写',
   ],
   headings: [
-    { id: 'c6-bg', title: '1. 业务背景与拓扑图（为何选 Debian LXC 替代 Windows）', level: 2 },
-    { id: 'c6-plan', title: '2. 网段、节点与 ZTNA 控制面规划', level: 2 },
-    { id: 'c6-lxc', title: '3. PVE 创建 Debian LXC 并配置 WireGuard 接入节点', level: 2 },
-    { id: 'c6-ztna', title: '4. 免客户端 ZTNA 访问 PVE（子路径重写 vs 独立子域名）', level: 2 },
-    { id: 'c6-verify', title: '5. 端到端验收清单与避坑要点', level: 2 },
+    { id: 'c6-bg', title: '1. 三种家庭/小型内网落地场景与选型对比', level: 2 },
+    { id: 'c6-plan', title: '2. 云端控制面统一规划（节点、资源与 ZTNA）', level: 2 },
+    { id: 'c6-lxc', title: '3. 方案 A（有 PVE）：Debian 12 非特权 LXC 节点', level: 2 },
+    { id: 'c6-linux', title: '4. 方案 B（无 PVE）：独立 Linux 主机做全内网转发', level: 2 },
+    {
+      id: 'c6-windows',
+      title: '5. 方案 C（Windows 节点）：仅连本机 vs 三层路由转发全内网',
+      level: 2,
+    },
+    { id: 'c6-ztna', title: '6. 免客户端 ZTNA 访问内网 Web 服务（PVE / NAS 等）', level: 2 },
+    { id: 'c6-verify', title: '7. 端到端验收清单与常见避坑要点', level: 2 },
   ],
   render: () => (
     <>
-      <WikiSection id="c6-bg" title="1. 业务背景与拓扑图（为何选 Debian LXC 替代 Windows）">
+      <WikiSection id="c6-bg" title="1. 三种家庭/小型内网落地场景与选型对比">
         <WikiBadges
           items={[
-            { label: '无公网 IP 家庭宽带', color: 'blue' },
-            { label: 'PVE Debian LXC 节点', color: 'green' },
-            { label: '全内网免改路由器', color: 'cyan' },
-            { label: 'ZTNA 免客户端访问 PVE', color: 'purple' },
+            { label: '无公网 IP 宽带', color: 'blue' },
+            { label: 'PVE LXC / 独立 Linux 转发', color: 'green' },
+            { label: 'Windows 节点双模式', color: 'orange' },
+            { label: 'ZTNA 免客户端访问', color: 'purple' },
           ]}
         />
         <p>
-          家庭或小型实验室网络（例如 <WikiCode>192.168.10.0/24</WikiCode>）通常位于运营商 NAT
-          之后无固定公网 IP，内网运行着 Proxmox VE（<WikiCode>https://192.168.10.3:8006</WikiCode>
-          ）、Windows 台式机（<WikiCode>192.168.10.10</WikiCode>）、NAS 与多台虚拟机。
+          家庭网络或小型办公室（例如 <WikiCode>192.168.10.0/24</WikiCode>）通常位于运营商 NAT
+          之后没有固定公网 IP。借助 GoAirix OpenVPN 的「专用接入节点」机制，只需在内网选一台常开设备
+          作为 WireGuard 节点主动回连云端网关，即可把内网安全接入平台。按手头现有设备不同，分为{' '}
+          <strong>3 种典型落地形态</strong>：
         </p>
-        <p>
-          很多用户最初把接入节点装在家庭 Windows 电脑上，但 Windows
-          重启、系统更新或休眠后极易重置网卡转发（<WikiCode>Forwarding</WikiCode> /{' '}
-          <WikiCode>WeakHost</WikiCode>），导致外出时所有内网失联。将接入节点迁移至 PVE 内部一个{' '}
-          <strong>1 vCPU / 256 MB 内存的 Debian 12 非特权 LXC 容器</strong>，既 7×24
-          随宿主机开机自启、零维护成本，又能通过单节点代理访问整个{' '}
-          <WikiCode>192.168.10.0/24</WikiCode> 内网，无需修改家里的主路由器或每台设备。
-        </p>
+        <WikiTable
+          columns={[
+            '方案',
+            '接入节点载体',
+            '能否访问全内网其他设备',
+            '是否需要改主路由器',
+            '适用场景与稳定性',
+          ]}
+          rows={[
+            [
+              <strong>方案 A（有 PVE 首选）</strong>,
+              'PVE 内 1C/256MB Debian 12 非特权 LXC',
+              '可以（全 192.168.10.0/24）',
+              '不需要（LXC 配 MASQUERADE）',
+              '极稳：随 PVE 开机自启 7×24 运行，资源占用极低',
+            ],
+            [
+              <strong>方案 B（无 PVE 首选）</strong>,
+              '任意独立 Linux 主机（废旧主机 / 树莓派 / 迷你主机 / Linux 软路由 / 群晖）',
+              '可以（全 192.168.10.0/24）',
+              '不需要（配 MASQUERADE）；若需保留真实隧道 IP 审计则改走纯路由+主路由回程',
+              '极稳：无虚拟化依赖，一台常开 Linux 即可代理整个局域网（含内网 Windows/NAS）',
+            ],
+            [
+              <strong>方案 C1（Windows 仅连本机）</strong>,
+              'Windows 主机（WireGuard「隧道地址访问」模式）',
+              '不能，仅访问这台 Windows 本机（通过其固定隧道 IP）',
+              '不需要',
+              '最省事：零转发配置，仅需远程桌面（RDP）或文件连回这一台 Windows',
+            ],
+            [
+              <strong>方案 C2（Windows 全内网转发）</strong>,
+              'Windows 主机（WireGuard「内网资源访问」模式 + Windows 部署包）',
+              '可以！访问本机 LAN IP 直通；访问其他设备须配路由器回程',
+              '访问其他设备时必须：主路由加静态路由 隧道池 → Windows LAN IP',
+              '中等：Windows 无原生 SNAT，且关机/休眠会导致全内网中断；需关闭休眠',
+            ],
+          ]}
+        />
         <Case6HomePveSvg />
+        <Case6HomeVariantsSvg />
       </WikiSection>
 
-      <WikiSection id="c6-plan" title="2. 网段、节点与 ZTNA 控制面规划">
+      <WikiSection id="c6-plan" title="2. 云端控制面统一规划（节点、资源与 ZTNA）">
+        <p>
+          无论家里采用方案 A、方案 B 还是方案 C2，云端控制面的配置逻辑完全一致（仅方案 C1
+          选择「隧道地址访问」模式）：
+        </p>
         <WikiTable
           columns={['配置模块', '推荐参数示例', '说明']}
           rows={[
@@ -532,25 +583,30 @@ export const case6HomePveArticle: WikiArticle = {
               '网关本机持有 wg-vpn 10.68.0.1，负责转发与 nftables 默认拒绝鉴权',
             ],
             [
-              '接入节点（家庭 LXC）',
-              'WireGuard · 内网模式 · 承载网段 192.168.10.0/24',
-              '系统自动分配固定隧道 IP（如 10.68.0.2/32），由家里 LXC 主动回连云端',
+              '接入节点（方案 A / B / C2）',
+              'WireGuard · 内网资源访问 · 承载网段 192.168.10.0/24',
+              '系统自动分配固定隧道 IP（如 10.68.0.2/32）；多个家庭/分支同用 192.168.10.0/24 时开启「地址映射」',
             ],
             [
-              '受管资源：家庭全内网',
-              '目标 192.168.10.0/24 · 开启 AllowICMP · 关联「家庭 LXC 节点」',
-              '授权给本人账号；也可按需拆分为 PVE、NAS、Windows 等细粒度 L4 端口资源',
+              '接入节点（方案 C1 仅连 Windows）',
+              'WireGuard · 隧道地址访问（无需填承载网段）',
+              '仅暴露节点固定隧道 IP（如 10.68.0.2/32），资源自动绑定该 /32',
             ],
             [
-              'ZTNA 应用：PVE 管理端',
-              '后端 https://192.168.10.3:8006 · 绑定上述资源',
-              '开启「允许 WebSocket」「跳过后端自签 TLS」「剥离前缀」「子路径资源自动重写」；有泛域名证书时可填独立子域名 pve.vpn.example.com',
+              '受管资源：家庭内网 / 单主机',
+              '192.168.10.0/24（或单机 /32）· 按需开启 AllowICMP · 关联上述节点',
+              '授权给本人账号；也可按需拆分为 PVE、NAS、Windows RDP（tcp:3389）等细粒度 L4 端口资源',
+            ],
+            [
+              'ZTNA 应用（可选）',
+              '如 PVE https://192.168.10.3:8006 或 NAS http://192.168.10.20:5000',
+              '只要接入节点处于内网转发模式且可达目标，云端即可免客户端代理任何内网 Web 服务',
             ],
           ]}
         />
       </WikiSection>
 
-      <WikiSection id="c6-lxc" title="3. PVE 创建 Debian LXC 并配置 WireGuard 接入节点">
+      <WikiSection id="c6-lxc" title="3. 方案 A（有 PVE）：Debian 12 非特权 LXC 节点">
         <ol>
           <li>
             <strong>在 PVE 创建极轻量非特权容器</strong>：下载官方{' '}
@@ -579,20 +635,7 @@ apt update && apt install -y wireguard-tools iptables iproute2`}
         />
         <ol start={3}>
           <li>
-            <strong>开启内核 IPv4 转发</strong>：
-          </li>
-        </ol>
-        <WikiCodeBlock
-          title="持久化开启 LXC 内核转发"
-          lang="bash"
-          code={`cat > /etc/sysctl.d/99-wg-forward.conf <<'EOF'
-net.ipv4.ip_forward = 1
-EOF
-sysctl --system`}
-        />
-        <ol start={4}>
-          <li>
-            <strong>上传节点配置并追加 NAT 规则</strong>：在管理后台「接入节点」下载该节点的{' '}
+            <strong>开启内核 IPv4 转发并上传配置</strong>：在管理后台「接入节点」下载该节点的{' '}
             <WikiCode>.conf</WikiCode> 文件，<strong>强烈建议用 scp 上传</strong>（避免在 PVE Web
             控制台长文本粘贴时丢失字符导致密钥长度错误），然后在 <WikiCode>[Interface]</WikiCode>{' '}
             下追加 <WikiCode>PostUp</WikiCode> / <WikiCode>PostDown</WikiCode> 规则（将{' '}
@@ -601,41 +644,272 @@ sysctl --system`}
           </li>
         </ol>
         <WikiCodeBlock
-          title="使用 scp 上传并补齐 /etc/wireguard/wg-node.conf"
+          title="开启转发、上传并启用 /etc/wireguard/wg-node.conf"
           lang="bash"
-          code={`# 在个人电脑执行：直接传输下载好的节点配置文件
+          code={`# 1. 在 LXC 内持久化开启 IPv4 转发
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-wg-forward.conf
+sysctl --system
+
+# 2. 在个人电脑执行：用 scp 传输节点配置文件
 scp home-pve-node.conf root@192.168.10.250:/etc/wireguard/wg-node.conf
 
-# 在 LXC 内编辑 /etc/wireguard/wg-node.conf，在 [Interface] 段追加：
+# 3. 在 LXC 内编辑 /etc/wireguard/wg-node.conf，在 [Interface] 段追加：
 # PostUp = iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -A POSTROUTING -s 10.68.0.0/24 -o eth0 -j MASQUERADE
 # PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -D POSTROUTING -s 10.68.0.0/24 -o eth0 -j MASQUERADE
 
-# 校验密钥长度（PrivateKey 与 PublicKey 必须均为 len=44）
+# 4. 校验密钥长度（PrivateKey 与 PublicKey 必须均为 len=44）
 awk '/^(Private|Public)Key/{k=$1; sub(/^[^=]*=[ \\t]*/, ""); gsub(/[ \\t\\r]+$/, ""); print k, "len=" length($0)}' /etc/wireguard/wg-node.conf
 
 chmod 600 /etc/wireguard/wg-node.conf
 systemctl enable --now wg-quick@wg-node
 wg show`}
         />
-        <WikiCallout tone="tip" title="为什么加了 MASQUERADE 后整个 192.168.10.0/24 都能通？">
-          <p>
-            来自云端隧道池 <WikiCode>10.68.0.0/24</WikiCode>（包含个人设备{' '}
-            <WikiCode>10.68.0.3</WikiCode> 与云端 ZTNA 代理源地址 <WikiCode>10.68.0.1</WikiCode>
-            ）的流量经 LXC 转发进入家庭局域网时，源地址自动转换为 LXC 的局域网 IP（
-            <WikiCode>192.168.10.250</WikiCode>）。因此 PVE、Windows、NAS、软路由均无需配置任何回程
-            静态路由，也不受 Windows 防火墙拒绝跨网段访问的限制。
-          </p>
+      </WikiSection>
+
+      <WikiSection id="c6-linux" title="4. 方案 B（无 PVE）：独立 Linux 主机做全内网转发">
+        <p>
+          如果家里或办公室<strong>没有部署 PVE</strong>，只需任意一台 7×24 开机的 Linux 设备（如
+          Ubuntu / Debian 迷你主机、树莓派、Armbian 电视盒子、旧笔记本装 Linux、Linux 软路由），
+          即可承担全内网转发节点。外出设备连上云端 WireGuard / OpenVPN 后，可以透明访问局域网内的{' '}
+          <strong>Windows 台式机、NAS、打印机、路由器管理页及所有其他服务器</strong>。
+        </p>
+        <ol>
+          <li>
+            <strong>固定局域网 IP 并确认出向网卡名</strong>：在主路由器 DHCP 静态分配中为这台 Linux
+            固定内网 IP（如 <WikiCode>192.168.10.250</WikiCode>），并用{' '}
+            <WikiCode>ip route show default</WikiCode> 查出实际局域网网卡名（物理机常见为{' '}
+            <WikiCode>enp2s0</WikiCode>、<WikiCode>ens18</WikiCode> 或 <WikiCode>eth0</WikiCode>，
+            <strong>不要直接照抄 eth0</strong>）。
+          </li>
+          <li>
+            <strong>安装 WireGuard 与防火墙工具，开启内核转发</strong>：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="在独立 Ubuntu / Debian Linux 主机上初始化环境"
+          lang="bash"
+          code={`# 查看默认出向网卡名（示例输出 dev enp2s0，记录该网卡名）
+LAN_IF=$(ip route show default | awk '/default/ {print $5; exit}')
+echo "检测到局域网出向网卡: $LAN_IF"
+
+# 安装 wireguard-tools（Ubuntu 22.04+ / Debian 11+ 内核已内置 wireguard 模块）
+apt update && apt install -y wireguard-tools iproute2 nftables
+
+# 持久化开启内核 IPv4 转发（若启用双栈 IPv6，同步开启 forwarding）
+cat > /etc/sysctl.d/99-wg-node.conf <<'EOF'
+net.ipv4.ip_forward = 1
+EOF
+sysctl --system`}
+        />
+        <ol start={3}>
+          <li>
+            <strong>写入节点配置并按转发模式配置 NAT（推荐免改路由器）</strong>：
+            如果你同时启用了云端的 OpenVPN（<WikiCode>10.8.0.0/24</WikiCode>）与 WireGuard（
+            <WikiCode>10.68.0.0/24</WikiCode>），在 <WikiCode>PostUp</WikiCode> 中将两个隧道网段
+            一并加入 <WikiCode>MASQUERADE</WikiCode>，这样无论外出用哪种协议、还是走云端 ZTNA
+            代理，全内网均开箱互通：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="使用 nftables（或 iptables）配置全内网 MASQUERADE 转发（/etc/wireguard/wg-node.conf）"
+          lang="ini"
+          code={`[Interface]
+# 以下 Address / PrivateKey 保留管理后台下载的原始值
+Address = 10.68.0.2/32
+PrivateKey = <平台生成的节点私钥>
+
+# 将 enp2s0 替换为步骤 1 查到的实际网卡名；网段覆盖本平台 WireGuard 与 OpenVPN 地址池
+PostUp = nft add table ip wg_node_nat; nft add chain ip wg_node_nat postrouting '{ type nat hook postrouting priority srcnat; policy accept; }'; nft add rule ip wg_node_nat postrouting oifname "enp2s0" ip saddr { 10.68.0.0/24, 10.8.0.0/24 } masquerade; nft add chain ip wg_node_nat forward '{ type filter hook forward priority filter; policy accept; }'; nft add rule ip wg_node_nat forward iifname "%i" oifname "enp2s0" accept; nft add rule ip wg_node_nat forward iifname "enp2s0" oifname "%i" ct state established,related accept
+PostDown = nft delete table ip wg_node_nat 2>/dev/null || true
+
+[Peer]
+# 以下 PublicKey / Endpoint / AllowedIPs / PersistentKeepalive 保留平台下载的原始值
+PublicKey = <云端网关公钥>
+Endpoint = vpn.example.com:51820
+AllowedIPs = 10.68.0.0/24, 10.8.0.0/24
+PersistentKeepalive = 25`}
+        />
+        <WikiCodeBlock
+          title="启用开机自启服务并验证"
+          lang="bash"
+          code={`chmod 600 /etc/wireguard/wg-node.conf
+systemctl enable --now wg-quick@wg-node
+wg show
+nft list table ip wg_node_nat`}
+        />
+        <WikiCallout tone="tip" title="MASQUERADE（免改路由器） vs 纯三层路由（保留真实源 IP）">
+          <ul>
+            <li>
+              <strong>MASQUERADE 模式（绝大多数家庭/小办公室推荐）</strong>：内网目标主机（例如
+              Windows 台式机 <WikiCode>192.168.10.10</WikiCode>）看到请求来自同网段的 Linux 节点{' '}
+              <WikiCode>192.168.10.250</WikiCode>，不仅<strong>无需在主路由器配静态路由</strong>，
+              还能天然绕开 Windows 防火墙默认拒绝跨子网 RDP/SMB 的问题。
+            </li>
+            <li>
+              <strong>纯三层路由模式（企业审计可选）</strong>：若希望目标主机日志中直接看到用户的
+              原始 VPN 隧道 IP（如 <WikiCode>10.68.0.3</WikiCode>），可删去{' '}
+              <WikiCode>masquerade</WikiCode> 规则，改为在主路由器添加静态路由：目的网段{' '}
+              <WikiCode>10.68.0.0/24</WikiCode>（及 <WikiCode>10.8.0.0/24</WikiCode>），下一跳指向
+              Linux 节点 <WikiCode>192.168.10.250</WikiCode>。
+            </li>
+            <li>
+              <strong>宿主机若有 UFW / firewalld</strong>：确保允许从 <WikiCode>wg-node</WikiCode>{' '}
+              到局域网网卡的转发（例如{' '}
+              <WikiCode>ufw route allow in on wg-node out on enp2s0</WikiCode>
+              ）。
+            </li>
+          </ul>
         </WikiCallout>
       </WikiSection>
 
-      <WikiSection id="c6-ztna" title="4. 免客户端 ZTNA 访问 PVE（子路径重写 vs 独立子域名）">
+      <WikiSection
+        id="c6-windows"
+        title="5. 方案 C（Windows 节点）：仅连本机 vs 三层路由转发全内网"
+      >
         <p>
-          对于临时借用他人电脑、公司限制安装 VPN 客户端或仅需快速查看 PVE
-          状态的场景，直接通过平台内置的无客户端 ZTNA 反向代理即可在浏览器中打开{' '}
-          <WikiCode>https://192.168.10.3:8006</WikiCode>。网关会自动在 <WikiCode>nftables</WikiCode>{' '}
-          的 <WikiCode>vpn_output</WikiCode> / <WikiCode>vpn_input</WikiCode> 链为已启用的 ZTNA
-          后端下发最小权限规则（仅放行目标 <WikiCode>/32</WikiCode> 与精确 TCP 端口{' '}
-          <WikiCode>8006</WikiCode> 及已建立连接回包，禁止对端主动访问网关本机）。
+          当内网里<strong>只有一台常开 Windows 电脑</strong>（没有 PVE 也没有其他 Linux
+          主机）时，这台 Windows 同样可以作为 WireGuard 专用接入节点。很多用户会问：
+          <em>
+            「用 Windows 当 WireGuard 接入节点，是不是只能连这台 Windows 自己？还能不能转发到
+            家里其他设备？」
+          </em>
+        </p>
+        <p>
+          <strong>答案是：两种场景平台都支持！</strong>
+          关键取决于你在「接入节点」创建节点时选择的<strong>访问方式</strong>：
+        </p>
+
+        <h4>子模式 C1：隧道地址访问（tunnel 模式）—— 仅连接这台 Windows 本机</h4>
+        <ul>
+          <li>
+            <strong>能力边界</strong>：外出设备只能通过该 Windows 节点的固定 WireGuard 隧道 IP（如{' '}
+            <WikiCode>10.68.0.2</WikiCode>）访问<strong>这台 Windows 本机的服务</strong>（例如远程
+            桌面 <WikiCode>10.68.0.2:3389</WikiCode>、SMB 共享、本机 Web/SSH），
+            <strong>不能</strong>转发访问局域网内其他设备。
+          </li>
+          <li>
+            <strong>优点</strong>：零网络侵入——不需要配置网卡转发、不需要开弱主机属性、不需要改家庭
+            主路由器，也不受路由器是否支持静态路由限制。
+          </li>
+          <li>
+            <strong>部署步骤</strong>：
+            <ol>
+              <li>
+                在管理后台「接入节点」新建 WireGuard 节点，访问方式选「
+                <strong>隧道地址访问</strong>」，记下系统分配的固定隧道 IP（如{' '}
+                <WikiCode>10.68.0.2</WikiCode>）。
+              </li>
+              <li>
+                在「资源管理」新建资源并关联该节点（自动绑定 <WikiCode>10.68.0.2/32</WikiCode>
+                ），授权给个人账号。
+              </li>
+              <li>
+                在 Windows 安装{' '}
+                <a
+                  href="https://www.wireguard.com/install/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  官方 WireGuard for Windows
+                </a>
+                ，直接导入下载的 <WikiCode>.conf</WikiCode>（或使用「更多 → Windows 部署包」注册
+                开机自启系统服务，实现无人登录自动上线）。
+              </li>
+              <li>在 Windows 防火墙放行目标端口（如 RDP 3389）对云端 VPN 地址池的入站访问即可。</li>
+            </ol>
+          </li>
+        </ul>
+
+        <h4>子模式 C2：内网资源访问（lan 模式）—— 让这台 Windows 做三层路由转发访问全内网</h4>
+        <ul>
+          <li>
+            <strong>能力边界</strong>：这台 Windows <strong>完全可以做三层 IPv4 路由转发</strong>！
+            平台内置的「<strong>Windows 部署包</strong>」（ZIP 内含 <WikiCode>install.ps1</WikiCode>{' '}
+            与 <WikiCode>forwarding.ps1</WikiCode>）会自动完成 网卡转发与自愈配置：
+            <ul>
+              <li>
+                安装开机自启系统服务 <WikiCode>WireGuardTunnel$&lt;部署标识&gt;</WikiCode>；
+              </li>
+              <li>
+                在指定的 Windows 局域网网卡和 WireGuard 隧道网卡上同时开启{' '}
+                <WikiCode>Forwarding=Enabled</WikiCode> 与{' '}
+                <WikiCode>WeakHostSend / WeakHostReceive</WikiCode>；
+              </li>
+              <li>
+                注册 <WikiCode>SYSTEM</WikiCode> 权限的开机及<strong>每分钟自动检查修复</strong>
+                计划任务，防止系统重启或 WireGuard 重建虚拟网卡后转发属性被重置。
+              </li>
+            </ul>
+          </li>
+          <li>
+            <strong>与 Linux 节点的本质差异（必读）</strong>：Windows 部署包执行的是
+            <strong>纯三层路由转发，不做 SNAT / MASQUERADE</strong>（Windows 原生没有类似 Linux
+            iptables 的无侵入 SNAT，ICS/WinNAT 极易破坏宿主机网络或与 WSL/Docker 冲突）。因此：
+            <ul>
+              <li>
+                <strong>访问这台 Windows 自己的局域网 IP（如 192.168.10.10）</strong>：装完部署包
+                即可直接连通（<WikiCode>WeakHostSend/Receive</WikiCode> 已解决本机回包）。
+              </li>
+              <li>
+                <strong>经这台 Windows 访问同局域网其他设备（如 NAS 192.168.10.20）</strong>：
+                必须在<strong>家庭主路由器上添加回程静态路由</strong>：目的网段填云端 VPN
+                隧道地址池（如 <WikiCode>10.68.0.0/24</WikiCode>、如用 OpenVPN 亦需加{' '}
+                <WikiCode>10.8.0.0/24</WikiCode>），下一跳指向这台 Windows 的固定内网 IP（
+                <WikiCode>192.168.10.10</WikiCode>）。若家用光猫/路由器不支持自定义静态路由，则
+                Windows 节点无法稳定代理其他设备，请改用方案 B（任意一台轻量 Linux）。
+              </li>
+            </ul>
+          </li>
+        </ul>
+
+        <WikiCodeBlock
+          title="Windows 节点安装部署包、自检与放行本机 RDP 防火墙（管理员 PowerShell）"
+          lang="powershell"
+          code={`# 1. 在后台「接入节点 → 更多 → Windows 部署包」填入本机固定内网 IP（如 192.168.10.10）并下载解压
+# 2. 管理员 PowerShell 进入解压目录执行安装（自动安装隧道服务、开启转发/弱主机并注册每分钟修复任务）
+.\\install.ps1 -Action Install
+
+# 3. 验证服务、转发属性与每分钟计划任务状态
+$node = Get-Content -Raw .\\node.json | ConvertFrom-Json
+$installed = Join-Path $env:ProgramData ('OpenVPNManagement/Nodes/' + $node.DeploymentID)
+& (Join-Path $installed 'install.ps1') -Action Check
+
+# 4. 平台脚本不会自动开放本机业务端口；如需远程桌面，显式放行来自 VPN 隧道池的 TCP 3389
+New-NetFirewallRule -DisplayName "GoAirix VPN RDP" -Direction Inbound -Protocol TCP -LocalPort 3389 -RemoteAddress 10.68.0.0/24,10.8.0.0/24 -Action Allow
+
+# 5. 如需更换模式或卸载，务必用已安装目录的脚本恢复网卡原属性
+# & (Join-Path $installed 'install.ps1') -Action Uninstall`}
+        />
+
+        <WikiCallout tone="warning" title="Windows 节点生产使用注意事项">
+          <ul>
+            <li>
+              <strong>关闭休眠与自动睡眠</strong>：在「电源选项」中将「使计算机进入睡眠状态」设为
+              「从不」，否则 Windows 休眠后隧道断开，远程与全内网转发会同时不可用。
+            </li>
+            <li>
+              <strong>不能拿个人 WireGuard 配置当接入节点</strong>：普通用户/管理员个人电脑只能作为
+              访问端，必须在「接入节点」创建独立节点并下载专用节点配置。
+            </li>
+            <li>
+              <strong>删除含私钥的下载副本</strong>：<WikiCode>install.ps1</WikiCode> 会把配置复制到
+              仅 <WikiCode>SYSTEM/Administrators</WikiCode> 可读的{' '}
+              <WikiCode>%ProgramData%\OpenVPNManagement\Nodes\</WikiCode>，安装验收通过后请删除桌面
+              或下载目录中的 ZIP 与解压文件。
+            </li>
+          </ul>
+        </WikiCallout>
+      </WikiSection>
+
+      <WikiSection id="c6-ztna" title="6. 免客户端 ZTNA 访问内网 Web 服务（PVE / NAS 等）">
+        <p>
+          对于临时借用他人电脑、公司限制安装 VPN 客户端或仅需快速查看 PVE / NAS / 路由器界面的
+          场景，只要已通过方案 A、B 或 C2（含回程路由）打通内网，就可以在平台「无客户端 ZTNA
+          应用」中直接发布内网 Web 服务（例如 <WikiCode>https://192.168.10.3:8006</WikiCode> 或{' '}
+          <WikiCode>http://192.168.10.20:5000</WikiCode>）。网关会自动在{' '}
+          <WikiCode>nftables</WikiCode> 的 <WikiCode>vpn_output</WikiCode> /{' '}
+          <WikiCode>vpn_input</WikiCode> 链为已启用的 ZTNA 后端下发最小权限规则（仅放行目标{' '}
+          <WikiCode>/32</WikiCode> 与精确端口及回包，禁止内网主机主动访问网关本机）。
         </p>
         <WikiTable
           columns={['模式', '配置方式', '适用场景与特点']}
@@ -643,54 +917,65 @@ wg show`}
             [
               <strong>单域名子路径模式（即开即用）</strong>,
               '独立子域名留空，保持「剥离前缀」与「子路径资源自动重写」开启，访问 /ztna/<id>/',
-              '零 DNS、零证书改动；代理自动重写 PVE 的 /pve2/、/pwt/、/api2/ 资源与 fetch/XHR/WebSocket 路径，开箱直接进入 PVE 登录页与管理界面',
+              '零 DNS、零证书改动；代理自动重写 PVE 等应用的静态资源与 fetch/XHR/WebSocket 路径，开箱即用',
             ],
             [
               <strong>独立子域名模式（最稳推荐）</strong>,
               '将 pve.vpn.example.com（或 *.vpn.example.com）解析至网关并配置对应/泛域名 TLS 证书，填入「独立子域名」',
-              '通过 60 秒一次性 SSO 票据自动建立子域隔离会话，直接从根路径 / 原生透传 PVE 全部界面、API 与 noVNC 控制台，零前端改写兼容风险',
+              '通过 60 秒一次性 SSO 票据自动建立子域隔离会话，从根路径 / 原生透传全部界面、API 与 noVNC 控制台，零前端改写兼容风险',
             ],
           ]}
         />
       </WikiSection>
 
-      <WikiSection id="c6-verify" title="5. 端到端验收清单与避坑要点">
+      <WikiSection id="c6-verify" title="7. 端到端验收清单与常见避坑要点">
         <ol>
           <li>
-            <strong>节点隧道握手确认</strong>：在 LXC 执行 <WikiCode>wg show</WikiCode>，确认出现{' '}
-            <WikiCode>latest handshake</WikiCode> 与双向流量计数；管理后台「接入节点」状态显示在线。
+            <strong>节点隧道握手确认</strong>：在 Linux/LXC 执行 <WikiCode>wg show</WikiCode>（或 在
+            Windows 执行 <WikiCode>install.ps1 -Action Check</WikiCode>），确认出现{' '}
+            <WikiCode>latest handshake</WikiCode> 与双向流量计数；管理后台「接入节点」显示在线。
           </li>
           <li>
-            <strong>外出 WireGuard 全内网互通</strong>：手机切蜂窝网络或电脑连外部热点启用个人
-            WireGuard 后，可同时直连 PVE（<WikiCode>https://192.168.10.3:8006</WikiCode>）、Windows
-            主机（<WikiCode>ping 192.168.10.10</WikiCode> / RDP 3389）及其他内网设备。
+            <strong>外出 WireGuard 连通性验收</strong>：手机切蜂窝网络或电脑连外部热点启用个人
+            WireGuard 后，按方案测试目标可达性：方案 A/B 可直接访问全内网（PVE、Windows RDP 3389、
+            NAS）；方案 C1 访问 Windows 隧道 IP（如 <WikiCode>10.68.0.2:3389</WikiCode>）；方案 C2
+            访问本机 LAN IP 及配置了主路由回程后的其他局域网主机。
           </li>
           <li>
-            <strong>无客户端 ZTNA 验收</strong>：断开个人 WireGuard，在浏览器登录个人门户点击 PVE
-            应用卡片，页面完整加载 PVE 样式、登录框与资源树，且无静态资源 404；登出平台或撤销资源
-            授权后刷新页面立即返回 401/403。
+            <strong>无客户端 ZTNA 验收</strong>：断开个人 WireGuard，在浏览器登录个人门户点击已
+            发布的内网 Web 应用卡片，页面与 WebSocket 功能正常；登出平台或撤销资源授权后刷新立即
+            返回 401/403。
           </li>
           <li>
-            <strong>重启自恢复验收</strong>：重启 PVE 宿主机后，验证 <WikiCode>wg-node</WikiCode>{' '}
-            LXC 自动启动并重新建立 WireGuard 隧道，全内网与 ZTNA 访问自动恢复。
+            <strong>重启自恢复验收</strong>：重启接入节点主机（PVE / 独立 Linux / Windows）后，
+            验证隧道自动重连且无需手动登录桌面即可恢复访问。
           </li>
         </ol>
         <WikiCallout tone="warning" title="常见避坑提示">
           <ul>
             <li>
               <strong>控制台粘贴密钥报错</strong>：若 <WikiCode>wg-quick up</WikiCode> 报{' '}
-              <WikiCode>Key is not the correct length or format</WikiCode>，通常是 PVE Web
+              <WikiCode>Key is not the correct length or format</WikiCode>，通常是 Web
               控制台粘贴长文本丢字导致；用上方 <WikiCode>awk</WikiCode> 命令核对长度应为{' '}
               <WikiCode>44</WikiCode>，优先使用 <WikiCode>scp</WikiCode> 传输配置文件。
             </li>
             <li>
-              <strong>PVE 自签证书</strong>：PVE 默认 8006 端口使用自签 HTTPS 证书，配置 ZTNA
-              应用时务必开启「<strong>跳过后端自签 TLS 校验</strong>」。
+              <strong>Linux 独立机网卡名填错</strong>：物理机网卡名往往不是{' '}
+              <WikiCode>eth0</WikiCode>
+              （而是 <WikiCode>enp2s0</WikiCode>/<WikiCode>ens18</WikiCode>），务必用{' '}
+              <WikiCode>ip route show default</WikiCode> 确认后再写入 <WikiCode>PostUp</WikiCode>。
             </li>
             <li>
-              <strong>不要在 LXC 内执行 modprobe</strong>：非特权 LXC 无法加载内核模块，报{' '}
-              <WikiCode>Module wireguard not found</WikiCode> 属正常现象，PVE 宿主机内核已原生支持{' '}
-              <WikiCode>ip link add ... type wireguard</WikiCode>。
+              <strong>Windows 防火墙拦截跨网段访问</strong>：Windows 默认防火墙规则常仅放行「本地
+              子网」，方案 C1/C2 远程桌面或 SMB 连接前需在 Windows 防火墙显式放行来源为 VPN 隧道池
+              的端口；而方案 A/B 因使用 <WikiCode>MASQUERADE</WikiCode> 伪装为同网段源 IP，通常
+              无需额外放行跨网段防火墙规则。
+            </li>
+            <li>
+              <strong>PVE 自签证书 & LXC modprobe</strong>：PVE 8006 为自签证书，ZTNA 务必开启
+              「跳过后端自签 TLS 校验」；非特权 LXC 内不要执行{' '}
+              <WikiCode>modprobe wireguard</WikiCode>
+              ，宿主机内核已直接提供 WireGuard 能力。
             </li>
           </ul>
         </WikiCallout>
