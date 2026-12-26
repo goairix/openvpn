@@ -312,8 +312,7 @@ docker compose exec gateway openvpn-gateway version`}
             PostgreSQL / S3 / LDAP / Prometheus，请继续阅读{' '}
             <button
               type="button"
-              className="wiki-inline-code"
-              style={{ cursor: 'pointer' }}
+              className="wiki-inline-link"
               onClick={() => onNavigate('integrations')}
             >
               外部中间件对接指南 →
@@ -436,8 +435,7 @@ openvpn-gateway version`}
             ——完整步骤见{' '}
             <button
               type="button"
-              className="wiki-inline-code"
-              style={{ cursor: 'pointer' }}
+              className="wiki-inline-link"
               onClick={() => onNavigate('dns-ztna')}
             >
               私有 DNS 与 ZTNA（第 5 节）→
