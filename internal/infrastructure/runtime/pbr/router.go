@@ -1,0 +1,225 @@
+// Package pbr manages gateway-side Linux policy routing (ip rule / ip route tables)
+// and dynamic DNS-to-nftables timeout set injection for domain-based multi-exit routing.
+package pbr
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
+	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/mesh"
+)
+
+const (
+	MinDynamicTTLSec    = 60
+	MaxDynamicTTLSec    = 3600
+	DefaultMaxElements  = 16384
+	nftManagedTableName = "openvpn_management"
+)
+
+type cmdRunner func(ctx context.Context, name string, args ...string) ([]byte, error)
+
+type compiledExit struct {
+	id        string
+	fwmark    uint32
+	tableID   int
+	viaMeshIP netip.Addr
+	suffixes  []string
+	block     bool
+	injected  map[netip.Addr]time.Time
+}
+
+// Manager reconciles Linux fwmark policy routing tables and handles live DNS answers
+// to dynamically populate nftables timeout sets for domain-based egress routing.
+type Manager struct {
+	mu          sync.Mutex
+	enabled     bool
+	exits       []*compiledExit
+	maxElements int
+	run         cmdRunner
+	nowFn       func() time.Time
+}
+
+// NewManager constructs a PBR Manager.
+func NewManager() *Manager {
+	return &Manager{
+		maxElements: DefaultMaxElements,
+		run:         defaultRun,
+		nowFn:       time.Now,
+	}
+}
+
+func defaultRun(ctx context.Context, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return out, fmt.Errorf("%s %v: %w: %s", name, args, err, strings.TrimSpace(string(out)))
+	}
+	return out, nil
+}
+
+// ApplySnapshot updates domain-suffix PBR matching rules and reconciles Linux ip rule / routing tables.
+func (m *Manager) ApplySnapshot(ctx context.Context, snap domain.Snapshot) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	prevByMark := make(map[uint32]*compiledExit, len(m.exits))
+	for _, ex := range m.exits {
+		prevByMark[ex.fwmark] = ex
+	}
+
+	if snap.PBR == nil || !snap.PBR.Enabled || len(snap.PBR.Exits) == 0 {
+		for _, old := range m.exits {
+			if !old.block && old.tableID > 0 {
+				m.removePolicyRuleLocked(ctx, old.fwmark, old.tableID)
+			}
+		}
+		m.enabled = false
+		m.exits = nil
+		return nil
+	}
+
+	nextExits := make([]*compiledExit, 0, len(snap.PBR.Exits))
+	activeMarks := make(map[uint32]bool, len(snap.PBR.Exits))
+	for _, raw := range snap.PBR.Exits {
+		if raw.FWMark == 0 {
+			continue
+		}
+		activeMarks[raw.FWMark] = true
+		ex := &compiledExit{
+			id:        raw.ID,
+			fwmark:    raw.FWMark,
+			tableID:   raw.RouteTableID,
+			viaMeshIP: raw.ViaMeshIP,
+			suffixes:  append([]string(nil), raw.DomainSuffix...),
+			block:     raw.Block,
+			injected:  make(map[netip.Addr]time.Time),
+		}
+		if prev, ok := prevByMark[raw.FWMark]; ok {
+			ex.injected = prev.injected
+		}
+		nextExits = append(nextExits, ex)
+
+		if !ex.block && ex.tableID > 0 {
+			pref := fmt.Sprintf("%d", 1000+ex.tableID)
+			markArg := fmt.Sprintf("0x%x", ex.fwmark)
+			tableArg := fmt.Sprintf("%d", ex.tableID)
+			_, _ = m.run(ctx, "ip", "rule", "del", "fwmark", markArg, "table", tableArg)
+			if _, err := m.run(ctx, "ip", "rule", "add", "fwmark", markArg, "table", tableArg, "pref", pref); err != nil {
+				return err
+			}
+			if ex.viaMeshIP.IsValid() {
+				if ex.viaMeshIP.Is6() {
+					_, _ = m.run(ctx, "ip", "-6", "route", "replace", "default", "via", ex.viaMeshIP.String(), "dev", mesh.InterfaceName, "table", tableArg)
+				} else {
+					_, _ = m.run(ctx, "ip", "route", "replace", "default", "via", ex.viaMeshIP.String(), "dev", mesh.InterfaceName, "table", tableArg)
+				}
+			}
+		}
+	}
+
+	// Clean up stale ip rules for removed exit profiles.
+	for _, old := range m.exits {
+		if !activeMarks[old.fwmark] && !old.block && old.tableID > 0 {
+			m.removePolicyRuleLocked(ctx, old.fwmark, old.tableID)
+		}
+	}
+	m.enabled = true
+	m.exits = nextExits
+	return nil
+}
+
+func (m *Manager) removePolicyRuleLocked(ctx context.Context, fwmark uint32, tableID int) {
+	markArg := fmt.Sprintf("0x%x", fwmark)
+	tableArg := fmt.Sprintf("%d", tableID)
+	_, _ = m.run(ctx, "ip", "rule", "del", "fwmark", markArg, "table", tableArg)
+	_, _ = m.run(ctx, "ip", "route", "flush", "table", tableArg)
+}
+
+// ClampTTL bounds dynamic nftables element timeouts to [MinDynamicTTLSec, MaxDynamicTTLSec].
+func ClampTTL(ttl time.Duration) int {
+	sec := int(ttl / time.Second)
+	if sec < MinDynamicTTLSec {
+		return MinDynamicTTLSec
+	}
+	if sec > MaxDynamicTTLSec {
+		return MaxDynamicTTLSec
+	}
+	return sec
+}
+
+// HandleDNSAnswer matches qname against compiled domain-suffix PBR rules and injects
+// non-private resolved IPs into the corresponding nftables timeout sets with clamped TTL.
+func (m *Manager) HandleDNSAnswer(ctx context.Context, qname string, ips []netip.Addr, ttl time.Duration) int {
+	if len(ips) == 0 {
+		return 0
+	}
+	q := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(qname)), ".")
+	if q == "" {
+		return 0
+	}
+	ttlSec := ClampTTL(ttl)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.enabled || len(m.exits) == 0 {
+		return 0
+	}
+	now := m.nowFn()
+	injectedCount := 0
+	for _, ex := range m.exits {
+		if !matchesAnySuffix(q, ex.suffixes) {
+			continue
+		}
+		// Evict expired entries from local accounting map before checking cap.
+		for addr, exp := range ex.injected {
+			if now.After(exp) {
+				delete(ex.injected, addr)
+			}
+		}
+		for _, raw := range ips {
+			ip := raw.Unmap()
+			if !ip.IsValid() {
+				continue
+			}
+			// Critical security invariant: NEVER inject private/reserved IPs into exit PBR sets.
+			pfx := netip.PrefixFrom(ip, ip.BitLen())
+			if netmodel.IsPrivateOrReservedPrefix(pfx) {
+				continue
+			}
+			if _, exists := ex.injected[ip]; !exists && len(ex.injected) >= m.maxElements {
+				continue
+			}
+			setName := fmt.Sprintf("pbr_v4_%x", ex.fwmark)
+			if ip.Is6() {
+				setName = fmt.Sprintf("pbr_v6_%x", ex.fwmark)
+			}
+			elem := fmt.Sprintf("{ %s timeout %ds }", ip.String(), ttlSec)
+			if _, err := m.run(ctx, "nft", "add", "element", "inet", nftManagedTableName, setName, elem); err == nil {
+				ex.injected[ip] = now.Add(time.Duration(ttlSec) * time.Second)
+				injectedCount++
+			}
+		}
+		break // First matching priority exit wins.
+	}
+	return injectedCount
+}
+
+func matchesAnySuffix(qname string, suffixes []string) bool {
+	for _, sf := range suffixes {
+		sf = strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(sf)), "."), ".")
+		if sf == "" {
+			continue
+		}
+		if qname == sf || strings.HasSuffix(qname, "."+sf) {
+			return true
+		}
+	}
+	return false
+}

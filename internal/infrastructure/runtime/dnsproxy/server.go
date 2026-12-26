@@ -236,6 +236,9 @@ func domainMatches(qname, pattern string) bool {
 	return q == p || strings.HasSuffix(q, "."+p)
 }
 
+// AnswerHook is invoked when the DNS proxy returns public A/AAAA answers so PBR can inject dynamic timeout sets.
+type AnswerHook func(ctx context.Context, qname string, ips []netip.Addr, ttl time.Duration)
+
 // Server runs the permission-aware gateway DNS proxy and updates live policy atomically.
 type Server struct {
 	mu            sync.RWMutex
@@ -246,6 +249,14 @@ type Server struct {
 	bindListeners bool
 	nowFn         func() time.Time
 	forwardFn     func(ctx context.Context, upstream string, req []byte) ([]byte, error)
+	onAnswer      AnswerHook
+}
+
+// SetAnswerHook registers an optional callback notified on allowed non-private DNS answers.
+func (s *Server) SetAnswerHook(fn AnswerHook) {
+	s.mu.Lock()
+	s.onAnswer = fn
+	s.mu.Unlock()
 }
 
 // NewServer constructs a gateway DNS proxy Server. Set bindListeners=true on the real gateway daemon.
@@ -471,6 +482,12 @@ func (s *Server) HandlePacket(ctx context.Context, srcIP netip.Addr, req []byte)
 	}
 	_, ips, _ := ExtractAnswerIPs(upResp)
 	s.agg.Record(nowFn(), srcIP, q.Name, qtypeStr, "allow", formatAnswers(ips))
+	s.mu.RLock()
+	hook := s.onAnswer
+	s.mu.RUnlock()
+	if hook != nil && !isPrivate && len(ips) > 0 {
+		hook(ctx, q.Name, ips, 5*time.Minute)
+	}
 	return upResp
 }
 
