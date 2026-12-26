@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import {
   Alert,
   Button,
@@ -11,8 +11,10 @@ import {
   Space,
   Switch,
   Table,
+  Tabs,
   Tag,
   Typography,
+  theme,
 } from 'antd'
 import { useSession } from '@/auth/sessionContext'
 import { downloadFile } from '@/api/download'
@@ -88,13 +90,57 @@ function buildAISetupPrompt(origin: string, token: string): string {
 }
 
 export function ApiTokensTab() {
+  const { token: antToken } = theme.useToken()
   const { request } = useSession()
   const { act, busy, error, clear } = useAction()
   const [items, setItems] = useState<APITokenRecord[]>([])
   const [createOpen, setCreateOpen] = useState(false)
   const [issued, setIssued] = useState<IssuedAPIToken>()
+  const [copiedKey, setCopiedKey] = useState('')
   const [notice, setNotice] = useState('')
   const [form] = Form.useForm()
+
+  const copyText = useCallback(async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    setCopiedKey(key)
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? '' : prev))
+    }, 2000)
+  }, [])
+
+  const codeBlockStyle: CSSProperties = {
+    margin: 0,
+    padding: '12px 14px',
+    borderRadius: antToken.borderRadiusLG,
+    border: `1px solid ${antToken.colorBorderSecondary}`,
+    background: antToken.colorFillAlter,
+    color: antToken.colorText,
+    fontFamily: antToken.fontFamilyCode,
+    fontSize: 12,
+    lineHeight: 1.65,
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word',
+    overflowY: 'auto',
+  }
+
+  const sectionHeaderStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 8,
+  }
 
   const load = useCallback(async () => {
     try {
@@ -323,57 +369,113 @@ export function ApiTokensTab() {
         open={Boolean(issued)}
         title="请立即保存 API 令牌（仅展示一次）"
         footer={
-          <Button type="primary" onClick={() => setIssued(undefined)}>
+          <Button
+            type="primary"
+            onClick={() => {
+              setIssued(undefined)
+              setCopiedKey('')
+            }}
+          >
             我已妥善保存
           </Button>
         }
-        onCancel={() => setIssued(undefined)}
-        width={620}
+        onCancel={() => {
+          setIssued(undefined)
+          setCopiedKey('')
+        }}
+        width={720}
+        destroyOnHidden
       >
-        {issued && (
-          <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-            <Alert
-              type="warning"
-              showIcon
-              title="关闭此窗口后无法再次查看明文令牌；若遗失请使用「轮换」生成新密钥。"
-            />
-            <Typography.Paragraph copyable={{ text: issued.Token }} code>
-              {issued.Token}
-            </Typography.Paragraph>
-            <Typography.Text type="secondary">API 调用示例：</Typography.Text>
-            <Typography.Paragraph
-              code
-              copyable={{
-                text: `curl -H "Authorization: Bearer ${issued.Token}" ${window.location.origin}/api/openapi.json`,
-              }}
-            >
-              {`curl -H "Authorization: Bearer ${issued.Token}" ${window.location.origin}/api/openapi.json`}
-            </Typography.Paragraph>
-            {issued.Record.ReadOnly && (
-              <>
-                <Typography.Text strong>
-                  一键接入 AI 工具（复制整段发给 Antigravity / Codex / WorkBuddy / Claude Code /
-                  Cursor，自动安装 openvpn-sync + MCP + vpn-ops Skill）：
-                </Typography.Text>
-                <Typography.Paragraph
-                  code
-                  copyable={{
-                    text: buildAISetupPrompt(window.location.origin, issued.Token),
-                    tooltips: ['复制给 AI 自动接入提示词', '已复制，直接粘贴发给 AI 工具即可'],
-                  }}
-                  style={{
-                    whiteSpace: 'pre-wrap',
-                    maxHeight: 220,
-                    overflowY: 'auto',
-                    marginBottom: 0,
-                  }}
-                >
-                  {buildAISetupPrompt(window.location.origin, issued.Token)}
-                </Typography.Paragraph>
-              </>
-            )}
-          </Space>
-        )}
+        {issued &&
+          (() => {
+            const curlCmd = `curl -H "Authorization: Bearer ${issued.Token}" ${window.location.origin}/api/openapi.json`
+            const aiPrompt = buildAISetupPrompt(window.location.origin, issued.Token)
+            const curlPanel = (
+              <div>
+                <div style={sectionHeaderStyle}>
+                  <Typography.Text type="secondary">
+                    使用 Bearer Token 调用 OpenAPI 或受权接口：
+                  </Typography.Text>
+                  <Button size="small" onClick={() => void copyText('curl', curlCmd)}>
+                    {copiedKey === 'curl' ? '已复制 ✓' : '复制命令'}
+                  </Button>
+                </div>
+                <pre style={{ ...codeBlockStyle, wordBreak: 'break-all' }}>{curlCmd}</pre>
+              </div>
+            )
+            return (
+              <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="关闭此窗口后无法再次查看明文令牌；若遗失请使用「轮换」生成新密钥。"
+                />
+                <div>
+                  <div style={sectionHeaderStyle}>
+                    <Space size={8}>
+                      <Typography.Text strong>明文令牌</Typography.Text>
+                      {issued.Record.ReadOnly ? (
+                        <Tag color="cyan">只读模式</Tag>
+                      ) : (
+                        <Tag color="orange">读写模式</Tag>
+                      )}
+                    </Space>
+                    <Button size="small" onClick={() => void copyText('token', issued.Token)}>
+                      {copiedKey === 'token' ? '已复制 ✓' : '复制令牌'}
+                    </Button>
+                  </div>
+                  <pre
+                    style={{
+                      ...codeBlockStyle,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      wordBreak: 'break-all',
+                    }}
+                  >
+                    {issued.Token}
+                  </pre>
+                </div>
+
+                {issued.Record.ReadOnly ? (
+                  <Tabs
+                    defaultActiveKey="ai"
+                    size="small"
+                    items={[
+                      {
+                        key: 'ai',
+                        label: '一键接入 AI 工具（推荐）',
+                        children: (
+                          <div>
+                            <div style={sectionHeaderStyle}>
+                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                复制整段发给 Antigravity / Codex / WorkBuddy / Claude Code /
+                                Cursor，自动安装 openvpn-sync、MCP 与 vpn-ops Skill
+                              </Typography.Text>
+                              <Button
+                                type="primary"
+                                size="small"
+                                onClick={() => void copyText('ai', aiPrompt)}
+                              >
+                                {copiedKey === 'ai' ? '已复制 ✓' : '一键复制提示词'}
+                              </Button>
+                            </div>
+                            <pre style={{ ...codeBlockStyle, maxHeight: 240 }}>{aiPrompt}</pre>
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'curl',
+                        label: 'API 调用示例 (curl)',
+                        children: curlPanel,
+                      },
+                    ]}
+                  />
+                ) : (
+                  curlPanel
+                )}
+              </Space>
+            )
+          })()}
       </Modal>
     </Space>
   )
