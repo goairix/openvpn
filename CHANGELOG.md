@@ -2,6 +2,20 @@
 
 All notable changes to **GoAirix OpenVPN** are documented in this file.
 
+## [v1.2.1] - 2026-12-26
+
+**GoAirix OpenVPN v1.2.1** 为 `v1.2.0` 的体验与可观测性补丁版本，修复 AI 巡检发现的两处后端状态展示缺陷，并优化 API 令牌签发弹窗与内置 Wiki 提示框视觉体验。
+
+### 问题修复
+
+- **WireGuard 接入节点在线状态判定（`GET /api/sites`）**：修复 `RuntimeService.SitesStatus` 未按 WireGuard 近期握手时间（3 分钟内）设置 `Online` 字段的问题，消除多协议监控与 AI 巡检（`vpn_security_posture_report`）对在线 WireGuard 节点的误报。
+- **非超管 / Service Account 运行概览策略版本显示（`GET /api/overview`）**：修复 `parsePolicySummary` 仅断言完整 `PolicyStatus` 结构体导致普通管理员与只读 Service Account 令牌读取到 `Policy.ActiveVersion = 0`（展示为 `已生效 v0`）的问题。
+
+### 界面优化
+
+- **「请立即保存 API 令牌」弹窗重构**：消除多行提示词逐行灰色行内边框与顶部截断问题，改用整块圆角 `<pre>` 代码卡片，新增「一键接入 AI 工具（推荐）」与「API 调用示例 (curl)」双 Tab，并在顶部提供醒目的「一键复制提示词」主按钮与「复制令牌」状态反馈。
+- **内置文档 Wiki 提示框与跳转链接优化**：修复圆角 `.wiki-callout` 单侧边框产生弧形红线的视觉瑕疵（改为 `::before` 笔直 4px 色条 + 淡色边框），并将跨文章跳转按钮改为简洁的下划线链接样式。
+
 ## [v1.2.0] - 2026-12-26
 
 **GoAirix OpenVPN v1.2.0** 推出原生 **AI 运维治理体系** 与 **GitHub Actions 全平台自动化发布流水线**，构建“服务端只读令牌护栏 + 纯 Go 内置 MCP Server（`openvpn-sync mcp`）+ 标准 `vpn-ops` 运维 Skill + 一键复制给 AI 自动接入”四位一体能力，支持零门槛对接 **Antigravity、Codex、WorkBuddy、Claude Code、Claude Desktop、Cursor** 等主流 AI 工具，并同步新增独立边缘网关轻量包（`goairix-openvpn-gateway`）。

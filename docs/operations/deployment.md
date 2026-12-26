@@ -1,6 +1,6 @@
 # GoAirix OpenVPN 部署与运维手册
 
-文档更新日期：2026-12-26（适用版本 **v1.2.0**）。适用于本仓库当前实现：Go 管理后台（4 层 DDD + SQLite WAL / PostgreSQL）、React 管理界面与运行概览仪表盘、单台 Linux 网关（OpenVPN Community 2.6 + 可选 WireGuard / 原生 IPsec IKEv2 + 私有 DNS 代理 + 无客户端 ZTNA），并可按需扩展多台远程 TLS 1.3 mTLS 网关节点。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
+文档更新日期：2026-12-26（适用版本 **v1.2.1**）。适用于本仓库当前实现：Go 管理后台（4 层 DDD + SQLite WAL / PostgreSQL）、React 管理界面与运行概览仪表盘、单台 Linux 网关（OpenVPN Community 2.6 + 可选 WireGuard / 原生 IPsec IKEv2 + 私有 DNS 代理 + 无客户端 ZTNA），并可按需扩展多台远程 TLS 1.3 mTLS 网关节点。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
 
 本文示例域名、地址、版本号均需按实际环境替换。Linux 安装、服务操作和备份命令在目标服务器的 root Bash 中执行；编译命令在源码根目录以普通用户执行。除明确标注外，不在正在运行的生产服务器上执行测试环境命令。
 
@@ -624,7 +624,7 @@ nft list table inet openvpn_management
 
 ## 12. 版本范围与交付记录
 
-平台默认以单网关、单实例为最简部署基线，当前 **v1.2.0** 已原生支持：
+平台默认以单网关、单实例为最简部署基线，当前 **v1.2.1** 已原生支持：
 - **三协议与下一代网络**：OpenVPN 2.6（含 `tls-crypt-v2`）、WireGuard（含 Per-Peer PQ-PSK、WG-over-TLS 443 WebSocket 抗封锁中继与重叠网段 `netns` 映射）、原生 IPsec / IKEv2（strongSwan `swanctl` + `xfrm-vpn`）、IPv4/IPv6 双栈、网关内置私有 DNS 代理（`:53` Split-Horizon + DNS 审计）、资源级 ICMP 开关、受控 Exit Node 与 Site-to-Site 站点互联；
 - **无客户端 ZTNA 与零信任治理**：`/ztna/<app-id>/...` 反向代理、资源组 / 模板、条件访问与离线 GeoIP、JIT 临时权限审批、Step-Up 重认证、定期权限复核与策略模拟器；
 - **运行概览与数据面可观测**：管理端运行概览仪表盘（CPU/内存/磁盘/网络/接口/部署环境自动探测、容器模式下网关侧 `/net-metrics` 叠加）、NFLOG 连接级流量审计、异常自动熔断隔离、QoS 限速；
