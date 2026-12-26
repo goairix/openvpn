@@ -50,6 +50,34 @@ const moduleOptions = [
   { value: 'directory', label: '企业目录 (directory)' },
 ]
 
+function buildAISetupPrompt(origin: string, token: string): string {
+  return `请帮我自动接入 GoAirix OpenVPN 的 AI 运维工具（MCP Server + vpn-ops Skill），严格按以下步骤执行，不要覆盖我已有的其他 MCP 配置：
+
+1. 环境信息：
+   - 平台地址：${origin}
+   - 只读令牌：${token}
+   - 发布仓库：https://github.com/goairix/openvpn/releases/latest
+
+2. 自动下载并安装 openvpn-sync：
+   - 识别当前操作系统（darwin / linux / windows）与 CPU 架构（amd64 / arm64）。
+   - 从 GitHub Releases 最新版本下载对应的 openvpn-sync-<tag>-<os>-<arch>.tar.gz（Windows 为 .zip）以及 SHA256SUMS.txt，先校验 SHA256 哈希后再解压。
+   - 将 openvpn-sync 安装到 ~/.local/bin/openvpn-sync（macOS/Linux 赋 chmod +x；Windows 放到 %USERPROFILE%\\.local\\bin\\openvpn-sync.exe），并执行 openvpn-sync version 验证。
+
+3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON）：
+   - 将上面的只读令牌写入 ~/.config/goairix-openvpn/mcp.token（macOS/Linux 目录权限 700、文件权限 600）。
+
+4. 安装 vpn-ops 运维 Skill：
+   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到当前 AI 工具技能目录（如 ~/.agents/skills/vpn-ops/SKILL.md；若存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份）。
+
+5. 增量注册 MCP Server（保留现有配置，默认只读不加 -allow-write）：
+   - 在当前 AI 工具的 MCP 配置中新增 "goairix-openvpn"：
+     command: ~/.local/bin/openvpn-sync（展开为绝对路径）
+     args: ["mcp", "-server", "${origin}", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+
+6. 验收：
+   - 发送一次 JSON-RPC initialize + tools/list 自检（确认返回 12 个只读工具且绝不回显令牌明文），并告知我是否需要重载 AI 客户端使 MCP 生效。`
+}
+
 export function ApiTokensTab() {
   const { request } = useSession()
   const { act, busy, error, clear } = useAction()
@@ -314,14 +342,24 @@ export function ApiTokensTab() {
             </Typography.Paragraph>
             {issued.Record.ReadOnly && (
               <>
-                <Typography.Text type="secondary">MCP（AI 运维代理）启动示例：</Typography.Text>
+                <Typography.Text strong>
+                  一键接入 AI 工具（复制整段发给 Antigravity / Claude Code / Cursor，自动安装
+                  openvpn-sync + MCP + vpn-ops Skill）：
+                </Typography.Text>
                 <Typography.Paragraph
                   code
                   copyable={{
-                    text: `OPENVPN_SYNC_SERVER=${window.location.origin} OPENVPN_SYNC_TOKEN=${issued.Token} openvpn-sync mcp`,
+                    text: buildAISetupPrompt(window.location.origin, issued.Token),
+                    tooltips: ['复制给 AI 自动接入提示词', '已复制，直接粘贴发给 AI 工具即可'],
+                  }}
+                  style={{
+                    whiteSpace: 'pre-wrap',
+                    maxHeight: 220,
+                    overflowY: 'auto',
+                    marginBottom: 0,
                   }}
                 >
-                  {`OPENVPN_SYNC_SERVER=${window.location.origin} OPENVPN_SYNC_TOKEN=${issued.Token} openvpn-sync mcp`}
+                  {buildAISetupPrompt(window.location.origin, issued.Token)}
                 </Typography.Paragraph>
               </>
             )}

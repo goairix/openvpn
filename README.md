@@ -217,6 +217,7 @@ docker compose ps
 | [正式域名与 HTTPS 配置](docs/operations/domain-tls.md) | 域名解析、证书链与私钥核验、443 监听及证书热更新/续期 |
 | [WireGuard 与接入节点手册](docs/operations/wireguard.md) | 隧道地址访问、内网直连、重叠网段地址映射与节点日常维护 |
 | [Windows Server 接入节点](docs/operations/site-windows-server.md) | Windows 内网接入节点安装、路由配置与验收步骤 |
+| [AI 运维治理与 MCP / Skill 接入指南](docs/operations/ai-governance.md) | 复制一段话自动接入 MCP + `vpn-ops` Skill、全平台 `openvpn-sync` 下载与三级安全护栏 |
 | [企业演进路线图与架构规格](docs/superpowers/specs/2026-12-24-enterprise-evolution-roadmap.md) | 零信任治理、数据面、IPv6、多网关 HA、自动化生态与身份体系总览 |
 | [M6–M8 高级网络与 ZTNA 规格](docs/superpowers/specs/2026-12-25-m8-ztna-and-ipsec-design.md) | 私有 DNS 代理（[M6](docs/superpowers/specs/2026-12-25-m6-nextgen-network-design.md)）、WSTunnel/Exit Node/S2S（[M7](docs/superpowers/specs/2026-12-25-m7-transport-and-routing-design.md)）、ZTNA 与原生 IPsec（M8） |
 | [开发约定（AGENTS.md）](AGENTS.md) | 仓库 DDD 分层规范、Wire 装配、测试要求与提交流程 |
@@ -266,7 +267,9 @@ npm --prefix web run build
 cmd/
   openvpn-admin/           控制面服务入口（含 restore 灾备恢复与 version 子命令）
   openvpn-gateway/         网关数据面守护进程（serve / bootstrap / learn-address / version）
-  openvpn-sync/            跨平台客户端配置同步与诊断 CLI（sync / probe / tunnel / check）
+  openvpn-sync/            跨平台客户端配置同步、诊断与 MCP CLI（sync / probe / tunnel / check / mcp）
+skills/
+  vpn-ops/                 内置 AI 运维治理 Agent Skill（SKILL.md）
 internal/
   domain/                  纯领域模型、值对象、领域错误、领域服务与仓储/端口契约
   application/             用例编排、DTO 与应用服务

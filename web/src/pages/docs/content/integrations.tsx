@@ -402,9 +402,84 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
       >
         <p>
           GoAirix OpenVPN 原生内置 <strong>“只读令牌护栏 + 纯 Go MCP Server + 运维 Skill”</strong>{' '}
-          三层 AI 治理体系，可直接接入 Antigravity、Claude Desktop、Cursor 等 AI
-          客户端，实现自然语言故障排查、每日安全巡检与人工确认后的受控运维操作，同时严格守住零信任安全边界。
+          三层 AI 治理体系，可直接接入{' '}
+          <strong>Antigravity、Claude Code、Claude Desktop、Cursor</strong> 等 AI
+          工具，实现自然语言故障排查、每日安全巡检与人工确认后的受控运维操作，同时严格守住零信任安全边界。
         </p>
+
+        <WikiCallout
+          tone="tip"
+          title="最省事方式：30 秒让 AI 自动配好（无需手动改 JSON / 手动下载）"
+        >
+          <p>
+            只需 2 步：① 在管理端「安全与告警 → API 令牌与 OpenAPI」签发一枚开启
+            <strong>「只读模式」</strong>的 Service Account 令牌（勾选 <WikiCode>sessions</WikiCode>
+            、<WikiCode>resources</WikiCode>、<WikiCode>audit</WikiCode>、<WikiCode>sites</WikiCode>
+            ）；② 点击签发成功弹窗中的
+            <strong>「复制给 AI 自动接入提示词」</strong>
+            （已自动填入当前域名与令牌，或复制下方模板替换后）直接发送给你的 AI 工具，AI 会自动完成{' '}
+            <WikiCode>openvpn-sync</WikiCode> 下载与 SHA256 校验、<WikiCode>0600</WikiCode>{' '}
+            令牌文件保存、MCP 增量注册与 <WikiCode>vpn-ops</WikiCode> Skill 安装。
+          </p>
+        </WikiCallout>
+
+        <WikiCodeBlock
+          title="一键复制发给 AI 工具（Antigravity / Claude Code / Cursor 自动完成下载 + MCP + Skill 接入）"
+          lang="text"
+          code={`请帮我自动接入 GoAirix OpenVPN 的 AI 运维工具（MCP Server + vpn-ops Skill），严格按以下步骤执行，不要覆盖我已有的其他 MCP 配置：
+
+1. 环境信息：
+   - 平台地址：https://vpn.example.com
+   - 只读令牌：gax_sa_替换为你的只读令牌
+   - 发布仓库：https://github.com/goairix/openvpn/releases/latest
+
+2. 自动下载并安装 openvpn-sync：
+   - 识别当前操作系统（darwin / linux / windows）与 CPU 架构（amd64 / arm64）。
+   - 从 GitHub Releases 最新版本下载对应的 openvpn-sync-<tag>-<os>-<arch>.tar.gz（Windows 为 .zip）以及 SHA256SUMS.txt，先校验 SHA256 哈希后再解压。
+   - 将 openvpn-sync 安装到 ~/.local/bin/openvpn-sync（macOS/Linux 赋 chmod +x；Windows 放到 %USERPROFILE%\\.local\\bin\\openvpn-sync.exe），并执行 openvpn-sync version 验证。
+
+3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON）：
+   - 将上面的只读令牌写入 ~/.config/goairix-openvpn/mcp.token（macOS/Linux 目录权限 700、文件权限 600）。
+
+4. 安装 vpn-ops 运维 Skill：
+   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到当前 AI 工具技能目录（如 ~/.agents/skills/vpn-ops/SKILL.md；若存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份）。
+
+5. 增量注册 MCP Server（保留现有配置，默认只读不加 -allow-write）：
+   - 在当前 AI 工具的 MCP 配置中新增 "goairix-openvpn"：
+     command: ~/.local/bin/openvpn-sync（展开为绝对路径）
+     args: ["mcp", "-server", "https://vpn.example.com", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+
+6. 验收：
+   - 发送一次 JSON-RPC initialize + tools/list 自检（确认返回 12 个只读工具且绝不回显令牌明文），并告知我是否需要重载 AI 客户端使 MCP 生效。`}
+        />
+
+        <WikiCodeBlock
+          title="手动配置参考：Antigravity (~/.gemini/antigravity/mcp_config.json) / Cursor (~/.cursor/mcp.json) / Claude Desktop"
+          lang="json"
+          code={`// 1) 从 GitHub Releases 下载 openvpn-sync 并校验 SHA256SUMS.txt，将只读令牌写入 0600 权限文件：
+//    mkdir -p ~/.config/goairix-openvpn && chmod 700 ~/.config/goairix-openvpn
+//    printf '%s\\n' 'gax_sa_替换为你的只读令牌' > ~/.config/goairix-openvpn/mcp.token
+//    chmod 600 ~/.config/goairix-openvpn/mcp.token
+//
+// 2) 在 MCP 配置文件中增量添加（将 /Users/你的用户名 替换为实际家目录）：
+{
+  "mcpServers": {
+    "goairix-openvpn": {
+      "command": "/Users/你的用户名/.local/bin/openvpn-sync",
+      "args": [
+        "mcp",
+        "-server",
+        "https://vpn.example.com",
+        "-token-file",
+        "/Users/你的用户名/.config/goairix-openvpn/mcp.token"
+      ]
+    }
+  }
+}
+
+// 3) Claude Code 用户可直接一行注册：
+//    claude mcp add goairix-openvpn -- ~/.local/bin/openvpn-sync mcp -server https://vpn.example.com -token-file ~/.config/goairix-openvpn/mcp.token`}
+        />
 
         <WikiTable
           columns={['治理层级', '推荐放权范围', '技术护栏']}
@@ -417,7 +492,7 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
             [
               'L2 受控写操作（需人工审批）',
               '安全异常处置/解除隔离、FQDN 立即刷新、JIT 临时权限审批',
-              '需显式追加 --allow-write 启动参数 + 非只读令牌对应模块权限，所有变更在审计日志独立记账为 sa:<id>',
+              '需同时开启 -allow-write 启动参数 + 非只读令牌对应模块权限，所有变更在审计日志独立记账为 sa:<id>',
             ],
             [
               'L3 物理禁区（永不交由 AI）',
@@ -425,28 +500,6 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
               'MCP 工具层不暴露任何高危接口，且 Service Account 令牌永远不具备 SuperAdmin 权限',
             ],
           ]}
-        />
-
-        <WikiCodeBlock
-          title="步骤 1：签发只读 Service Account 令牌并配置 MCP 客户端（Antigravity / Claude / Cursor）"
-          lang="json"
-          code={`// 在管理端「安全与告警 → API 令牌与 OpenAPI」签发令牌：
-// - 模块权限：sessions、resources、audit、sites（按需勾选）
-// - 模式：开启「只读模式」（ReadOnly = true）
-//
-// 然后在 AI 客户端的 MCP 配置文件中添加：
-{
-  "mcpServers": {
-    "goairix-openvpn": {
-      "command": "/usr/local/bin/openvpn-sync",
-      "args": ["mcp"],
-      "env": {
-        "OPENVPN_SYNC_SERVER": "https://vpn.example.com",
-        "OPENVPN_SYNC_TOKEN": "gax_sa_替换为你的只读令牌"
-      }
-    }
-  }
-}`}
         />
 
         <WikiTable
@@ -511,30 +564,28 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
             [
               <WikiCode key="t13">vpn_resolve_anomaly</WikiCode>,
               '受控写',
-              '需 --allow-write：确认后标记异常已处置/误报或解除隔离',
+              '需 -allow-write：确认后标记异常已处置/误报或解除隔离',
             ],
             [
               <WikiCode key="t14">vpn_refresh_fqdn</WikiCode>,
               '受控写',
-              '需 --allow-write：立即刷新动态 FQDN 域名解析并重发策略',
+              '需 -allow-write：立即刷新动态 FQDN 域名解析并重发策略',
             ],
             [
               <WikiCode key="t15">vpn_decide_access_request</WikiCode>,
               '受控写',
-              '需 --allow-write：经人工确认后审批/驳回待处理 JIT 申请',
+              '需 -allow-write：经人工确认后审批/驳回待处理 JIT 申请',
             ],
           ]}
         />
 
-        <WikiCallout tone="tip" title="加载内置运维规范 Skill（skills/vpn-ops/SKILL.md）">
-          <p>
-            仓库根目录已随源码提供 <WikiCode>skills/vpn-ops/SKILL.md</WikiCode> 标准 Agent
-            Skill，固化了连通性逐层排查
-            SOP、每日安全巡检报告模板、异常响应流程及安全红线。将其复制到你的 AI 助手技能目录（如{' '}
-            <WikiCode>~/.agents/skills/vpn-ops/SKILL.md</WikiCode>）后，直接对话“帮我查一下 alice
-            为什么连不上 192.168.10.3:8006”或“做一次今日 VPN 安全巡检”即可自动按 SOP 调用 MCP
-            工具完成分析。
-          </p>
+        <WikiCallout tone="info" title="接入后高频自然语言指令示例">
+          <ul>
+            <li>“帮我查一下 alice 为什么连不上 192.168.10.3:8006”</li>
+            <li>“对 VPN 做一次今日安全与健康巡检，按风险等级给我摘要和建议”</li>
+            <li>“查一下最近 1 小时有哪些被防火墙拦截的内网访问或异常行为”</li>
+            <li>“检查一下所有接入节点当前是否在线、有没有发生 HA 主备切换”</li>
+          </ul>
         </WikiCallout>
       </WikiSection>
     </>
