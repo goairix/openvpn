@@ -40,7 +40,7 @@ func (s *Store) InsertLinkQualitySamples(ctx context.Context, samples []netmodel
 		}
 		if _, err := tx.ExecContext(ctx, stmt,
 			sm.GatewayID, sm.TargetKind, sm.TargetID, sm.TargetAddr,
-			sm.SampledAt.UTC().Format(time.RFC3339Nano),
+			formatSessionTime(sm.SampledAt),
 			sm.RTTMs, sm.JitterMs, sm.LossPct, s.boolVal(sm.Reachable), sm.Status,
 		); err != nil {
 			return err
@@ -97,7 +97,7 @@ func (s *Store) ListRecentLinkQuality(ctx context.Context, gatewayID, targetKind
 // PurgeLinkQualitySamples removes samples older than before.
 func (s *Store) PurgeLinkQualitySamples(ctx context.Context, before time.Time) error {
 	_, err := s.db.ExecContext(ctx, s.bind(`DELETE FROM link_quality_samples WHERE sampled_at < ?`),
-		before.UTC().Format(time.RFC3339Nano))
+		formatSessionTime(before))
 	return err
 }
 
@@ -112,7 +112,7 @@ func (s *Store) InsertFailoverEvent(ctx context.Context, ev netmodel.LinkFailove
 	_, err := s.db.ExecContext(ctx, s.bind(`
 		INSERT INTO link_failover_events (created_at, scope, from_id, to_id, kind, reason, actor)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`),
-		ev.CreatedAt.UTC().Format(time.RFC3339Nano),
+		formatSessionTime(ev.CreatedAt),
 		ev.Scope, ev.FromID, ev.ToID, ev.Kind, ev.Reason, ev.Actor,
 	)
 	return err

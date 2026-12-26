@@ -25,7 +25,12 @@ func formatOptionalTime(t *time.Time) string {
 	if t == nil || t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return formatSessionTime(*t)
+}
+
+func escapeLikePattern(raw string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(strings.ToLower(strings.TrimSpace(raw)))
 }
 
 func parseOptionalTime(raw string) *time.Time {
@@ -128,8 +133,8 @@ func (s *Store) SaveConnector(ctx context.Context, conn netmodel.EdgeConnector) 
 		conn.ID, conn.Name, conn.GatewayID, conn.TokenPrefix, conn.TokenHash,
 		s.boolVal(conn.Enabled), conn.Description,
 		conn.LastRemoteIP, conn.LastVersion, formatOptionalTime(conn.LastSeenAt),
-		conn.CreatedAt.UTC().Format(time.RFC3339Nano),
-		conn.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		formatSessionTime(conn.CreatedAt),
+		formatSessionTime(conn.UpdatedAt),
 	)
 	return err
 }
@@ -138,7 +143,7 @@ func (s *Store) SaveConnector(ctx context.Context, conn netmodel.EdgeConnector) 
 func (s *Store) RotateConnectorToken(ctx context.Context, id, tokenPrefix, tokenHash string, now time.Time) error {
 	res, err := s.db.ExecContext(ctx, s.bind(`
 		UPDATE edge_connectors SET token_prefix = ?, token_hash = ?, updated_at = ? WHERE id = ?`),
-		tokenPrefix, tokenHash, now.UTC().Format(time.RFC3339Nano), id)
+		tokenPrefix, tokenHash, formatSessionTime(now), id)
 	if err != nil {
 		return err
 	}
@@ -153,7 +158,7 @@ func (s *Store) RotateConnectorToken(ctx context.Context, id, tokenPrefix, token
 func (s *Store) TouchConnectorTelemetry(ctx context.Context, id, remoteIP, version string, seenAt time.Time) error {
 	_, err := s.db.ExecContext(ctx, s.bind(`
 		UPDATE edge_connectors SET last_remote_ip = ?, last_version = ?, last_seen_at = ? WHERE id = ?`),
-		remoteIP, version, seenAt.UTC().Format(time.RFC3339Nano), id)
+		remoteIP, version, formatSessionTime(seenAt), id)
 	return err
 }
 
@@ -311,8 +316,8 @@ func (s *Store) SaveTunnelService(ctx context.Context, svc netmodel.TunnelServic
 		svc.RateLimitRPS, svc.RateLimitBurst, svc.MaxConnections,
 		formatOptionalTime(svc.ExpiresAt), svc.ExitProfileID,
 		s.boolVal(svc.Enabled), svc.Description,
-		svc.CreatedAt.UTC().Format(time.RFC3339Nano),
-		svc.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		formatSessionTime(svc.CreatedAt),
+		formatSessionTime(svc.UpdatedAt),
 	)
 	return err
 }
@@ -361,7 +366,7 @@ func (s *Store) InsertEdgeAccessLog(ctx context.Context, rec netmodel.EdgeAccess
 		INSERT INTO edge_access_logs (
 			gateway_id, created_at, kind, actor, source_ip, protocol, target, action, reason, bytes_in, bytes_out
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-		rec.GatewayID, rec.CreatedAt.UTC().Format(time.RFC3339Nano),
+		rec.GatewayID, formatSessionTime(rec.CreatedAt),
 		rec.Kind, rec.Actor, rec.SourceIP, rec.Protocol, rec.Target,
 		rec.Action, rec.Reason, rec.BytesIn, rec.BytesOut,
 	)
@@ -385,8 +390,8 @@ func (s *Store) ListEdgeAccessLogs(ctx context.Context, filter netmodel.EdgeAcce
 		args = append(args, a)
 	}
 	if actor := strings.TrimSpace(filter.Actor); actor != "" {
-		where = append(where, "actor LIKE ?")
-		args = append(args, "%"+actor+"%")
+		where = append(where, `LOWER(actor) LIKE ? ESCAPE '\'`)
+		args = append(args, "%"+escapeLikePattern(actor)+"%")
 	}
 	q := `SELECT id, gateway_id, created_at, kind, actor, source_ip, protocol, target, action, reason, bytes_in, bytes_out FROM edge_access_logs`
 	if len(where) > 0 {
@@ -420,6 +425,6 @@ func (s *Store) ListEdgeAccessLogs(ctx context.Context, filter netmodel.EdgeAcce
 // PurgeEdgeAccessLogs deletes edge access logs older than before.
 func (s *Store) PurgeEdgeAccessLogs(ctx context.Context, before time.Time) error {
 	_, err := s.db.ExecContext(ctx, s.bind(`DELETE FROM edge_access_logs WHERE created_at < ?`),
-		before.UTC().Format(time.RFC3339Nano))
+		formatSessionTime(before))
 	return err
 }
