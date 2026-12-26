@@ -290,6 +290,7 @@ func TestZTNASubpathRewriteHTMLCSSGzipAndCookies(t *testing.T) {
 		`href="/ztna/pve/"`,
 		`href="/ztna/pve/keep"`,
 		`srcset="/ztna/pve/_next/img1.png 1x, /ztna/pve/_next/img2.png 2x"`,
+		`window.TURBOPACK_CHUNK_BASE_PATH=P+"/_next/"`,
 		`"pushState","replaceState"`,
 		`window.EventSource`,
 	} {
