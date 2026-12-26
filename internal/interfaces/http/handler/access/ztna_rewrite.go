@@ -14,18 +14,27 @@ import (
 const maxZTNARewriteBytes = 10 << 20 // 10 MiB safety cap for buffered HTML/CSS rewriting.
 
 var (
-	htmlRootAttrRe = regexp.MustCompile(`(?i)\b(href|src|action)\s*=\s*(["'])(/(?:[^/"'][^"']*)?)["']`)
-	headOpenTagRe  = regexp.MustCompile(`(?i)<head\b[^>]*>`)
-	cssRootURLRe   = regexp.MustCompile(`(?i)url\(\s*(["']?)(/[^)"']+)["']?\s*\)`)
-	cookiePathRe   = regexp.MustCompile(`(?i)(;\s*path\s*=\s*)([^;]*)`)
+	htmlRootAttrRe   = regexp.MustCompile(`(?i)\b(href|src|action|poster)\s*=\s*(["'])(/(?:[^/"'][^"']*)?)["']`)
+	htmlSrcsetAttrRe = regexp.MustCompile(`(?i)\b(srcset|imagesrcset)\s*=\s*(["'])([^"']+)["']`)
+	headOpenTagRe    = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+	cssRootURLRe     = regexp.MustCompile(`(?i)url\(\s*(["']?)(/[^)"']+)["']?\s*\)`)
+	cookiePathRe     = regexp.MustCompile(`(?i)(;\s*path\s*=\s*)([^;]*)`)
+	linkHeaderURIRe  = regexp.MustCompile(`<(/[^/>][^>]*)>`)
+	refreshURLRe     = regexp.MustCompile(`(?i)(url\s*=\s*["']?)(/[^;"'\s]+)`)
 )
 
-// rewriteSubpathResponse adapts root-relative redirects, cookies, HTML assets/scripts, and CSS url() references
-// so legacy internal web apps (such as Proxmox VE) work under /ztna/<app-id>/ without a dedicated subdomain.
+// rewriteSubpathResponse adapts root-relative redirects, preload Link headers, cookies, HTML assets/scripts,
+// and CSS url() references so legacy and modern SSR/SPA internal web apps (such as Proxmox VE and Next.js)
+// work under /ztna/<app-id>/ without a dedicated subdomain.
 func rewriteSubpathResponse(resp *http.Response, prefix string) error {
 	if loc := resp.Header.Get("Location"); shouldPrefixSubpath(loc, prefix) {
 		resp.Header.Set("Location", prefix+loc)
 	}
+	if cl := resp.Header.Get("Content-Location"); shouldPrefixSubpath(cl, prefix) {
+		resp.Header.Set("Content-Location", prefix+cl)
+	}
+	rewriteLinkHeaders(resp.Header, prefix)
+	rewriteRefreshHeaders(resp.Header, prefix)
 	rewriteSetCookiePaths(resp.Header, prefix)
 
 	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
@@ -105,6 +114,42 @@ func shouldPrefixSubpath(raw, prefix string) bool {
 	return raw != prefix && !strings.HasPrefix(raw, prefix+"/")
 }
 
+func rewriteLinkHeaders(h http.Header, prefix string) {
+	links := h.Values("Link")
+	if len(links) == 0 {
+		return
+	}
+	h.Del("Link")
+	for _, raw := range links {
+		updated := linkHeaderURIRe.ReplaceAllStringFunc(raw, func(match string) string {
+			sub := linkHeaderURIRe.FindStringSubmatch(match)
+			if len(sub) != 2 || !shouldPrefixSubpath(sub[1], prefix) {
+				return match
+			}
+			return "<" + prefix + sub[1] + ">"
+		})
+		h.Add("Link", updated)
+	}
+}
+
+func rewriteRefreshHeaders(h http.Header, prefix string) {
+	vals := h.Values("Refresh")
+	if len(vals) == 0 {
+		return
+	}
+	h.Del("Refresh")
+	for _, raw := range vals {
+		updated := refreshURLRe.ReplaceAllStringFunc(raw, func(match string) string {
+			sub := refreshURLRe.FindStringSubmatch(match)
+			if len(sub) != 3 || !shouldPrefixSubpath(sub[2], prefix) {
+				return match
+			}
+			return sub[1] + prefix + sub[2]
+		})
+		h.Add("Refresh", updated)
+	}
+}
+
 func rewriteSetCookiePaths(h http.Header, prefix string) {
 	cookies := h.Values("Set-Cookie")
 	if len(cookies) == 0 {
@@ -146,6 +191,40 @@ func rewriteHTMLSubpath(body []byte, prefix string) []byte {
 		b.Write(quote)
 		b.WriteString(prefix)
 		b.WriteString(path)
+		b.Write(quote)
+		return b.Bytes()
+	})
+	out = htmlSrcsetAttrRe.ReplaceAllFunc(out, func(match []byte) []byte {
+		sub := htmlSrcsetAttrRe.FindSubmatch(match)
+		if len(sub) != 4 {
+			return match
+		}
+		attr, quote, val := sub[1], sub[2], string(sub[3])
+		if len(quote) != 1 || match[len(match)-1] != quote[0] {
+			return match
+		}
+		parts := strings.Split(val, ",")
+		changed := false
+		for i, part := range parts {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				continue
+			}
+			fields := strings.Fields(trimmed)
+			if len(fields) > 0 && shouldPrefixSubpath(fields[0], prefix) {
+				fields[0] = prefix + fields[0]
+				parts[i] = strings.Join(fields, " ")
+				changed = true
+			}
+		}
+		if !changed {
+			return match
+		}
+		var b bytes.Buffer
+		b.Write(attr)
+		b.WriteByte('=')
+		b.Write(quote)
+		b.WriteString(strings.Join(parts, ", "))
 		b.Write(quote)
 		return b.Bytes()
 	})
@@ -192,6 +271,9 @@ func buildZTNASubpathShim(prefix string) []byte {
 	b.WriteString(`var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=Array.prototype.slice.call(arguments);if(typeof a[1]==="string")a[1]=rw(a[1]);return xo.apply(this,a);};`)
 	b.WriteString(`if(window.fetch){var wf=window.fetch;window.fetch=function(i,n){if(typeof i==="string"){i=rw(i);}else if(i&&typeof i==="object"&&typeof i.url==="string"){var nu=rw(i.url);if(nu!==i.url)i=new Request(nu,i);}return wf.call(this,i,n);};}`)
 	b.WriteString(`if(window.WebSocket){var WS=window.WebSocket;var W=function(u,p){var nu=typeof u==="string"?rw(u):u;return p!==undefined?new WS(nu,p):new WS(nu);};W.prototype=WS.prototype;W.CONNECTING=WS.CONNECTING;W.OPEN=WS.OPEN;W.CLOSING=WS.CLOSING;W.CLOSED=WS.CLOSED;window.WebSocket=W;}`)
+	b.WriteString(`if(window.EventSource){var ES=window.EventSource;var E=function(u,o){var nu=typeof u==="string"?rw(u):u;return o!==undefined?new ES(nu,o):new ES(nu);};E.prototype=ES.prototype;E.CONNECTING=ES.CONNECTING;E.OPEN=ES.OPEN;E.CLOSED=ES.CLOSED;window.EventSource=E;}`)
+	b.WriteString(`if(navigator&&typeof navigator.sendBeacon==="function"){var sb=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u,d){return sb(typeof u==="string"?rw(u):u,d);};}`)
+	b.WriteString(`if(window.history){["pushState","replaceState"].forEach(function(fn){var orig=window.history[fn];if(typeof orig==="function"){window.history[fn]=function(s,t,u){if(typeof u==="string")u=rw(u);return orig.call(this,s,t,u);};}});}`)
 	b.WriteString(`var wo=window.open;window.open=function(u){var a=Array.prototype.slice.call(arguments);if(typeof a[0]==="string")a[0]=rw(a[0]);return wo.apply(this,a);};`)
 	b.WriteString(`var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(k,v){if(typeof k==="string"&&typeof v==="string"){var lk=k.toLowerCase();if(lk==="src"||lk==="href"||lk==="action")v=rw(v);}return sa.call(this,k,v);};`)
 	b.WriteString(`[["HTMLImageElement","src"],["HTMLScriptElement","src"],["HTMLLinkElement","href"],["HTMLIFrameElement","src"],["HTMLFormElement","action"]].forEach(function(pair){var C=window[pair[0]];if(!C||!C.prototype)return;var d=Object.getOwnPropertyDescriptor(C.prototype,pair[1]);if(!d||!d.set||!d.get)return;Object.defineProperty(C.prototype,pair[1],{configurable:true,enumerable:d.enumerable,get:function(){return d.get.call(this);},set:function(v){return d.set.call(this,typeof v==="string"?rw(v):v);}});});`)

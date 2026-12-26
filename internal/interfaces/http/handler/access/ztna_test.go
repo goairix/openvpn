@@ -217,10 +217,12 @@ func TestZTNASubpathRewriteHTMLCSSGzipAndCookies(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Content-Security-Policy", "default-src 'self'")
 			w.Header().Add("Set-Cookie", "PVEAuthCookie=abc; Path=/; HttpOnly")
+			w.Header().Add("Link", `</_next/static/media/font1.woff2>; rel=preload; as="font", </_next/static/media/font2.woff2>; rel=preload; as="font", <//cdn.example.com/font3.woff2>; rel=preload; as="font"`)
+			w.Header().Set("Refresh", "0; url=/login")
 			w.Header().Set("Content-Encoding", "gzip")
 			var buf bytes.Buffer
 			gz := gzip.NewWriter(&buf)
-			_, _ = gz.Write([]byte(`<!DOCTYPE html><html><head><link rel="stylesheet" href="/pve2/ext6/theme-crisp-all.css?ver=7.0.0"><script src="/proxmoxlib.js"></script><script src="//cdn.example.com/x.js"></script></head><body><a href="/">Home</a><a href="/ztna/pve/keep">Keep</a></body></html>`))
+			_, _ = gz.Write([]byte(`<!DOCTYPE html><html><head><link rel="stylesheet" href="/pve2/ext6/theme-crisp-all.css?ver=7.0.0"><script src="/proxmoxlib.js"></script><script src="//cdn.example.com/x.js"></script></head><body><a href="/">Home</a><a href="/ztna/pve/keep">Keep</a><img srcset="/_next/img1.png 1x, /_next/img2.png 2x"></body></html>`))
 			_ = gz.Close()
 			_, _ = w.Write(buf.Bytes())
 		case "/pve2/css/ext6-pve.css":
@@ -287,6 +289,9 @@ func TestZTNASubpathRewriteHTMLCSSGzipAndCookies(t *testing.T) {
 		`src="//cdn.example.com/x.js"`,
 		`href="/ztna/pve/"`,
 		`href="/ztna/pve/keep"`,
+		`srcset="/ztna/pve/_next/img1.png 1x, /ztna/pve/_next/img2.png 2x"`,
+		`"pushState","replaceState"`,
+		`window.EventSource`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("rewritten HTML missing %q:\n%s", want, body)
@@ -297,6 +302,19 @@ func TestZTNASubpathRewriteHTMLCSSGzipAndCookies(t *testing.T) {
 	}
 	if !strings.Contains(rec.Header().Get("Set-Cookie"), "Path=/ztna/pve/") {
 		t.Fatalf("expected Set-Cookie Path rewritten to /ztna/pve/, got %q", rec.Header().Get("Set-Cookie"))
+	}
+	linkHdr := rec.Header().Get("Link")
+	for _, want := range []string{
+		`</ztna/pve/_next/static/media/font1.woff2>`,
+		`</ztna/pve/_next/static/media/font2.woff2>`,
+		`<//cdn.example.com/font3.woff2>`,
+	} {
+		if !strings.Contains(linkHdr, want) {
+			t.Fatalf("expected Link header to contain %q, got %q", want, linkHdr)
+		}
+	}
+	if rec.Header().Get("Refresh") != "0; url=/ztna/pve/login" {
+		t.Fatalf("expected Refresh header rewritten, got %q", rec.Header().Get("Refresh"))
 	}
 
 	// 2. CSS root-relative url() is rewritten while relative ../ paths remain untouched.
