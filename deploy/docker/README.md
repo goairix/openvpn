@@ -27,7 +27,7 @@ macOS/Windows Docker Desktop 可以用于功能体验，但实际隧道和转发
 
 ## 2. 准备配置、初始密码和证书
 
-获取源码后进入部署目录，后续所有 Compose 命令均在此目录执行：
+准备部署目录（使用官方 GHCR 预构建镜像时只需 `compose.yaml` 与 `.env.example` 两个文件；如需本地源码构建请克隆完整仓库），后续所有 Compose 命令均在此目录执行：
 
 ```bash
 cd openvpn/deploy/docker
@@ -36,7 +36,7 @@ mkdir -p secrets
 chmod 700 secrets
 ```
 
-编辑 `.env`，至少设置 `VPN_PUBLIC_HOST`，例如 `vpn.example.com`，不带 `https://`、端口或路径。默认管理网页使用 HTTPS 443；如冲突可改 `HTTPS_PORT=8443`。
+编辑 `.env`，至少设置 `VPN_PUBLIC_HOST`（例如 `vpn.example.com`，不带 `https://`、端口或路径）。默认使用官方多架构镜像 `IMAGE_NAME=ghcr.io/goairix/openvpn`、`IMAGE_TAG=latest`（生产建议固定为具体发布标签如 `IMAGE_TAG=v1.2.1`）；默认管理网页使用 HTTPS 443，如冲突可改 `HTTPS_PORT=8443`。
 
 在 Bash 中输入初始管理员密码（至少 8 个字符，不会回显）：
 
@@ -113,9 +113,22 @@ install -m 600 /path/to/certificates/privkey.pem secrets/tls.key
 
 > 切换数据库驱动不会自动迁移旧 SQLite 数据，切勿把空 PostgreSQL 库当成旧 SQLite 的替代品直接启动；也不要让多个 `admin` 实例共享同一个业务库。
 
-## 3. 构建与启动
+## 3. 拉取镜像并启动（或本地源码构建）
 
-Compose 使用仓库根目录作为构建上下文。[Dockerfile](Dockerfile) 会复制整个 `cmd/` 目录，按包编译 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway`，并将两个二进制放入镜像的 `/usr/local/bin/`。
+### 方式 A：直接拉取 GHCR 官方多架构镜像（推荐）
+
+每次推送 `v*` 版本标签时，GitHub Actions 会自动构建并推送支持 `linux/amd64` 与 `linux/arm64` 的多架构镜像至 `ghcr.io/goairix/openvpn`（含 `<tag>`、`<major>.<minor>` 与 `latest` 标签），无需在服务器本地编译：
+
+```bash
+docker compose config --quiet
+docker compose pull
+docker compose up -d --wait --wait-timeout 180
+docker compose ps
+```
+
+### 方式 B：从源码本地构建（自定义改动或离线镜像源场景）
+
+Compose 使用仓库根目录作为构建上下文。[Dockerfile](Dockerfile) 采用 `FROM --platform=$BUILDPLATFORM` 多阶段构建（Node.js 22 + Go 1.26 + Debian Trixie），按包编译 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway` 并自动注入版本、Git Commit 与 UTC 构建时间。如需本地构建，在 `.env` 中可将 `IMAGE_NAME=openvpn-management`、`IMAGE_TAG=local`，然后执行：
 
 ```bash
 docker compose config --quiet
@@ -124,11 +137,11 @@ docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```
 
-默认镜像名为 `openvpn-management:local`。Dockerfile 使用 Go 1.26.10、Node.js 22 和 Debian Trixie；支持在 amd64/arm64 Linux 上按当前平台构建，不改宿主机 Go 工具链。构建阶段会通过 `-ldflags` 自动将版本号、Git Commit（仅从 `.git/HEAD` 与 refs 只读解析，不引入 `.git/config` 或 `.git/objects`，也不会进入最终运行镜像）及 UTC 构建时间打入 `openvpn-admin` 与 `openvpn-gateway` 二进制中；CI 或源码压缩包构建也可在 `.env` 或 `--build-arg` 中显式指定 `BUILD_VERSION`、`BUILD_COMMIT`、`BUILD_TIME`。若访问 Docker Hub、Go 模块代理、npm 或 Debian 软件源不畅，可使用受信任的镜像源并不要禁用 TLS 校验：
+若访问 Docker Hub、Go 模块代理、npm 或 Debian 软件源不畅，可使用受信任的镜像源并不要禁用 TLS 校验：
 
-- 基础镜像：Dockerfile 支持通过 `--build-arg` 替换 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE`，例如 `docker compose build --build-arg GO_IMAGE=registry.example.com/golang:1.26.10`。
+- 基础镜像：Dockerfile 支持通过 `--build-arg` 替换 `GO_IMAGE`、`NODE_IMAGE`、`RUNTIME_IMAGE`，例如 `docker compose build --build-arg GO_IMAGE=registry.example.com/golang:1.26`。
 - 依赖源：支持在 `.env`（或 `--build-arg`）中配置 `GOPROXY`（如 `https://goproxy.cn,direct`）、`NPM_REGISTRY`（如 `https://registry.npmmirror.com`）和 `APT_MIRROR`（如 `http://mirrors.aliyun.com`，因 `ca-certificates` 尚待该步骤安装，需使用 `http://`，APT 仍通过 Debian 密钥环校验包签名）。
-- 版本与运行概览核验：构建启动后，可执行 `docker compose exec admin openvpn-admin version` 与 `docker compose exec gateway openvpn-gateway version` 核对构建元信息。登录管理端首页 **「运行概览」** 时，系统会自动识别为 `Docker 容器` 环境，并通过共享 `gateway.sock`（只读 `/net-metrics`）采集展示 **网关侧** 的真实网络接口（`eth0`、`tun-vpn`、`wg-vpn`、`xfrm-vpn` 等）及实时 VPN 流量。
+- 版本与运行概览核验：启动后可执行 `docker compose exec admin openvpn-admin version` 与 `docker compose exec gateway openvpn-gateway version` 核对构建元信息。登录管理端首页 **「运行概览」** 时，系统会自动识别为 `Docker 容器` 环境，并通过共享 `gateway.sock`（只读 `/net-metrics`）采集展示 **网关侧** 的真实网络接口（`eth0`、`tun-vpn`、`wg-vpn`、`xfrm-vpn` 等）及实时 VPN 流量。
 
 以下以 `vpn.example.com` 为例，替换为实际域名后打开：
 
@@ -222,15 +235,17 @@ docker compose up -d --wait --wait-timeout 180
 
 若使用**外部 PostgreSQL**，同样先执行 `docker compose stop admin gateway`，在该停写窗口内对外部数据库做 `pg_dump` 或一致性快照，并与 `gateway-data` 归档成套保管。恢复 PostgreSQL 时应恢复到新建空库（例如 `pg_restore --no-owner --no-privileges`），再与同一时间点的 `gateway-data` 配套启动。
 
-全新 Docker 部署后的版本更新：先备份，保留当前镜像标签，获取所需源码版本后构建新标签，再启动：
+全新 Docker 部署后的版本更新：先备份，修改 `.env` 中的 `IMAGE_TAG`（例如升级到 `v1.2.1`；保留旧标签便于回退），拉取新镜像后重建容器：
 
 ```bash
-# 修改 .env 中 IMAGE_TAG，例如 release-20261114；保留旧标签便于回退。
-docker compose build
+# 官方 GHCR 镜像升级（修改 .env 中的 IMAGE_TAG 后执行）：
+docker compose pull
 docker compose up -d --wait --wait-timeout 180
+
+# 如为本地源码自建镜像，将 docker compose pull 替换为 docker compose build
 ```
 
-更新会短暂中断连接。不使用 `down -v`，不重新初始化数据。数据库迁移后不要只切回旧镜像；需要回退时还原更新前的配套数据备份。
+更新会短暂中断连接。日常重建可使用不带 `-v` 的 `docker compose down && docker compose up -d`（仅删除容器与网络，保留全部数据卷）；**严禁执行带 `-v` 参数的 `docker compose down -v`**，因为 `-v` 会永久删除 `admin-data`、`postgres-data` 与 `gateway-data` 中的全部数据库与 VPN CA/私钥。数据库迁移后不要只切回旧镜像；需要回退时还原更新前的配套数据备份。
 
 证书续期：替换 `secrets/tls.crt` 和 `secrets/tls.key` 后执行 `docker compose restart admin`（`openvpn-admin` 原生部署也支持证书文件热加载，无需重启；Docker 部署因 `admin` 重启保留数据库持久化会话，重启同样不会导致在线用户掉线），再核验证书有效期；无需重启网关或重建 VPN 凭证。
 
@@ -255,7 +270,7 @@ docker compose up -d --wait --wait-timeout 180
     -mtls-key /etc/openvpn-gateway/gateway.key \
     tun-vpn /run/openvpn-management/gateway.sock /var/lib/openvpn-management vpn-edge.example.com
   ```
-- **个人同步 CLI（`openvpn-sync`）与企业身份集成**：用户在个人门户签发 `gax_me_*` 个人同步令牌后，可通过 `openvpn-sync sync`、`probe`（多网关测速）、`tunnel`（WG-over-TLS 中继）和 `check` 管理连接；超级管理员可在 **「身份集成」** 配置 LDAP、飞书/企微/钉钉或 **SCIM 2.0（`/scim/v2/*`）**，并在 **「安全与告警」** 开启 OIDC、Syslog RFC 5424 外发与 Service Account API 令牌（`/api/openapi.json`）。
+- **个人同步 CLI / AI 运维治理（`openvpn-sync`）与企业身份集成**：用户在个人门户签发 `gax_me_*` 个人同步令牌后，可通过 `openvpn-sync sync`、`probe`（多网关测速）、`tunnel`（WG-over-TLS 中继）和 `check` 管理连接；超级管理员可在 **「安全与告警 → API 令牌与 OpenAPI」** 签发**只读模式（`ReadOnly`）** `gax_sa_*` 服务令牌并配合 `openvpn-sync mcp` 与 `skills/vpn-ops/SKILL.md` 接入 Antigravity / Codex / WorkBuddy / Claude / Cursor（详见 [AI 运维治理指南](../../docs/operations/ai-governance.md)）；同时支持 LDAP、飞书/企微/钉钉、**SCIM 2.0（`/scim/v2/*`）**、OIDC 与 Syslog RFC 5424 外发。
 
 ## 权限与实现边界
 
@@ -267,6 +282,6 @@ docker compose up -d --wait --wait-timeout 180
 
 ## 开发验收
 
-构建后可运行 `python3 deploy/docker/tests/smoke.py openvpn-management:local`（默认验证 SQLite），或通过 `--db sqlite|postgres-builtin|postgres-external|all` 分别或全量验证 SQLite、内置 PostgreSQL 与外部 PostgreSQL 模式（内置/外部 PostgreSQL 模式可通过 `--postgres-image` 指定镜像，默认 `postgres:16-alpine`）。脚本只创建随机名称 `openvpn-docker-test-*` 的项目、网络与数据卷，测试结束自动清理这些专用测试资源，不访问已有部署。需要空闲的本机 18445/TCP、1196/TCP+UDP、51829/UDP、52200–52201/UDP；不要修改脚本项目名指向现有部署。测试会注入 OpenVPN 端口冲突、杀掉测试网关进程并重建容器。
+拉取或构建镜像后可运行 `python3 deploy/docker/tests/smoke.py ghcr.io/goairix/openvpn:latest`（或本地自建镜像 `openvpn-management:local`，默认验证 SQLite），或通过 `--db sqlite|postgres-builtin|postgres-external|all` 分别或全量验证 SQLite、内置 PostgreSQL 与外部 PostgreSQL 模式（内置/外部 PostgreSQL 模式可通过 `--postgres-image` 指定镜像，默认 `postgres:16-alpine`）。脚本只创建随机名称 `openvpn-docker-test-*` 的项目、网络与数据卷，测试结束自动清理这些专用测试资源，不访问已有部署。需要空闲的本机 18445/TCP、1196/TCP+UDP、51829/UDP、52200–52201/UDP；不要修改脚本项目名指向现有部署。测试会注入 OpenVPN 端口冲突、杀掉测试网关进程并重建容器。
 
 构建和实际执行的检查、环境差异见 [Docker 验收记录](../../docs/operations/docker-validation.md)。

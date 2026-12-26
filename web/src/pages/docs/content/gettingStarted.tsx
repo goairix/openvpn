@@ -304,10 +304,12 @@ docker compose ps
 docker compose exec admin openvpn-admin version
 docker compose exec gateway openvpn-gateway version`}
         />
-        <WikiCallout tone="danger" title="严禁执行 docker compose down -v">
+        <WikiCallout tone="danger" title="严禁执行带 -v 的 docker compose down -v">
           <p>
+            日常重启执行不带 <WikiCode>-v</WikiCode> 的 <WikiCode>docker compose down</WikiCode>{' '}
+            是安全的（保留全部数据卷）；但带 <WikiCode>-v</WikiCode> 会永久删除{' '}
             <WikiCode>admin-data</WikiCode>、<WikiCode>postgres-data</WikiCode> 与{' '}
-            <WikiCode>gateway-data</WikiCode> 存放全部业务库、VPN CA 与私钥。更新镜像只需修改{' '}
+            <WikiCode>gateway-data</WikiCode> 中的全部业务库、VPN CA 与私钥。更新镜像只需修改{' '}
             <WikiCode>IMAGE_TAG</WikiCode> 后执行{' '}
             <WikiCode>docker compose pull && docker compose up -d --wait</WikiCode>（本地自建则用{' '}
             <WikiCode>docker compose build</WikiCode>）。如需对接外部 PostgreSQL / S3 / LDAP /
