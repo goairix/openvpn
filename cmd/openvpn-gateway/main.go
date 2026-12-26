@@ -5,11 +5,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo"
+	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 )
 
@@ -19,6 +22,7 @@ const wireGuardInterface = "wg-vpn"
 const usage = "usage: openvpn-gateway serve [--mtls-listen ADDR --mtls-ca FILE --mtls-cert FILE --mtls-key FILE] IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN] | version"
 
 func main() {
+	log.SetOutput(io.MultiWriter(os.Stderr, gatewayruntime.GatewayLogBuffer()))
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

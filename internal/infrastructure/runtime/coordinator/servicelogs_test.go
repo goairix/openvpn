@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,5 +86,34 @@ func TestRegisterServiceLogsRejectsUnknownServiceAndWindow(t *testing.T) {
 	}
 	if payload.Service != "openvpn-admin" || len(payload.Services) != 4 {
 		t.Fatalf("unexpected payload metadata: %+v", payload)
+	}
+}
+
+func TestGatewayLogBufferAndTailLogFile(t *testing.T) {
+	_, _ = GatewayLogBuffer().Write([]byte("2026/12/26 16:30:00 openvpn-gateway ready: socket=/run/test.sock\n"))
+	mux := http.NewServeMux()
+	RegisterServiceLogs(mux)
+	req := httptest.NewRequest(http.MethodGet, "/service-logs?service=openvpn-gateway&lines=50", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for openvpn-gateway, got %d", rec.Code)
+	}
+	var payload obsmodel.ServiceLogsResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !payload.Available || payload.Source == "unavailable" {
+		t.Fatalf("expected available gateway logs via journald/memory, got %+v", payload)
+	}
+
+	logPath := filepath.Join(t.TempDir(), "openvpn.log")
+	content := "line-a\nline-b\nline-c\nline-d\n"
+	if err := os.WriteFile(logPath, []byte(content), 0600); err != nil {
+		t.Fatalf("write temp log: %v", err)
+	}
+	lines, err := tailLogFile(logPath, 2)
+	if err != nil || len(lines) != 2 || lines[0] != "line-c" || lines[1] != "line-d" {
+		t.Fatalf("unexpected tailLogFile output: err=%v lines=%+v", err, lines)
 	}
 }

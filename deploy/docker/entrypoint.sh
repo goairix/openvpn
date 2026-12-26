@@ -96,16 +96,24 @@ case "${1:-}" in
   gateway)
     : "${OPENVPN_PUBLIC_HOST:?Set VPN_PUBLIC_HOST in .env}"
     install -d -m 0700 /var/lib/openvpn-management /run/supervisor
+    # Pre-create bounded tmpfs log files so both Web UI service-log viewer and `docker compose logs` see live output.
+    : > /run/supervisor/openvpn.log
+    : > /run/supervisor/charon.log
+    chmod 0600 /run/supervisor/openvpn.log /run/supervisor/charon.log
     # Setgid keeps the socket accessible to the unprivileged API, not its PKI.
     install -d -m 2750 -o 0 -g 10001 /run/openvpn-management
     children=()
+    tail_pid=""
     cleanup() {
       trap - EXIT TERM INT
+      if [ -n "$tail_pid" ]; then kill "$tail_pid" 2>/dev/null || true; fi
       if ((${#children[@]})); then kill "${children[@]}" 2>/dev/null || true; fi
       wait || true
     }
     trap cleanup EXIT
     trap 'exit 0' TERM INT
+    tail -n 0 -F /run/supervisor/openvpn.log /run/supervisor/charon.log 2>/dev/null &
+    tail_pid="$!"
     openvpn-gateway serve tun-vpn /run/openvpn-management/gateway.sock \
       /var/lib/openvpn-management "$OPENVPN_PUBLIC_HOST" &
     children+=("$!")

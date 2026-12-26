@@ -27,8 +27,10 @@ const (
 )
 
 var (
-	adminLogBufOnce sync.Once
-	adminLogBufInst *LogBuffer
+	adminLogBufOnce   sync.Once
+	adminLogBufInst   *LogBuffer
+	gatewayLogBufOnce sync.Once
+	gatewayLogBufInst *LogBuffer
 
 	redactPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)(PrivateKey|PresharedKey|Password|BindPassword|ClientSecret|SecretKey|Secret)\s*[:=]\s*\S+`),
@@ -56,6 +58,14 @@ func AdminLogBuffer() *LogBuffer {
 		adminLogBufInst = NewLogBuffer(defaultAdminLogBufferLines)
 	})
 	return adminLogBufInst
+}
+
+// GatewayLogBuffer returns the process-wide in-memory log buffer for openvpn-gateway.
+func GatewayLogBuffer() *LogBuffer {
+	gatewayLogBufOnce.Do(func() {
+		gatewayLogBufInst = NewLogBuffer(defaultAdminLogBufferLines)
+	})
+	return gatewayLogBufInst
 }
 
 // NewLogBuffer constructs a LogBuffer retaining at most maxLines lines.
@@ -198,6 +208,18 @@ func collectHostServiceLogs(ctx context.Context, query obsmodel.ServiceLogQuery,
 		return base
 	}
 
+	// 3. Fallback for openvpn-gateway when running in Docker / non-systemd hosts: in-process ring buffer.
+	if meta.ID == "openvpn-gateway" {
+		rawLines := GatewayLogBuffer().Tail(query.Lines)
+		entries := ParseAndRedactLogLines(rawLines)
+		base.Source = "memory"
+		base.Available = true
+		base.Note = "当前展示 openvpn-gateway 进程内存缓冲日志（Docker / 非 systemd 环境）"
+		base.TotalLines = len(entries)
+		base.Entries = entries
+		return base
+	}
+
 	if base.Note == "" {
 		base.Note = "当前运行环境未检测到 systemd journald 或本地日志文件（Docker 容器部署请使用 docker compose logs 查看标准输出）"
 	}
@@ -218,9 +240,17 @@ func candidateLogFiles(serviceID string) []string {
 	case "openvpn-gateway":
 		return []string{"/var/log/openvpn-management/openvpn-gateway.log"}
 	case "openvpn-managed":
-		return []string{"/var/log/openvpn-management/openvpn-managed.log", "/var/log/supervisor/openvpn.log"}
+		return []string{
+			"/run/supervisor/openvpn.log",
+			"/var/log/openvpn-management/openvpn-managed.log",
+			"/var/log/supervisor/openvpn.log",
+		}
 	case "strongswan":
-		return []string{"/var/log/openvpn-management/strongswan.log", "/var/log/supervisor/charon.log"}
+		return []string{
+			"/run/supervisor/charon.log",
+			"/var/log/openvpn-management/strongswan.log",
+			"/var/log/supervisor/charon.log",
+		}
 	default:
 		return nil
 	}

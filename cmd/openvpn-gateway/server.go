@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -82,6 +83,9 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	go netCollector.RunNetworkLoop(ctx)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)
+
+	log.Printf("openvpn-gateway ready: socket=%s openvpn_iface=%s wg_iface=%s public_host=%s mtls=%v",
+		socket, iface, wireGuardInterface, publicHost, mtlsCfg.Enabled())
 
 	if !mtlsCfg.Enabled() {
 		return gateway.Serve(ctx, socket, mux)
