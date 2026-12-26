@@ -1,7 +1,7 @@
-ARG GO_IMAGE=golang:1.26.10
+ARG GO_IMAGE=golang:1.26
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG RUNTIME_IMAGE=debian:trixie-slim
-FROM ${NODE_IMAGE} AS web
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 ARG NPM_REGISTRY
 WORKDIR /src/web
 COPY web/package*.json ./
@@ -13,7 +13,9 @@ RUN if [ -n "$NPM_REGISTRY" ]; then \
 COPY web/ ./
 RUN npm run build
 
-FROM ${GO_IMAGE} AS backend
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS backend
+ARG TARGETOS=linux
+ARG TARGETARCH
 ARG GOPROXY
 ARG BUILD_VERSION=1.2.1
 ARG BUILD_COMMIT
@@ -46,14 +48,19 @@ RUN commit="${BUILD_COMMIT}"; \
     ldflags="-s -w -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Version=${version}"; \
     if [ -n "$commit" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Commit=${commit}"; fi; \
     if [ -n "$build_time" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.BuildTime=${build_time}"; fi; \
-    go build -trimpath -ldflags "$ldflags" -o /out/openvpn-admin ./cmd/openvpn-admin \
- && go build -trimpath -ldflags "$ldflags" -o /out/openvpn-gateway ./cmd/openvpn-gateway
+    GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags "$ldflags" -o /out/openvpn-admin ./cmd/openvpn-admin \
+ && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" go build -trimpath -ldflags "$ldflags" -o /out/openvpn-gateway ./cmd/openvpn-gateway
 
 FROM ${RUNTIME_IMAGE}
 ARG APT_MIRROR
 ARG BUILD_VERSION=1.2.1
+ARG BUILD_COMMIT=
+ARG BUILD_TIME=
 LABEL org.opencontainers.image.title="GoAirix OpenVPN" \
+      org.opencontainers.image.description="Enterprise Zero-Trust OpenVPN, WireGuard, IPsec/IKEv2 and ZTNA management platform" \
       org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BUILD_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_TIME}" \
       org.opencontainers.image.source="https://github.com/goairix/openvpn" \
       org.opencontainers.image.licenses="MIT"
 RUN if [ -n "$APT_MIRROR" ]; then \

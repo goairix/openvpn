@@ -292,10 +292,11 @@ install -m 600 /path/to/fullchain.pem secrets/tls.crt
 install -m 600 /path/to/privkey.pem   secrets/tls.key`}
         />
         <WikiCodeBlock
-          title="步骤 2：构建镜像并启动（自动注入版本、Commit 与构建时间）"
+          title="步骤 2：拉取官方 GHCR 多架构镜像并启动（也支持 docker compose build 本地自建）"
           lang="bash"
           code={`docker compose config --quiet
-docker compose build
+# 直接拉取 ghcr.io/goairix/openvpn（linux/amd64 + linux/arm64）；如需本地源码构建请改为 docker compose build
+docker compose pull
 docker compose up -d --wait --wait-timeout 180
 
 # 验证健康状态与打入二进制的构建元数据
@@ -308,8 +309,9 @@ docker compose exec gateway openvpn-gateway version`}
             <WikiCode>admin-data</WikiCode>、<WikiCode>postgres-data</WikiCode> 与{' '}
             <WikiCode>gateway-data</WikiCode> 存放全部业务库、VPN CA 与私钥。更新镜像只需修改{' '}
             <WikiCode>IMAGE_TAG</WikiCode> 后执行{' '}
-            <WikiCode>docker compose build && docker compose up -d --wait</WikiCode>。如需对接外部
-            PostgreSQL / S3 / LDAP / Prometheus，请继续阅读{' '}
+            <WikiCode>docker compose pull && docker compose up -d --wait</WikiCode>（本地自建则用{' '}
+            <WikiCode>docker compose build</WikiCode>）。如需对接外部 PostgreSQL / S3 / LDAP /
+            Prometheus，请继续阅读{' '}
             <button
               type="button"
               className="wiki-inline-link"

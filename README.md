@@ -114,11 +114,11 @@ chmod 700 secrets
 2. 将初始超级管理员密码（至少 8 位）写入 `secrets/admin-password`（权限 `0600`）。
 3. 将 HTTPS 完整证书链和私钥分别保存为 `secrets/tls.crt`、`secrets/tls.key`（权限 `0600`）；生产环境建议同时准备 16 字节以上的随机主密钥 `secrets/encryption-key`。
 
-构建并启动（构建时自动注入版本、Git Commit 与构建时间，无需额外参数）：
+拉取官方多架构镜像（`ghcr.io/goairix/openvpn`，支持 `linux/amd64` 与 `linux/arm64`）并启动（如需本地源码自建，将 `docker compose pull` 换为 `docker compose build` 即可）：
 
 ```bash
 docker compose config --quiet
-docker compose build
+docker compose pull
 docker compose up -d --wait --wait-timeout 180
 docker compose ps
 ```

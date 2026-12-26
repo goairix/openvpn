@@ -11,7 +11,7 @@ x-build: &build
     BUILD_TIME: ${BUILD_TIME:-}
 services:
   gateway:
-    image: openvpn-management:${IMAGE_TAG:-local}
+    image: ${IMAGE_NAME:-ghcr.io/goairix/openvpn}:${IMAGE_TAG:-latest}
     build: *build
     command: [gateway]
     init: true
@@ -69,7 +69,7 @@ services:
       retries: 10
     logging: *logging
   admin:
-    image: openvpn-management:${IMAGE_TAG:-local}
+    image: ${IMAGE_NAME:-ghcr.io/goairix/openvpn}:${IMAGE_TAG:-latest}
     build: *build
     command: [admin]
     init: true
