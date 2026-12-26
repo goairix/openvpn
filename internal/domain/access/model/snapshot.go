@@ -100,6 +100,30 @@ type ZTNATargetPolicy struct {
 	Port   uint16
 }
 
+// EdgeMuxRoutePolicy carries one compiled SNI passthrough route inside a published gateway snapshot.
+type EdgeMuxRoutePolicy struct {
+	ID             string   `json:",omitempty"`
+	Name           string   `json:",omitempty"`
+	SNIHost        string   `json:",omitempty"`
+	TargetKind     string   `json:",omitempty"`
+	TargetAddr     string   `json:",omitempty"`
+	ConnectorID    string   `json:",omitempty"`
+	AllowedCIDRs   []string `json:",omitempty"`
+	MaxConnections int      `json:",omitempty"`
+	Enabled        bool     `json:",omitempty"`
+}
+
+// EdgeMuxPolicy carries compiled port-443 TLS SNI multiplexer configuration in a snapshot.
+type EdgeMuxPolicy struct {
+	Enabled             bool                 `json:",omitempty"`
+	DeployMode          string               `json:",omitempty"`
+	HandshakeTimeoutSec int                  `json:",omitempty"`
+	MaxHelloBytes       int                  `json:",omitempty"`
+	LocalWSTunnelAddr   string               `json:",omitempty"`
+	LocalOpenVPNAddr    string               `json:",omitempty"`
+	Routes              []EdgeMuxRoutePolicy `json:",omitempty"`
+}
+
 // PolicySnapshot is the complete desired gateway authorization snapshot for a monotonic policy version.
 type PolicySnapshot struct {
 	WireGuard     *WireGuardPolicy `json:",omitempty"`
@@ -112,6 +136,7 @@ type PolicySnapshot struct {
 	DNSProxy      *DNSProxyPolicy    `json:",omitempty"`
 	SiteRoutes    []SiteRoutePolicy  `json:",omitempty"`
 	ZTNATargets   []ZTNATargetPolicy `json:",omitempty"`
+	EdgeMux       *EdgeMuxPolicy     `json:",omitempty"`
 }
 
 // SimulationUser holds user identity and lifecycle attributes for read-only policy simulation.

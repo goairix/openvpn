@@ -94,6 +94,14 @@ type State struct {
 	SiteRoutes []SiteRoute `json:",omitempty"`
 	// ZTNAApps holds optional clientless browser ZTNA reverse proxy application registrations.
 	ZTNAApps []ZTNAApp `json:",omitempty"`
+	// SNIMux holds optional port-443 TLS SNI transparent multiplexer configuration (M9-P1).
+	SNIMux *SNIMuxConfig `json:",omitempty"`
+	// TLSPassthroughRoutes holds SNI-matched L4 TLS transparent routing rules (M9-P1).
+	TLSPassthroughRoutes []TLSPassthroughRoute `json:",omitempty"`
+	// EdgeTunnelPolicy holds global safety settings for outbound reverse tunnel publishing (M9-P2).
+	EdgeTunnelPolicy *EdgeTunnelPolicy `json:",omitempty"`
+	// ManagedProxy holds optional zero-trust HTTP CONNECT / SOCKS5 egress proxy configuration (M9-P3).
+	ManagedProxy *ManagedProxyConfig `json:",omitempty"`
 }
 
 const (
@@ -569,6 +577,61 @@ type ZTNATargetPolicy struct {
 	Port   uint16
 }
 
+// SNIMuxConfig stores port-443 TLS SNI transparent multiplexer configuration.
+type SNIMuxConfig struct {
+	Enabled             bool   `json:",omitempty"`
+	DeployMode          string `json:",omitempty"`
+	HandshakeTimeoutSec int    `json:",omitempty"`
+	MaxHelloBytes       int    `json:",omitempty"`
+	LocalWSTunnelAddr   string `json:",omitempty"`
+	LocalOpenVPNAddr    string `json:",omitempty"`
+}
+
+// TLSPassthroughRoute stores one SNI-matched L4 TLS routing rule.
+type TLSPassthroughRoute struct {
+	ID             string   `json:",omitempty"`
+	Name           string   `json:",omitempty"`
+	SNIHost        string   `json:",omitempty"`
+	TargetKind     string   `json:",omitempty"`
+	TargetAddr     string   `json:",omitempty"`
+	ConnectorID    string   `json:",omitempty"`
+	AllowedCIDRs   []string `json:",omitempty"`
+	MaxConnections int      `json:",omitempty"`
+	Enabled        bool     `json:",omitempty"`
+	Description    string   `json:",omitempty"`
+}
+
+// EdgeMuxPolicy carries compiled port-443 SNI routing rules in gateway snapshots.
+type EdgeMuxPolicy struct {
+	Enabled             bool                  `json:",omitempty"`
+	DeployMode          string                `json:",omitempty"`
+	HandshakeTimeoutSec int                   `json:",omitempty"`
+	MaxHelloBytes       int                   `json:",omitempty"`
+	LocalWSTunnelAddr   string                `json:",omitempty"`
+	LocalOpenVPNAddr    string                `json:",omitempty"`
+	Routes              []TLSPassthroughRoute `json:",omitempty"`
+}
+
+// EdgeTunnelPolicy governs global safety switches for outbound reverse tunnel services.
+type EdgeTunnelPolicy struct {
+	AllowPublicTunnels bool   `json:",omitempty"`
+	PortRangeStart     uint16 `json:",omitempty"`
+	PortRangeEnd       uint16 `json:",omitempty"`
+}
+
+// ManagedProxyConfig stores zero-trust HTTP CONNECT and SOCKS5 proxy settings.
+type ManagedProxyConfig struct {
+	HTTPEnabled          bool   `json:",omitempty"`
+	HTTPListenAddr       string `json:",omitempty"`
+	SOCKS5Enabled        bool   `json:",omitempty"`
+	SOCKS5ListenAddr     string `json:",omitempty"`
+	AllowPersonalToken   bool   `json:",omitempty"`
+	AllowServiceToken    bool   `json:",omitempty"`
+	MaxConnsPerUser      int    `json:",omitempty"`
+	IdleTimeoutSec       int    `json:",omitempty"`
+	DefaultExitProfileID string `json:",omitempty"`
+}
+
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
 type Snapshot struct {
 	WireGuard *WireGuardPolicy `json:",omitempty"`
@@ -582,4 +645,5 @@ type Snapshot struct {
 	DNSProxy      *DNSProxyPolicy    `json:",omitempty"`
 	SiteRoutes    []SiteRoutePolicy  `json:",omitempty"`
 	ZTNATargets   []ZTNATargetPolicy `json:",omitempty"`
+	EdgeMux       *EdgeMuxPolicy     `json:",omitempty"`
 }

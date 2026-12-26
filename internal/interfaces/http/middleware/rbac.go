@@ -128,7 +128,9 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleDirectory)
 	case "GET /api/audit", "GET /api/audit/export":
 		return user.Can(idmodel.ModuleAudit)
-	case "POST /api/config/preview", "PUT /api/config", "GET /api/qos", "PUT /api/qos", "GET /api/ipsec", "PUT /api/ipsec":
+	case "POST /api/config/preview", "PUT /api/config", "GET /api/qos", "PUT /api/qos", "GET /api/ipsec", "PUT /api/ipsec",
+		"GET /api/edge/sni-mux", "PUT /api/edge/sni-mux", "POST /api/edge/sni-mux/test",
+		"GET /api/edge/sni-routes", "POST /api/edge/sni-routes", "PUT /api/edge/sni-routes/{id}", "DELETE /api/edge/sni-routes/{id}":
 		return user.Can(idmodel.ModuleVPN)
 	case "POST /api/publish":
 		return user.Can(idmodel.ModuleSites) || user.Can(idmodel.ModuleResources) ||

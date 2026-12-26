@@ -259,3 +259,27 @@ func TestPostgresMigrations004To006Contract(t *testing.T) {
 		t.Fatalf("pg PurgeOldDNSLogs: %v", err)
 	}
 }
+
+func TestMigration011EdgeTablesIdempotent(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m9-edge.db")
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("first Open failed: %v", err)
+	}
+	for _, tbl := range []string{"edge_connectors", "tunnel_services", "edge_access_logs"} {
+		var name string
+		if err := db.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", tbl).Scan(&name); err != nil {
+			t.Fatalf("expected table %s after migration 011: %v", tbl, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close first db: %v", err)
+	}
+	// Re-open to verify migration 011 is strictly idempotent.
+	db2, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("second Open (idempotency) failed: %v", err)
+	}
+	_ = db2.Close()
+}

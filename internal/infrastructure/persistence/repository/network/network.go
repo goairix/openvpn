@@ -319,6 +319,114 @@ func (r *Repository) DeleteSiteRoute(ctx context.Context, id string) error {
 	return nil
 }
 
+func (r *Repository) ReadSNIMux(ctx context.Context) (netmodel.SNIMuxConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.SNIMuxConfig{}, err
+	}
+	if state.SNIMux == nil {
+		cfg := netmodel.SNIMuxConfig{}
+		_ = cfg.NormalizeAndValidate()
+		return cfg, nil
+	}
+	cfg := netmodel.SNIMuxConfig{
+		Enabled:             state.SNIMux.Enabled,
+		DeployMode:          state.SNIMux.DeployMode,
+		HandshakeTimeoutSec: state.SNIMux.HandshakeTimeoutSec,
+		MaxHelloBytes:       state.SNIMux.MaxHelloBytes,
+		LocalWSTunnelAddr:   state.SNIMux.LocalWSTunnelAddr,
+		LocalOpenVPNAddr:    state.SNIMux.LocalOpenVPNAddr,
+	}
+	_ = cfg.NormalizeAndValidate()
+	return cfg, nil
+}
+
+func (r *Repository) SaveSNIMux(ctx context.Context, cfg netmodel.SNIMuxConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveSNIMux must be called inside WithinPolicyTx")
+	}
+	if !cfg.Enabled && cfg.LocalWSTunnelAddr == "" && cfg.LocalOpenVPNAddr == "" &&
+		(cfg.DeployMode == "" || cfg.DeployMode == netmodel.SNIDeployUnified) {
+		state.SNIMux = nil
+		return nil
+	}
+	state.SNIMux = &domain.SNIMuxConfig{
+		Enabled:             cfg.Enabled,
+		DeployMode:          cfg.DeployMode,
+		HandshakeTimeoutSec: cfg.HandshakeTimeoutSec,
+		MaxHelloBytes:       cfg.MaxHelloBytes,
+		LocalWSTunnelAddr:   cfg.LocalWSTunnelAddr,
+		LocalOpenVPNAddr:    cfg.LocalOpenVPNAddr,
+	}
+	return nil
+}
+
+func (r *Repository) ListSNIRoutes(ctx context.Context) ([]netmodel.TLSPassthroughRoute, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netmodel.TLSPassthroughRoute, len(state.TLSPassthroughRoutes))
+	for i, rt := range state.TLSPassthroughRoutes {
+		out[i] = netmodel.TLSPassthroughRoute{
+			ID:             rt.ID,
+			Name:           rt.Name,
+			SNIHost:        rt.SNIHost,
+			TargetKind:     rt.TargetKind,
+			TargetAddr:     rt.TargetAddr,
+			ConnectorID:    rt.ConnectorID,
+			AllowedCIDRs:   slices.Clone(rt.AllowedCIDRs),
+			MaxConnections: rt.MaxConnections,
+			Enabled:        rt.Enabled,
+			Description:    rt.Description,
+		}
+	}
+	return out, nil
+}
+
+func (r *Repository) SaveSNIRoute(ctx context.Context, route netmodel.TLSPassthroughRoute) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveSNIRoute must be called inside WithinPolicyTx")
+	}
+	stored := domain.TLSPassthroughRoute{
+		ID:             route.ID,
+		Name:           route.Name,
+		SNIHost:        route.SNIHost,
+		TargetKind:     route.TargetKind,
+		TargetAddr:     route.TargetAddr,
+		ConnectorID:    route.ConnectorID,
+		AllowedCIDRs:   slices.Clone(route.AllowedCIDRs),
+		MaxConnections: route.MaxConnections,
+		Enabled:        route.Enabled,
+		Description:    route.Description,
+	}
+	for i := range state.TLSPassthroughRoutes {
+		if state.TLSPassthroughRoutes[i].ID == stored.ID {
+			state.TLSPassthroughRoutes[i] = stored
+			return nil
+		}
+	}
+	state.TLSPassthroughRoutes = append(state.TLSPassthroughRoutes, stored)
+	return nil
+}
+
+func (r *Repository) DeleteSNIRoute(ctx context.Context, id string) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.DeleteSNIRoute must be called inside WithinPolicyTx")
+	}
+	next := state.TLSPassthroughRoutes[:0]
+	for _, rt := range state.TLSPassthroughRoutes {
+		if rt.ID != id {
+			next = append(next, rt)
+		}
+	}
+	state.TLSPassthroughRoutes = next
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	idsvc "github.com/goairix/openvpn/internal/domain/identity/service"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/snimux"
 )
 
 const minMetricsTokenBytes = 16
@@ -97,6 +98,13 @@ func LoadPassword(path string) (string, error) {
 
 // ServeHTTP serves the management API and SPA until ctx is cancelled, shutting down gracefully.
 func ServeHTTP(ctx context.Context, cfg ListenerConfig, handler http.Handler) error {
+	return ServeHTTPWithSNIMux(ctx, cfg, handler, nil)
+}
+
+// ServeHTTPWithSNIMux serves the management API and SPA, optionally placing a pure-Go
+// TLS SNI multiplexer in front of the TLS listener so a single port 443 can host both
+// the local HTTPS console/ZTNA and L4 TLS passthrough or tunnel endpoints.
+func ServeHTTPWithSNIMux(ctx context.Context, cfg ListenerConfig, handler http.Handler, sniMux *snimux.Mux) error {
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           handler,
@@ -123,7 +131,26 @@ func ServeHTTP(ctx context.Context, cfg ListenerConfig, handler http.Handler) er
 			MinVersion:     tls.VersionTLS12,
 			GetCertificate: reloader.GetCertificate,
 		}
-		err = server.ListenAndServeTLS("", "")
+		if sniMux != nil {
+			tcpLn, lnErr := net.Listen("tcp", cfg.ListenAddr)
+			if lnErr != nil {
+				return lnErr
+			}
+			muxCtx, cancelMux := context.WithCancel(ctx)
+			defer cancelMux()
+			muxErrCh := make(chan error, 1)
+			go func() {
+				muxErrCh <- sniMux.Serve(muxCtx, tcpLn)
+			}()
+			err = server.ServeTLS(sniMux.FallbackListener(), "", "")
+			cancelMux()
+			_ = tcpLn.Close()
+			if muxErr := <-muxErrCh; muxErr != nil && ctx.Err() == nil && err == nil {
+				err = muxErr
+			}
+		} else {
+			err = server.ListenAndServeTLS("", "")
+		}
 	} else {
 		err = server.ListenAndServe()
 	}

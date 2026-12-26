@@ -41,6 +41,9 @@ var postgresDNSProxyAndNetworkSchema string
 //go:embed migrations/postgres/010_api_token_readonly.sql
 var postgresAPITokenReadOnlySchema string
 
+//go:embed migrations/postgres/011_edge_mux_tunnel_proxy.sql
+var postgresEdgeMuxTunnelProxySchema string
+
 var postgresMigrations = []string{
 	postgresSchema,
 	postgresAuditAndMFASchema,
@@ -52,6 +55,7 @@ var postgresMigrations = []string{
 	postgresWebauthnPasskeysSchema,
 	postgresDNSProxyAndNetworkSchema,
 	postgresAPITokenReadOnlySchema,
+	postgresEdgeMuxTunnelProxySchema,
 }
 
 // OpenPostgres initializes the PostgreSQL repository in the configured database.

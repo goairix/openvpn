@@ -25,6 +25,11 @@ type NetworkConfigRepository interface {
 	ListSiteRoutes(ctx context.Context) ([]netmodel.SiteRoute, error)
 	SaveSiteRoute(ctx context.Context, route netmodel.SiteRoute) error
 	DeleteSiteRoute(ctx context.Context, id string) error
+	ReadSNIMux(ctx context.Context) (netmodel.SNIMuxConfig, error)
+	SaveSNIMux(ctx context.Context, cfg netmodel.SNIMuxConfig) error
+	ListSNIRoutes(ctx context.Context) ([]netmodel.TLSPassthroughRoute, error)
+	SaveSNIRoute(ctx context.Context, route netmodel.TLSPassthroughRoute) error
+	DeleteSNIRoute(ctx context.Context, id string) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

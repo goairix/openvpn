@@ -13,11 +13,14 @@ import (
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	idapp "github.com/goairix/openvpn/internal/application/identity/service"
+	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
 	"github.com/goairix/openvpn/internal/di/provider"
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	obsmodel "github.com/goairix/openvpn/internal/domain/observability/model"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/notify"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/snimux"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
@@ -48,6 +51,7 @@ type AdminApp struct {
 	Syslog                *obsapp.SyslogService
 	SyslogDispatcher      *syslog.Dispatcher
 	Notifier              *notify.Dispatcher
+	EdgeMux               *netapp.EdgeMuxService
 	MetricsToken          string
 	MetricsListener       provider.MetricsListener
 	owner                 *provider.Lifetime
@@ -74,6 +78,7 @@ func NewAdminApp(
 	syslogSvc *obsapp.SyslogService,
 	syslogDisp *syslog.Dispatcher,
 	notifier *notify.Dispatcher,
+	edgeMux *netapp.EdgeMuxService,
 	metricsToken provider.MetricsToken,
 	metricsListener provider.MetricsListener,
 	owner *provider.Lifetime,
@@ -98,6 +103,7 @@ func NewAdminApp(
 		Syslog:                syslogSvc,
 		SyslogDispatcher:      syslogDisp,
 		Notifier:              notifier,
+		EdgeMux:               edgeMux,
 		MetricsToken:          string(metricsToken),
 		MetricsListener:       metricsListener,
 		owner:                 owner,
@@ -256,7 +262,22 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		KeyPath:     a.Config.KeyPath,
 		MetricsAddr: a.Config.MetricsAddr,
 	}
-	return httpserver.ServeHTTP(runCtx, lcfg, a.Handler)
+	var activeSNIMux *snimux.Mux
+	if a.Config.EnableSNIMux && a.Config.CertPath != "" && a.EdgeMux != nil {
+		sniCfg, _ := a.EdgeMux.ReadConfig(runCtx)
+		sniRoutes, _ := a.EdgeMux.ListRoutes(runCtx)
+		activeSNIMux = snimux.New(snimux.Config{
+			HandshakeTimeout: time.Duration(sniCfg.HandshakeTimeoutSec) * time.Second,
+			MaxHelloBytes:    sniCfg.MaxHelloBytes,
+		}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, nil))
+		applyLocal := func(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPassthroughRoute) {
+			activeSNIMux.SetEnabled(cfg.Enabled && cfg.DeployMode == netmodel.SNIDeployUnified)
+			activeSNIMux.UpdateRoutes(snimux.CompileTargets(cfg, routes))
+		}
+		applyLocal(sniCfg, sniRoutes)
+		a.EdgeMux.SetReloadHook(applyLocal)
+	}
+	return httpserver.ServeHTTPWithSNIMux(runCtx, lcfg, a.Handler, activeSNIMux)
 }
 
 // Close releases all owned resources (listeners, database) in reverse acquisition order.

@@ -202,6 +202,26 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 	if targets := compileZTNATargets(state, inputs); len(targets) > 0 {
 		snapshot.ZTNATargets = targets
 	}
+	if state.SNIMux != nil && state.SNIMux.Enabled {
+		var routes []domain.TLSPassthroughRoute
+		for _, rt := range state.TLSPassthroughRoutes {
+			if !rt.Enabled {
+				continue
+			}
+			cp := rt
+			cp.AllowedCIDRs = slices.Clone(rt.AllowedCIDRs)
+			routes = append(routes, cp)
+		}
+		snapshot.EdgeMux = &domain.EdgeMuxPolicy{
+			Enabled:             true,
+			DeployMode:          state.SNIMux.DeployMode,
+			HandshakeTimeoutSec: state.SNIMux.HandshakeTimeoutSec,
+			MaxHelloBytes:       state.SNIMux.MaxHelloBytes,
+			LocalWSTunnelAddr:   state.SNIMux.LocalWSTunnelAddr,
+			LocalOpenVPNAddr:    state.SNIMux.LocalOpenVPNAddr,
+			Routes:              routes,
+		}
+	}
 	return snapshot, err
 }
 

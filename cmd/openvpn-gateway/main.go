@@ -19,7 +19,7 @@ import (
 // wireGuardInterface is the main WireGuard interface in the gateway firewall.
 const wireGuardInterface = "wg-vpn"
 
-const usage = "usage: openvpn-gateway serve [--mtls-listen ADDR --mtls-ca FILE --mtls-cert FILE --mtls-key FILE] IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN] | version"
+const usage = "usage: openvpn-gateway serve [--mtls-listen ADDR --mtls-ca FILE --mtls-cert FILE --mtls-key FILE] [--edge-listen ADDR] IFACE SOCKET INSTANCE_DIR PUBLIC_HOST | bootstrap IFACE | learn-address CCD_DIR OP ADDR [CN] | version"
 
 func main() {
 	log.SetOutput(io.MultiWriter(os.Stderr, gatewayruntime.GatewayLogBuffer()))
@@ -51,12 +51,14 @@ func run(args []string) error {
 		fs.StringVar(&mtlsCfg.CertFile, "mtls-cert", mtlsCfg.CertFile, "gateway mTLS server certificate PEM path")
 		fs.StringVar(&mtlsCfg.KeyFile, "mtls-key", mtlsCfg.KeyFile, "gateway mTLS server private key PEM path")
 		fs.StringVar(&mtlsCfg.AllowedClientCN, "mtls-client-cn", mtlsCfg.AllowedClientCN, "allowed control-plane client certificate CN")
+		edgeListen := strings.TrimSpace(os.Getenv("GW_EDGE_LISTEN"))
+		fs.StringVar(&edgeListen, "edge-listen", edgeListen, "optional edge port-443 TLS SNI multiplexer listen address (e.g. 0.0.0.0:443)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
 		rest := fs.Args()
 		if len(rest) == 4 {
-			return serve(rest[0], rest[1], rest[2], rest[3], mtlsCfg)
+			return serve(rest[0], rest[1], rest[2], rest[3], mtlsCfg, edgeListen)
 		}
 	case "bootstrap":
 		if len(args) == 2 {

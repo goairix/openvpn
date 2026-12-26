@@ -56,6 +56,7 @@ type Deps struct {
 	SiteHAHandler         *nethandler.SiteHAHandler
 	RoutingHandler        *nethandler.RoutingHandler
 	IPsecHandler          *nethandler.IPsecHandler
+	EdgeMuxHandler        *nethandler.EdgeMuxHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -414,6 +415,31 @@ func New(d Deps) http.Handler {
 		})
 		route("DELETE /api/site-routes/{id}", func(w http.ResponseWriter, r *http.Request) {
 			if d.RoutingHandler.DeleteSiteRoute(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+	}
+	if d.EdgeMuxHandler != nil {
+		route("GET /api/edge/sni-mux", d.EdgeMuxHandler.ReadConfig)
+		route("PUT /api/edge/sni-mux", func(w http.ResponseWriter, r *http.Request) {
+			if d.EdgeMuxHandler.SaveConfig(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("POST /api/edge/sni-mux/test", d.EdgeMuxHandler.TestSNI)
+		route("GET /api/edge/sni-routes", d.EdgeMuxHandler.ListRoutes)
+		route("POST /api/edge/sni-routes", func(w http.ResponseWriter, r *http.Request) {
+			if d.EdgeMuxHandler.SaveRoute(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("PUT /api/edge/sni-routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.EdgeMuxHandler.SaveRoute(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("DELETE /api/edge/sni-routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.EdgeMuxHandler.DeleteRoute(w, r, middleware.Principal(r).ID) {
 				publishAfter(w, r)
 			}
 		})

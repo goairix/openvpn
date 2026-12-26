@@ -184,4 +184,6 @@ var NetworkModuleSet = wire.NewSet(
 	ProvideIPsecProfileExporter,
 	netapp.NewIPsecService,
 	nethandler.NewIPsecHandler,
+	netapp.NewEdgeMuxService,
+	nethandler.NewEdgeMuxHandler,
 )

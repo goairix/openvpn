@@ -645,6 +645,31 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 			out.ZTNATargets[i] = domain.ZTNATargetPolicy{Prefix: z.Prefix, Port: z.Port}
 		}
 	}
+	if snap.EdgeMux != nil && snap.EdgeMux.Enabled {
+		routes := make([]domain.TLSPassthroughRoute, len(snap.EdgeMux.Routes))
+		for i, rt := range snap.EdgeMux.Routes {
+			routes[i] = domain.TLSPassthroughRoute{
+				ID:             rt.ID,
+				Name:           rt.Name,
+				SNIHost:        rt.SNIHost,
+				TargetKind:     rt.TargetKind,
+				TargetAddr:     rt.TargetAddr,
+				ConnectorID:    rt.ConnectorID,
+				AllowedCIDRs:   append([]string(nil), rt.AllowedCIDRs...),
+				MaxConnections: rt.MaxConnections,
+				Enabled:        rt.Enabled,
+			}
+		}
+		out.EdgeMux = &domain.EdgeMuxPolicy{
+			Enabled:             snap.EdgeMux.Enabled,
+			DeployMode:          snap.EdgeMux.DeployMode,
+			HandshakeTimeoutSec: snap.EdgeMux.HandshakeTimeoutSec,
+			MaxHelloBytes:       snap.EdgeMux.MaxHelloBytes,
+			LocalWSTunnelAddr:   snap.EdgeMux.LocalWSTunnelAddr,
+			LocalOpenVPNAddr:    snap.EdgeMux.LocalOpenVPNAddr,
+			Routes:              routes,
+		}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]gateway.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {

@@ -51,8 +51,10 @@ type Firewall struct {
 	ApplyWSTunnel func(context.Context, Snapshot) error
 	// ApplyIPsec reconciles the gateway native IPsec/IKEv2 XFRM interface and swanctl configuration.
 	ApplyIPsec func(context.Context, Snapshot) error
-	mu         sync.Mutex
-	interfaces Interfaces
+	// ApplyEdgeMux reconciles the gateway optional port-443 TLS SNI multiplexer routes.
+	ApplyEdgeMux func(context.Context, Snapshot) error
+	mu           sync.Mutex
+	interfaces   Interfaces
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -183,6 +185,9 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	}
 	if err == nil && f.ApplyIPsec != nil {
 		err = f.ApplyIPsec(ctx, snapshot)
+	}
+	if err == nil && f.ApplyEdgeMux != nil {
+		err = f.ApplyEdgeMux(ctx, snapshot)
 	}
 	return f.withRuntime(ctx, actual), err
 }

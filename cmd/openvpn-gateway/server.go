@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	domain "github.com/goairix/openvpn/internal/infrastructure/persistence/statedoc"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/snimux"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
 	gatewayruntime "github.com/goairix/openvpn/internal/infrastructure/runtime/coordinator"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/dnsproxy"
@@ -23,7 +27,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wstunnel"
 )
 
-func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig) error {
+func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig, edgeListen string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: iface, WireGuard: wireGuardInterface, IPsec: "xfrm-vpn"})
@@ -69,6 +73,64 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 		return err
 	}
 	firewall.ApplyIPsec = ipsecRt.ApplySnapshot
+	var edgeMux *snimux.Mux
+	if strings.TrimSpace(edgeListen) != "" {
+		edgeMux = snimux.New(snimux.Config{}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, nil))
+		edgeMux.SetEnabled(false)
+		firewall.ApplyEdgeMux = func(_ context.Context, snap gateway.Snapshot) error {
+			if snap.EdgeMux == nil || !snap.EdgeMux.Enabled || snap.EdgeMux.DeployMode != netmodel.SNIDeployEdgeGateway {
+				edgeMux.SetEnabled(false)
+				edgeMux.UpdateRoutes(nil)
+				return nil
+			}
+			cfg := netmodel.SNIMuxConfig{
+				Enabled:             snap.EdgeMux.Enabled,
+				DeployMode:          snap.EdgeMux.DeployMode,
+				HandshakeTimeoutSec: snap.EdgeMux.HandshakeTimeoutSec,
+				MaxHelloBytes:       snap.EdgeMux.MaxHelloBytes,
+				LocalWSTunnelAddr:   snap.EdgeMux.LocalWSTunnelAddr,
+				LocalOpenVPNAddr:    snap.EdgeMux.LocalOpenVPNAddr,
+			}
+			routes := make([]netmodel.TLSPassthroughRoute, len(snap.EdgeMux.Routes))
+			for i, r := range snap.EdgeMux.Routes {
+				routes[i] = netmodel.TLSPassthroughRoute{
+					ID:             r.ID,
+					Name:           r.Name,
+					SNIHost:        r.SNIHost,
+					TargetKind:     r.TargetKind,
+					TargetAddr:     r.TargetAddr,
+					ConnectorID:    r.ConnectorID,
+					AllowedCIDRs:   r.AllowedCIDRs,
+					MaxConnections: r.MaxConnections,
+					Enabled:        r.Enabled,
+				}
+			}
+			edgeMux.SetEnabled(true)
+			edgeMux.UpdateRoutes(snimux.CompileTargets(cfg, routes))
+			return nil
+		}
+		edgeLn, err := net.Listen("tcp", edgeListen)
+		if err != nil {
+			return err
+		}
+		defer edgeLn.Close()
+		go func() {
+			// Discard unmatched fallback connections on pure edge gateways.
+			fln := edgeMux.FallbackListener()
+			for {
+				c, err := fln.Accept()
+				if err != nil {
+					return
+				}
+				_ = c.Close()
+			}
+		}()
+		go func() {
+			if err := edgeMux.Serve(ctx, edgeLn); err != nil && ctx.Err() == nil {
+				log.Printf("edge sni mux stopped: %v", err)
+			}
+		}()
+	}
 	mux := http.NewServeMux()
 	firewall.Register(mux)
 	runtime.Register(mux)

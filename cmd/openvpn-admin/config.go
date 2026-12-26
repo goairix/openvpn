@@ -24,6 +24,7 @@ type config struct {
 	metricsAddr          string
 	metricsTokenFile     string
 	historyRetentionDays int
+	enableSNIMux         bool
 	printDesiredVersion  bool
 }
 
@@ -43,6 +44,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "", "optional Prometheus /metrics HTTP listen address (e.g. 127.0.0.1:9090); disabled when empty")
 	flag.StringVar(&cfg.metricsTokenFile, "metrics-token-file", "", "optional Bearer token file (>=16 bytes) protecting /metrics")
 	flag.IntVar(&cfg.historyRetentionDays, "history-retention-days", 90, "days to retain VPN session history records")
+	flag.BoolVar(&cfg.enableSNIMux, "enable-sni-mux", false, "enable port-443 TLS SNI transparent multiplexing in front of the HTTPS listener")
 	flag.BoolVar(&cfg.printDesiredVersion, "print-desired-version", false, "print the latest desired policy version from the configured database and exit")
 	flag.Parse()
 	return cfg
