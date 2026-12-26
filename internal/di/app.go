@@ -24,6 +24,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/snimux"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/egressproxy"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/revtunnel"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
@@ -55,6 +56,8 @@ type AdminApp struct {
 	Notifier              *notify.Dispatcher
 	EdgeMux               *netapp.EdgeMuxService
 	RevTunnelHub          *revtunnel.Hub
+	ManagedProxy          *netapp.ManagedProxyService
+	ManagedProxyServer    *egressproxy.Server
 	MetricsToken          string
 	MetricsListener       provider.MetricsListener
 	owner                 *provider.Lifetime
@@ -83,6 +86,8 @@ func NewAdminApp(
 	notifier *notify.Dispatcher,
 	edgeMux *netapp.EdgeMuxService,
 	revHub *revtunnel.Hub,
+	managedProxy *netapp.ManagedProxyService,
+	managedProxySrv *egressproxy.Server,
 	metricsToken provider.MetricsToken,
 	metricsListener provider.MetricsListener,
 	owner *provider.Lifetime,
@@ -109,6 +114,8 @@ func NewAdminApp(
 		Notifier:              notifier,
 		EdgeMux:               edgeMux,
 		RevTunnelHub:          revHub,
+		ManagedProxy:          managedProxy,
+		ManagedProxyServer:    managedProxySrv,
 		MetricsToken:          string(metricsToken),
 		MetricsListener:       metricsListener,
 		owner:                 owner,
@@ -240,10 +247,24 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		close(metricsDone)
 	}
 
+	if a.ManagedProxy != nil && a.ManagedProxyServer != nil {
+		if proxyCfg, err := a.ManagedProxy.ReadConfig(runCtx); err == nil {
+			if applyErr := a.ManagedProxyServer.ApplyConfig(runCtx, proxyCfg); applyErr != nil {
+				log.Printf("managed proxy startup: %v", applyErr)
+			}
+		}
+		a.ManagedProxy.SetReloadHook(func(hctx context.Context, cfg netmodel.ManagedProxyConfig) error {
+			return a.ManagedProxyServer.ApplyConfig(runCtx, cfg)
+		})
+	}
+
 	// Strict shutdown order: cancel ctx -> wait reconcile, directorySync, obsLoop, metricsServer, notifier.
 	// Caller's defer app.Close() then closes the database after all workers have exited.
 	defer func() {
 		cancel()
+		if a.ManagedProxyServer != nil {
+			_ = a.ManagedProxyServer.Close()
+		}
 		<-reconcileDone
 		<-syncDone
 		<-cloudSyncDone

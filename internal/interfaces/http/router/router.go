@@ -58,6 +58,7 @@ type Deps struct {
 	IPsecHandler          *nethandler.IPsecHandler
 	EdgeMuxHandler        *nethandler.EdgeMuxHandler
 	EdgeTunnelHandler     *nethandler.EdgeTunnelHandler
+	ManagedProxyHandler   *nethandler.ManagedProxyHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -482,6 +483,13 @@ func New(d Deps) http.Handler {
 		mux.HandleFunc("GET /api/edge/connector/connect", func(w http.ResponseWriter, r *http.Request) {
 			d.EdgeTunnelHandler.HandleConnectorWS(w, r, clientIP(r))
 		})
+	}
+	if d.ManagedProxyHandler != nil {
+		route("GET /api/edge/proxy/config", d.ManagedProxyHandler.ReadConfig)
+		route("PUT /api/edge/proxy/config", func(w http.ResponseWriter, r *http.Request) {
+			d.ManagedProxyHandler.SaveConfig(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/me/proxy", d.ManagedProxyHandler.PersonalInfo)
 	}
 
 	// Live sessions, peers, history & diagnostics routes.

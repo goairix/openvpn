@@ -459,6 +459,53 @@ func (r *Repository) SaveEdgeTunnelPolicy(ctx context.Context, policy netmodel.E
 	return nil
 }
 
+func (r *Repository) ReadManagedProxy(ctx context.Context) (netmodel.ManagedProxyConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.ManagedProxyConfig{}, err
+	}
+	if state.ManagedProxy == nil {
+		cfg := netmodel.ManagedProxyConfig{
+			AllowPersonalToken: true,
+			AllowServiceToken:  true,
+		}
+		_ = cfg.NormalizeAndValidate()
+		return cfg, nil
+	}
+	cfg := netmodel.ManagedProxyConfig{
+		HTTPEnabled:          state.ManagedProxy.HTTPEnabled,
+		HTTPListenAddr:       state.ManagedProxy.HTTPListenAddr,
+		SOCKS5Enabled:        state.ManagedProxy.SOCKS5Enabled,
+		SOCKS5ListenAddr:     state.ManagedProxy.SOCKS5ListenAddr,
+		AllowPersonalToken:   state.ManagedProxy.AllowPersonalToken,
+		AllowServiceToken:    state.ManagedProxy.AllowServiceToken,
+		MaxConnsPerUser:      state.ManagedProxy.MaxConnsPerUser,
+		IdleTimeoutSec:       state.ManagedProxy.IdleTimeoutSec,
+		DefaultExitProfileID: state.ManagedProxy.DefaultExitProfileID,
+	}
+	_ = cfg.NormalizeAndValidate()
+	return cfg, nil
+}
+
+func (r *Repository) SaveManagedProxy(ctx context.Context, cfg netmodel.ManagedProxyConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveManagedProxy must be called inside WithinPolicyTx")
+	}
+	state.ManagedProxy = &domain.ManagedProxyConfig{
+		HTTPEnabled:          cfg.HTTPEnabled,
+		HTTPListenAddr:       cfg.HTTPListenAddr,
+		SOCKS5Enabled:        cfg.SOCKS5Enabled,
+		SOCKS5ListenAddr:     cfg.SOCKS5ListenAddr,
+		AllowPersonalToken:   cfg.AllowPersonalToken,
+		AllowServiceToken:    cfg.AllowServiceToken,
+		MaxConnsPerUser:      cfg.MaxConnsPerUser,
+		IdleTimeoutSec:       cfg.IdleTimeoutSec,
+		DefaultExitProfileID: cfg.DefaultExitProfileID,
+	}
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {

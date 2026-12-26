@@ -8,6 +8,7 @@ import (
 	"github.com/google/wire"
 
 	accessapp "github.com/goairix/openvpn/internal/application/access/service"
+	authapp "github.com/goairix/openvpn/internal/application/auth/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
@@ -20,6 +21,7 @@ import (
 	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/egressproxy"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/ipsec"
@@ -193,6 +195,25 @@ func ProvideResourceAccessPort(ztna *accessapp.ZTNAService) netapp.ResourceAcces
 	return &netadapter.ZTNAResourceAccessAdapter{ZTNA: ztna}
 }
 
+// ProvideManagedProxyServer constructs the live HTTP CONNECT / SOCKS5 zero-trust proxy server.
+func ProvideManagedProxyServer(
+	tokens *authapp.APITokenService,
+	sim *accessapp.SimulateService,
+	tunnels *netapp.EdgeTunnelService,
+	configs netrepoContract.NetworkConfigRepository,
+	hub *revtunnel.Hub,
+) *egressproxy.Server {
+	authz := &netadapter.ManagedProxyAuthorizer{
+		Tokens:  tokens,
+		Sim:     sim,
+		Tunnels: tunnels,
+		Configs: configs,
+	}
+	return egressproxy.NewServer(authz, hub.Dial, func(rec netmodel.EdgeAccessLog) {
+		tunnels.RecordAccessLog(context.Background(), rec)
+	})
+}
+
 // NetworkModuleSet wires OpenVPN, WireGuard, and dedicated site services and HTTP handlers.
 var NetworkModuleSet = wire.NewSet(
 	ProvideNetworkRepository,
@@ -227,4 +248,7 @@ var NetworkModuleSet = wire.NewSet(
 	ProvideResourceAccessPort,
 	netapp.NewEdgeTunnelService,
 	nethandler.NewEdgeTunnelHandler,
+	netapp.NewManagedProxyService,
+	nethandler.NewManagedProxyHandler,
+	ProvideManagedProxyServer,
 )

@@ -32,6 +32,8 @@ type NetworkConfigRepository interface {
 	DeleteSNIRoute(ctx context.Context, id string) error
 	ReadEdgeTunnelPolicy(ctx context.Context) (netmodel.EdgeTunnelPolicy, error)
 	SaveEdgeTunnelPolicy(ctx context.Context, policy netmodel.EdgeTunnelPolicy) error
+	ReadManagedProxy(ctx context.Context) (netmodel.ManagedProxyConfig, error)
+	SaveManagedProxy(ctx context.Context, cfg netmodel.ManagedProxyConfig) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

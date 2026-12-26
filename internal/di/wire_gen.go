@@ -188,6 +188,8 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	edgeTunnelService := service4.NewEdgeTunnelService(networkConfigRepository, edgeTunnelRepository, policyUnitOfWork, idGenerator, clock, connectorHubPort, resourceAccessPort)
 	webSocketUpgrader := modules.ProvideWebSocketUpgrader(revTunnelHubAdapter)
 	edgeTunnelHandler := network.NewEdgeTunnelHandler(edgeTunnelService, webSocketUpgrader)
+	managedProxyService := service4.NewManagedProxyService(networkConfigRepository, policyUnitOfWork)
+	managedProxyHandler := network.NewManagedProxyHandler(managedProxyService)
 	credentialBackend := modules.ProvideCredentialBackend(credentialService)
 	deviceReadRepository := modules.ProvideDeviceReadRepository(policyCommitter, facadeService, vpnClient)
 	deviceService := service5.NewDeviceService(credentialBackend, deviceReadRepository)
@@ -238,9 +240,10 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	portalViewRepository := modules.ProvidePortalViewRepository(policyCommitter)
 	portalViewService := modules.ProvidePortalViewService(portalViewRepository, auditService, directoryService, publishCoordinator, deviceService)
 	handler := state.NewHandler(portalViewService)
-	deps := ProvideRouterDeps(cfg, sessionAuthenticator, bearerAuthenticator, mutex, trustedProxies, sessionHandler, apiTokenHandler, webAuthnHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, cloudDirectoryHandler, scimHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, ztnaHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, siteHAHandler, routingHandler, iPsecHandler, edgeMuxHandler, edgeTunnelHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, clusterHandler, auditHandler, alertHandler, syslogHandler, historyMetricsHandler, flowHandler, dnsProxyHandler, anomalyHandler, backupHandler, overviewHandler, serviceLogHandler, handler)
+	deps := ProvideRouterDeps(cfg, sessionAuthenticator, bearerAuthenticator, mutex, trustedProxies, sessionHandler, apiTokenHandler, webAuthnHandler, mfaHandler, stepUpHandler, oidcHandler, accountHandler, directoryHandler, cloudDirectoryHandler, scimHandler, resourceHandler, fqdnHandler, governanceHandler, geoIPHandler, accessRequestHandler, reviewHandler, grantHandler, simulateHandler, ztnaHandler, openVPNHandler, qoSHandler, wireGuardHandler, siteHandler, siteHAHandler, routingHandler, iPsecHandler, edgeMuxHandler, edgeTunnelHandler, managedProxyHandler, deviceHandler, siteCredentialHandler, publishHandler, runtimeHandler, clusterHandler, auditHandler, alertHandler, syslogHandler, historyMetricsHandler, flowHandler, dnsProxyHandler, anomalyHandler, backupHandler, overviewHandler, serviceLogHandler, handler)
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
-	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, collector, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, edgeMuxService, hub, metricsToken, metricsListener, owner)
+	server := modules.ProvideManagedProxyServer(apiTokenService, simulateService, edgeTunnelService, networkConfigRepository, hub)
+	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, collector, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, edgeMuxService, hub, managedProxyService, server, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }
