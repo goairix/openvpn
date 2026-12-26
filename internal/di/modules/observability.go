@@ -258,6 +258,44 @@ func ProvideGatewayNetMetricsReader(gw *dataplane.Client) obsport.GatewayNetMetr
 	return gatewayNetMetricsAdapter{gw: gw}
 }
 
+type gatewayServiceLogReaderAdapter struct {
+	gw *dataplane.Client
+}
+
+func (a gatewayServiceLogReaderAdapter) ReadServiceLogs(ctx context.Context, query obsmodel.ServiceLogQuery) (obsmodel.ServiceLogsResult, error) {
+	if a.gw != nil {
+		res, err := gatewayruntime.ReadServiceLogs(ctx, a.gw, query)
+		if err == nil && (res.Available || query.Service != "openvpn-admin") {
+			return res, nil
+		}
+		if query.Service != "openvpn-admin" {
+			return res, err
+		}
+	}
+	// Fallback for openvpn-admin when journald/gateway socket is unavailable (e.g. Docker or local dev).
+	if query.Service == "openvpn-admin" {
+		meta, _ := obsmodel.FindAllowedLogService("openvpn-admin")
+		lines := gatewayruntime.AdminLogBuffer().Tail(query.Lines)
+		entries := gatewayruntime.ParseAndRedactLogLines(lines)
+		return obsmodel.ServiceLogsResult{
+			Service:    meta.ID,
+			Unit:       meta.Unit,
+			Source:     "memory",
+			Available:  true,
+			Note:       "当前展示 openvpn-admin 进程内存缓冲日志（未检测到 systemd journald）",
+			TotalLines: len(entries),
+			Entries:    entries,
+			Services:   obsmodel.AllowedLogServices(),
+		}, nil
+	}
+	return obsmodel.ServiceLogsResult{}, nil
+}
+
+// ProvideServiceLogReader binds the privileged gateway log endpoint (with in-process fallback for openvpn-admin).
+func ProvideServiceLogReader(gw *dataplane.Client) obsport.ServiceLogReader {
+	return gatewayServiceLogReaderAdapter{gw: gw}
+}
+
 // ProvidePlatformOverviewSource constructs the RBAC-clipped platform service overview adapter.
 func ProvidePlatformOverviewSource(
 	committer *uow.PolicyCommitter,
@@ -320,5 +358,8 @@ var ObservabilityModuleSet = wire.NewSet(
 	ProvidePlatformOverviewSource,
 	obsapp.NewOverviewService,
 	obshandler.NewOverviewHandler,
+	ProvideServiceLogReader,
+	obsapp.NewServiceLogService,
+	obshandler.NewServiceLogHandler,
 	ProvideTelemetryCollector,
 )

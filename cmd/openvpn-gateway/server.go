@@ -78,6 +78,7 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	netCollector := sysmetrics.NewCollector(instanceDir)
 	gatewayruntime.RegisterNetMetrics(mux, netCollector)
+	gatewayruntime.RegisterServiceLogs(mux)
 	go netCollector.RunNetworkLoop(ctx)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)

@@ -322,6 +322,32 @@ export type PersonalZTNAApp = {
   Description?: string
 }
 
+export type ServiceLogMeta = {
+  ID: string
+  Name: string
+  Unit: string
+  Description: string
+}
+
+export type ServiceLogEntry = {
+  Timestamp?: string
+  Level: 'error' | 'warn' | 'info' | string
+  Message: string
+  Raw: string
+}
+
+export type ServiceLogsResponse = {
+  Service: string
+  Unit: string
+  Source: 'journald' | 'file' | 'memory' | 'unavailable' | string
+  Available: boolean
+  Note?: string
+  ObservedAt: string
+  TotalLines: number
+  Entries: ServiceLogEntry[]
+  Services: ServiceLogMeta[]
+}
+
 export type IPsecConfig = {
   Enabled: boolean
   PublicHost: string

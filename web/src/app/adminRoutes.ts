@@ -26,6 +26,9 @@ const SessionsPage = lazy(() =>
 const AuditPage = lazy(() =>
   import('@/pages/audit/AuditPage').then((m) => ({ default: m.AuditPage })),
 )
+const ServiceLogsPage = lazy(() =>
+  import('@/pages/logs/ServiceLogsPage').then((m) => ({ default: m.ServiceLogsPage })),
+)
 const DirectoryPage = lazy(() =>
   import('@/pages/ldap/DirectoryPage').then((m) => ({ default: m.DirectoryPage })),
 )
@@ -86,6 +89,16 @@ export const adminRoutes: AdminRoute[] = [
     description: '追溯账号、资源权限与网关配置的管理操作。',
     icon: 'audit',
     Page: AuditPage,
+  },
+  {
+    path: 'service-logs',
+    superAdminOnly: true,
+    title: '服务日志',
+    group: '运行监控',
+    description:
+      '查看 openvpn-admin、openvpn-gateway、openvpn-managed 与 strongswan 运行日志，支持按时间、级别与关键词过滤及导出（仅超级管理员可见）。',
+    icon: 'terminal',
+    Page: ServiceLogsPage,
   },
   {
     path: 'users',

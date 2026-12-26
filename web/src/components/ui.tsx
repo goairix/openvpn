@@ -35,6 +35,7 @@ const paths = {
   globe:
     'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20',
   book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z M8 7h8 M8 11h6',
+  terminal: 'M4 17l6-6-6-6 M12 19h8',
 } as const
 export function Icon({ name, className = '' }: { name: keyof typeof paths; className?: string }) {
   return (

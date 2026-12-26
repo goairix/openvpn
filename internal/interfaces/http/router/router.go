@@ -70,6 +70,7 @@ type Deps struct {
 	AnomalyHandler        *obshandler.AnomalyHandler
 	BackupHandler         *obshandler.BackupHandler
 	OverviewHandler       *obshandler.OverviewHandler
+	ServiceLogHandler     *obshandler.ServiceLogHandler
 	StateHandler          *statehandler.Handler
 }
 
@@ -318,6 +319,10 @@ func New(d Deps) http.Handler {
 	route("GET /api/state", d.StateHandler.ManagementState)
 	if d.OverviewHandler != nil {
 		route("GET /api/overview", d.OverviewHandler.Read)
+	}
+	if d.ServiceLogHandler != nil {
+		route("GET /api/service-logs", d.ServiceLogHandler.Read)
+		route("GET /api/service-logs/download", d.ServiceLogHandler.Download)
 	}
 	route("GET /api/audit", d.AuditHandler.Read)
 	route("GET /api/audit/export", d.AuditHandler.Export)

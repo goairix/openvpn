@@ -67,6 +67,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/backups/{id}/download", "DELETE /api/backups/{id}",
 		"GET /api/tokens", "POST /api/tokens", "POST /api/tokens/{id}/rotate", "DELETE /api/tokens/{id}",
 		"GET /api/syslog", "PUT /api/syslog", "POST /api/syslog/test",
+		"GET /api/service-logs", "GET /api/service-logs/download",
 		"GET /api/scim/config", "PUT /api/scim/config", "POST /api/scim/token/rotate",
 		"GET /api/alerts", "PUT /api/alerts", "POST /api/alerts/test":
 		return user.IsSuperAdmin()
