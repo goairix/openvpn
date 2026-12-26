@@ -144,7 +144,7 @@ docker compose ps
 
 ### 方式二：Linux 二进制 / systemd 部署
 
-需要直接管理宿主机进程、避免容器桥接层或自定义部署目录时，请参阅 [编译、部署与日常运维手册](docs/operations/deployment.md)。
+直接从 [GitHub Releases](https://github.com/goairix/openvpn/releases) 下载对应架构的预编译服务端完整包 `goairix-openvpn-<tag>-linux-{amd64,arm64}.tar.gz`（已包含 `openvpn-admin`、`openvpn-gateway`、`openvpn-sync`、Web 前端产物与 systemd 单元，免装 Go/Node.js），并校验 `SHA256SUMS.txt` 后按 [编译、部署与日常运维手册](docs/operations/deployment.md) 安装启用。个人电脑使用客户端同步与 AI MCP 时，直接下载独立包 `openvpn-sync-<tag>-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}` 即可。
 
 ---
 

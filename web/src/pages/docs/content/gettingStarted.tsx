@@ -324,11 +324,30 @@ docker compose exec gateway openvpn-gateway version`}
 
       <WikiSection id="linux-systemd" title="3. Linux 二进制 + systemd 原生部署">
         <p>
-          若希望零容器桥接开销、直接使用宿主机网络命名空间（例如需要「路由转发」模式或宿主机级网络排障），推荐源码编译
-          Linux 二进制并交由 systemd 托管。
+          若希望零容器桥接开销、直接使用宿主机网络命名空间（例如需要「路由转发」模式或宿主机级网络排障），推荐直接下载
+          GitHub Releases 预编译的服务端完整安装包（同时包含 <WikiCode>openvpn-admin</WikiCode>、
+          <WikiCode>openvpn-gateway</WikiCode>、<WikiCode>openvpn-sync</WikiCode>、
+          <WikiCode>web/</WikiCode> 与 <WikiCode>systemd/</WikiCode>），也支持自行从源码交叉编译。
         </p>
         <WikiCodeBlock
-          title="交叉编译并注入构建元数据"
+          title="方式 A：直接下载 GitHub Releases 预编译服务端合包（推荐，免装 Go / Node.js）"
+          lang="bash"
+          code={`# 以 v1.2.0、linux/amd64 为例（ARM64 服务器将 amd64 改为 arm64）
+TAG=v1.2.0
+ARCH=amd64
+PKG="goairix-openvpn-\${TAG}-linux-\${ARCH}"
+
+curl -fSLO "https://github.com/goairix/openvpn/releases/download/\${TAG}/\${PKG}.tar.gz"
+curl -fSLO "https://github.com/goairix/openvpn/releases/download/\${TAG}/SHA256SUMS.txt"
+grep " \${PKG}.tar.gz$" SHA256SUMS.txt | sha256sum -c -
+
+install -d -m 0755 /opt/openvpn-management/releases
+tar -xzf "\${PKG}.tar.gz" -C /opt/openvpn-management/releases
+RELEASE_DIR="/opt/openvpn-management/releases/\${PKG}"
+(cd "\${RELEASE_DIR}" && sha256sum -c SHA256SUMS)`}
+        />
+        <WikiCodeBlock
+          title="方式 B：从源码交叉编译（自定义构建时使用）"
           lang="bash"
           code={`COMMIT=$(git rev-parse --short HEAD)
 BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -337,23 +356,27 @@ LDFLAGS="-s -w -X \${PKG}.Commit=\${COMMIT} -X \${PKG}.BuildTime=\${BUILD_TIME}"
 
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o bin/openvpn-admin ./cmd/openvpn-admin
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o bin/openvpn-gateway ./cmd/openvpn-gateway
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/openvpn-sync ./cmd/openvpn-sync
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o bin/openvpn-sync ./cmd/openvpn-sync
 npm --prefix web ci && npm --prefix web run build`}
         />
         <WikiCodeBlock
-          title="目标 Linux 服务器安装与启用服务"
+          title="目标 Linux 服务器安装与启用服务（以预编译包 RELEASE_DIR 为例）"
           lang="bash"
           code={`apt-get update && apt-get install -y openvpn nftables iproute2 wireguard-tools openssl sqlite3
 # 如启用原生 IPsec / IKEv2，追加安装：
 # apt-get install -y strongswan-swanctl strongswan-charon libstrongswan-standard-plugins libcharon-extra-plugins
 
-groupadd --system openvpn-admin
-useradd --system --gid openvpn-admin --home-dir /var/lib/openvpn-admin --no-create-home --shell /usr/sbin/nologin openvpn-admin
-install -m 0755 bin/openvpn-admin   /usr/local/bin/openvpn-admin
-install -m 0755 bin/openvpn-gateway /usr/local/bin/openvpn-gateway
+id -u openvpn-admin >/dev/null 2>&1 || {
+  groupadd --system openvpn-admin
+  useradd --system --gid openvpn-admin --home-dir /var/lib/openvpn-admin --no-create-home --shell /usr/sbin/nologin openvpn-admin
+}
+install -m 0755 "\${RELEASE_DIR}/bin/openvpn-admin"   /usr/local/bin/openvpn-admin
+install -m 0755 "\${RELEASE_DIR}/bin/openvpn-gateway" /usr/local/bin/openvpn-gateway
+install -m 0755 "\${RELEASE_DIR}/bin/openvpn-sync"    /usr/local/bin/openvpn-sync
+rm -rf /usr/local/share/openvpn-management/web
 install -d -m 0755 /usr/local/share/openvpn-management/web
-cp -R web/dist/. /usr/local/share/openvpn-management/web/
-install -m 0644 deploy/linux/*.service /etc/systemd/system/
+cp -R "\${RELEASE_DIR}/web/." /usr/local/share/openvpn-management/web/
+install -m 0644 "\${RELEASE_DIR}/systemd/"*.service /etc/systemd/system/
 
 cat > /etc/sysctl.d/90-openvpn-management.conf <<'EOF'
 net.ipv4.ip_forward=1
@@ -362,7 +385,8 @@ EOF
 sysctl -p /etc/sysctl.d/90-openvpn-management.conf
 
 systemctl daemon-reload
-systemctl enable --now openvpn-gateway.service openvpn-admin.service openvpn-managed.service`}
+systemctl enable --now openvpn-gateway.service openvpn-admin.service openvpn-managed.service
+openvpn-admin version && openvpn-gateway version`}
         />
         <WikiCallout tone="tip" title="非特权账号监听 443、免费泛域名证书与热重载">
           <p>

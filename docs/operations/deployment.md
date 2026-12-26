@@ -40,9 +40,26 @@ VPN 客户端 ── UDP/TCP 指定端口 ── openvpn-managed ── 业务�
 
 管理网页可访问不代表 VPN 数据通路正常；上线前必须完成第 7 节的实际连接和撤权验收。容量没有固定的已验证上限，应按并发连接、吞吐、资源规则数量及审计增长进行压测。
 
-## 2. 从源码编译
+## 2. 获取发布包与源码编译
 
-### 2.1 构建工具
+### 2.1 直接下载 GitHub Releases 预编译发布包（推荐，免装 Go / Node.js）
+
+每次推送 `v*` 版本标签时，GitHub Actions 会自动构建并发布完整的 Linux 服务端安装包（同时包含 `bin/openvpn-admin`、`bin/openvpn-gateway`、`bin/openvpn-sync`、`web/` 前端产物、`systemd/` 单元、`skills/vpn-ops/SKILL.md` 与 `SHA256SUMS`）：
+
+```bash
+# 以 v1.2.0、linux/amd64 为例（ARM64 将 amd64 改为 arm64）
+TAG=v1.2.0
+ARCH=amd64
+PACKAGE="goairix-openvpn-${TAG}-linux-${ARCH}.tar.gz"
+
+curl -fSLO "https://github.com/goairix/openvpn/releases/download/${TAG}/${PACKAGE}"
+curl -fSLO "https://github.com/goairix/openvpn/releases/download/${TAG}/SHA256SUMS.txt"
+grep " ${PACKAGE}$" SHA256SUMS.txt | sha256sum -c -
+```
+
+校验通过后可直接跳至第 3 节安装。若只需要在个人电脑（macOS / Windows / Linux）安装客户端同步与 AI MCP 工具 `openvpn-sync`，请直接下载对应的 `openvpn-sync-${TAG}-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}`（见 [AI 运维治理指南](ai-governance.md)）。
+
+### 2.2 从源码自行编译：构建工具
 
 - Go：以 `go.mod` 为准，当前要求 Go 1.26.0 或兼容的更新版本，构建使用 Go 1.26.10。
 - Node.js：可使用 Node.js 22，配套 npm；使用仓库的 `web/package-lock.json` 安装依赖。
@@ -70,9 +87,9 @@ npm --version
 
 正式构建应使用已提交且工作区干净的版本。不要把本地数据库、密码文件、私钥、`.conf` 或 `.ovpn` 放入发布包。
 
-### 2.2 检查、编译与打包
+### 2.3 检查、编译与打包
 
-两个入口均由各自目录下的多个 Go 文件组成。构建时传入包路径 `./cmd/openvpn-admin` 和 `./cmd/openvpn-gateway`，以包含完整的启动代码。下面第一条 `go build` 只检查能否编译，带 `-o` 的交叉编译命令才会把二进制写入发布目录。
+三个入口均由各自目录下的多个 Go 文件组成。构建时传入包路径 `./cmd/openvpn-admin`、`./cmd/openvpn-gateway` 与 `./cmd/openvpn-sync`，以包含完整的启动代码。下面第一条 `go build` 只检查能否编译，带 `-o` 的交叉编译命令才会把二进制写入发布目录。
 
 下面以 Linux amd64 为例；ARM64 服务器把 `TARGET_ARCH` 改为 `arm64`。不需要在运行服务器安装 Node.js 或 Go。
 
@@ -84,7 +101,7 @@ COMMIT_SHORT=$(git rev-parse --short HEAD)
 BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 BUILD_PKG=github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo
 LDFLAGS="-s -w -X ${BUILD_PKG}.Commit=${COMMIT_SHORT} -X ${BUILD_PKG}.BuildTime=${BUILD_TIME}"
-RELEASE_DIR="release/openvpn-management-${RELEASE_ID}-linux-${TARGET_ARCH}"
+RELEASE_DIR="release/goairix-openvpn-${RELEASE_ID}-linux-${TARGET_ARCH}"
 
 go test ./...
 go vet ./...
@@ -92,16 +109,17 @@ go build ./cmd/openvpn-admin ./cmd/openvpn-gateway ./cmd/openvpn-sync
 npm --prefix web ci
 npm --prefix web run build
 
-mkdir -p "$RELEASE_DIR/bin" "$RELEASE_DIR/web" "$RELEASE_DIR/systemd" "$RELEASE_DIR/docs"
+mkdir -p "$RELEASE_DIR/bin" "$RELEASE_DIR/web" "$RELEASE_DIR/systemd" "$RELEASE_DIR/docs" "$RELEASE_DIR/skills/vpn-ops"
 CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$RELEASE_DIR/bin/openvpn-admin" ./cmd/openvpn-admin
 CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$RELEASE_DIR/bin/openvpn-gateway" ./cmd/openvpn-gateway
-CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -o "$RELEASE_DIR/bin/openvpn-sync" ./cmd/openvpn-sync
+CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "$RELEASE_DIR/bin/openvpn-sync" ./cmd/openvpn-sync
 cp -R web/dist/. "$RELEASE_DIR/web/"
 cp deploy/linux/*.service "$RELEASE_DIR/systemd/"
-cp LICENSE "$RELEASE_DIR/LICENSE"
+cp skills/vpn-ops/SKILL.md "$RELEASE_DIR/skills/vpn-ops/SKILL.md"
+cp README.md CHANGELOG.md LICENSE "$RELEASE_DIR/"
 cp docs/operations/*.md "$RELEASE_DIR/docs/"
 git rev-parse HEAD > "$RELEASE_DIR/REVISION"
-(cd "$RELEASE_DIR" && shasum -a 256 bin/* web/index.html > SHA256SUMS)
+(cd "$RELEASE_DIR" && shasum -a 256 bin/openvpn-admin bin/openvpn-gateway bin/openvpn-sync web/index.html > SHA256SUMS)
 tar -C release -czf "${RELEASE_DIR}.tar.gz" "$(basename "$RELEASE_DIR")"
 (cd release && shasum -a 256 "$(basename "$RELEASE_DIR").tar.gz" > "$(basename "$RELEASE_DIR").tar.gz.sha256")
 ```
@@ -148,18 +166,28 @@ install -d -o root -g root -m 0755 /usr/local/share/openvpn-management/web
 
 ```bash
 set -euo pipefail
-PACKAGE=openvpn-management-替换为提交号-linux-amd64.tar.gz
-sha256sum -c "${PACKAGE}.sha256"
+PACKAGE="goairix-openvpn-v1.2.0-linux-amd64.tar.gz"
+# 若来自 GitHub Releases，用 SHA256SUMS.txt 校验；若本地自建包，用 "${PACKAGE}.sha256" 校验
+if [ -f SHA256SUMS.txt ]; then
+  grep " ${PACKAGE}$" SHA256SUMS.txt | sha256sum -c -
+elif [ -f "${PACKAGE}.sha256" ]; then
+  sha256sum -c "${PACKAGE}.sha256"
+fi
 install -d -m 0755 /opt/openvpn-management/releases
 tar -xzf "$PACKAGE" -C /opt/openvpn-management/releases
 RELEASE_PATH="/opt/openvpn-management/releases/${PACKAGE%.tar.gz}"
 (cd "$RELEASE_PATH" && sha256sum -c SHA256SUMS)
 install -m 0755 "$RELEASE_PATH/bin/openvpn-admin" /usr/local/bin/openvpn-admin
 install -m 0755 "$RELEASE_PATH/bin/openvpn-gateway" /usr/local/bin/openvpn-gateway
+install -m 0755 "$RELEASE_PATH/bin/openvpn-sync" /usr/local/bin/openvpn-sync
+rm -rf /usr/local/share/openvpn-management/web
+install -d -m 0755 /usr/local/share/openvpn-management/web
 cp -R "$RELEASE_PATH/web/." /usr/local/share/openvpn-management/web/
 chown -R root:root /usr/local/share/openvpn-management/web
 chmod -R a+rX /usr/local/share/openvpn-management/web
 install -m 0644 "$RELEASE_PATH/systemd/"*.service /etc/systemd/system/
+openvpn-admin version
+openvpn-gateway version
 ```
 
 保留发布目录和完整压缩包，以便追溯版本及回滚。首次部署时执行上述安装；已有实例升级请使用第 10 节，先备份、停服务再覆盖文件。
