@@ -41,7 +41,7 @@ func BuildOpenAPIDocument() map[string]any {
 		"openapi": "3.1.0",
 		"info": map[string]any{
 			"title":       "GoAirix OpenVPN / WireGuard Enterprise ZTNA API",
-			"version":     "1.1.0",
+			"version":     "1.2.0",
 			"description": "Authenticated automation API supporting module-scoped Service Account Bearer tokens (gax_sa_*, with optional ReadOnly enforcement for AI/MCP/monitoring) and Personal CLI Sync tokens (gax_me_*). Service Account tokens never hold SuperAdmin privilege.",
 		},
 		"servers": []map[string]any{

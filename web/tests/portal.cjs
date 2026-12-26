@@ -103,7 +103,7 @@ async function main() {
                 Timezone: 'CST UTC+08:00',
               },
               Process: {
-                Version: '1.1.0',
+                Version: '1.2.0',
                 Commit: 'abc1234',
                 BuildTime: '2026-12-25T00:00:00Z',
                 StartedAt: new Date(Date.now() - 1380_000).toISOString(),

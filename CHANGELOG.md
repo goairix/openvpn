@@ -2,6 +2,34 @@
 
 All notable changes to **GoAirix OpenVPN** are documented in this file.
 
+## [v1.2.0] - 2026-12-26
+
+**GoAirix OpenVPN v1.2.0** 推出原生 **AI 运维治理体系** 与 **GitHub Actions 全平台自动化发布流水线**，构建“服务端只读令牌护栏 + 纯 Go 内置 MCP Server（`openvpn-sync mcp`）+ 标准 `vpn-ops` 运维 Skill + 一键复制给 AI 自动接入”四位一体能力，支持零门槛对接 **Antigravity、Codex、WorkBuddy、Claude Code、Claude Desktop、Cursor** 等主流 AI 工具，并同步新增独立边缘网关轻量包（`goairix-openvpn-gateway`）。
+
+### 新增特性
+
+- **Service Account 令牌「只读模式（ReadOnly）」安全护栏**
+  - 为 `gax_sa_*` Service Account API 令牌新增 `ReadOnly` 模式（SQLite `PRAGMA table_info` 幂等补列 + PostgreSQL 迁移 `010_api_token_readonly.sql`，存量令牌平滑兼容）。
+  - 服务端 Bearer 中间件对只读令牌物理拦截所有写请求（`POST`/`PUT`/`PATCH`/`DELETE`），仅放行已授权模块的 `GET`/`HEAD` 及无副作用模拟接口（`POST /api/policy/simulate`、`POST /api/config/preview`）。
+  - 管理端「安全与告警 → API 令牌与 OpenAPI」签发弹窗默认开启「只读模式」，签发成功后自动生成填入当前域名与令牌的 **「一键复制给 AI 自动接入提示词」**，粘贴给 AI 工具即可自动下载校验 `openvpn-sync`、以 `0600` 保存令牌、注册 MCP 并安装 `vpn-ops` Skill。
+- **纯 Go 内置 MCP Server（`openvpn-sync mcp`）**
+  - 在零外部依赖的跨平台 `openvpn-sync` CLI 中内置 stdio JSON-RPC 2.0 MCP Server（支持协议 `2024-11-05` / `2025-03-26` / `2025-06-18`）。
+  - 默认只读暴露 **12 个高语义运维诊断工具**：复合连通性根因排障（`vpn_diagnose_access`）、每日安全与健康巡检（`vpn_security_posture_report`）、策略模拟、运行概览、网关自检、OpenVPN/WireGuard 实时会话、NFLOG 流日志、私有 DNS 日志、安全异常、审计流水、接入节点与 HA 状态、资源与 ZTNA 清单。
+  - 可选 `-allow-write` 参数暴露 **3 个受控写工具**（`vpn_resolve_anomaly`、`vpn_refresh_fqdn`、`vpn_decide_access_request`），仍受服务端非只读令牌、模块 RBAC 与 `sa:<id>` 审计三重约束；高危接口（私钥/配置导出、删账号/删资源、超管配置）永不暴露。
+- **内置标准 Agent Skill（`skills/vpn-ops/SKILL.md`）**
+  - 固化连通性逐层排查 SOP、每日安全巡检报告模板、行为异常研判、JIT 临时权限风险评估及零信任安全红线，随每个发布包一并交付。
+- **GitHub Actions 全平台自动化发布流水线（`.github/workflows/release.yml`）**
+  - 推送 `v*` 标签自动执行 Go vet/race/全量单测与前端 lint/build 门禁，并行构建并发布：
+    - Linux 服务端完整合包：`goairix-openvpn-<tag>-linux-{amd64,arm64}.tar.gz`
+    - Linux 独立边缘网关包（仅 `openvpn-gateway`）：`goairix-openvpn-gateway-<tag>-linux-{amd64,arm64}.tar.gz`
+    - 6 平台独立客户端 CLI / MCP 包：`openvpn-sync-<tag>-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}`
+  - 自动生成统一 `SHA256SUMS.txt`、自动提取 `CHANGELOG.md` 版本说明并支持 `workflow_dispatch` 干跑验证（`dry_run`）。
+
+### 文档完善
+
+- 新增 [AI 运维治理与 MCP / Skill 接入指南](docs/operations/ai-governance.md)，覆盖一键自动接入与 Antigravity / Codex / WorkBuddy / Claude / Cursor 分步手动配置。
+- 同步更新 [部署运维手册](docs/operations/deployment.md)、[README.md](README.md) 及管理端内置 Wiki，补齐 GitHub Releases 预编译服务端包与多网关集群「仅安装独立边缘网关（`goairix-openvpn-gateway`）」安装步骤。
+
 ## [v1.1.0] - 2026-12-26
 
 **GoAirix OpenVPN v1.1.0** 聚焦生产运维可观测性、ZTNA 复杂前端兼容与全链路安全性能加固，新增超级管理员服务日志查看器（支持 systemd `journald` 与 Docker 容器双模式）、深度安全加固、ZTNA 共享连接池与子路径/SSR 增强，并大幅充实了内置技术与运维 Wiki 文档。
