@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -99,6 +100,7 @@ func ServeHTTP(ctx context.Context, cfg ListenerConfig, handler http.Handler) er
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           handler,
+		ErrorLog:          newFilteredHTTPErrorLog(log.Writer()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -136,6 +138,7 @@ func ServeHTTP(ctx context.Context, cfg ListenerConfig, handler http.Handler) er
 func ServeMetrics(ctx context.Context, cfg ListenerConfig, ln net.Listener, handler http.Handler) error {
 	server := &http.Server{
 		Handler:           handler,
+		ErrorLog:          newFilteredHTTPErrorLog(log.Writer()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

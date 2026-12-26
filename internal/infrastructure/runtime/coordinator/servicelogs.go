@@ -392,6 +392,9 @@ func extractLogTimestamp(line string) (string, string) {
 
 func classifyLogLevel(msg string) string {
 	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "http: tls handshake error from ") {
+		return "info"
+	}
 	for _, tok := range []string{"fatal", "panic", "error", "err=", "failed", "failure", "refused", "denied", "exit-code", "status=1"} {
 		if strings.Contains(lower, tok) {
 			return "error"
