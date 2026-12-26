@@ -191,7 +191,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-server-linux-${{ matrix.arch }}
-          path: dist/goairix-openvpn-*.tar.gz
+          path: dist/goairix-openvpn-${{ needs.verify.outputs.tag }}-linux-${{ matrix.arch }}.tar.gz
+          retention-days: 1
+
+      - name: Upload standalone gateway bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gateway-linux-${{ matrix.arch }}
+          path: dist/goairix-openvpn-gateway-${{ needs.verify.outputs.tag }}-linux-${{ matrix.arch }}.tar.gz
           retention-days: 1
 
   build-sync:
