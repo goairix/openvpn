@@ -2,6 +2,21 @@
 
 All notable changes to **GoAirix OpenVPN** are documented in this file.
 
+## [v1.2.2] - 2026-12-26
+
+**GoAirix OpenVPN v1.2.2** 正式上线 **GHCR 官方多架构 Docker 镜像（`ghcr.io/goairix/openvpn`，支持 `linux/amd64` 与 `linux/arm64`）** 自动构建与发布，Docker 部署用户可直接 `docker compose pull` 开箱即用，无需在服务器本地编译。
+
+### 新增特性与构建优化
+
+- **GHCR 多架构容器镜像自动发布（`ghcr.io/goairix/openvpn`）**
+  - GitHub Actions 发版流水线新增 `build-docker` 阶段，推送版本标签时自动构建并推送 `linux/amd64` 与 `linux/arm64` 双架构镜像（自动打标 `v1.2.2`、`1.2.2`、`1.2` 与 `latest`，预发布标签不覆盖 `latest`）。
+  - `deploy/docker/Dockerfile` 升级为 `FROM --platform=$BUILDPLATFORM` 原生交叉编译（Node.js 22 + Go 1.26），大幅提升跨架构构建速度，并补充完整 OCI 镜像标签（`description`、`revision`、`created`）。
+  - `deploy/docker/compose.yaml` 与 `.env.example` 默认切换为官方预构建镜像 `${IMAGE_NAME:-ghcr.io/goairix/openvpn}:${IMAGE_TAG:-latest}`，同时保留 `build` 配置兼容本地源码自建。
+
+### 文档更新
+
+- 同步更新 [Docker Compose 部署指南](deploy/docker/README.md)、[README.md](README.md) 与管理端内置 Wiki，全面切换为 `docker compose pull && docker compose up -d --wait` 官方镜像流程，并清晰区分 `docker compose down` 与会清空数据卷的 `docker compose down -v`。
+
 ## [v1.2.1] - 2026-12-26
 
 **GoAirix OpenVPN v1.2.1** 为 `v1.2.0` 的体验与可观测性补丁版本，修复 AI 巡检发现的两处后端状态展示缺陷，并优化 API 令牌签发弹窗与内置 Wiki 提示框视觉体验。

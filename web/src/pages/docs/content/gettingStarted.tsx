@@ -16,7 +16,7 @@ export const overviewArticle: WikiArticle = {
   navTitle: '平台概览',
   title: '平台概览与总体能力矩阵',
   summary:
-    '全面了解 GoAirix OpenVPN v1.2.1 的零信任定位、控制面与数据面解耦架构、核心领域概念、双入口会话边界以及推荐阅读路径。',
+    '全面了解 GoAirix OpenVPN v1.2.2 的零信任定位、控制面与数据面解耦架构、核心领域概念、双入口会话边界以及推荐阅读路径。',
   audience: '架构师 / 管理员 / 运维工程师',
   readMinutes: 5,
   keywords: ['概览', '架构', 'DDD', '个人门户', '管理端', '默认拒绝', '概念'],

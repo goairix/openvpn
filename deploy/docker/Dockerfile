@@ -17,7 +17,7 @@ FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS backend
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG GOPROXY
-ARG BUILD_VERSION=1.2.1
+ARG BUILD_VERSION=1.2.2
 ARG BUILD_COMMIT
 ARG BUILD_TIME
 WORKDIR /src
@@ -44,7 +44,7 @@ RUN commit="${BUILD_COMMIT}"; \
     fi; \
     commit="$(printf '%s' "$commit" | cut -c1-7)"; \
     build_time="${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"; \
-    version="${BUILD_VERSION:-1.2.1}"; \
+    version="${BUILD_VERSION:-1.2.2}"; \
     ldflags="-s -w -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Version=${version}"; \
     if [ -n "$commit" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.Commit=${commit}"; fi; \
     if [ -n "$build_time" ]; then ldflags="$ldflags -X github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo.BuildTime=${build_time}"; fi; \
@@ -53,7 +53,7 @@ RUN commit="${BUILD_COMMIT}"; \
 
 FROM ${RUNTIME_IMAGE}
 ARG APT_MIRROR
-ARG BUILD_VERSION=1.2.1
+ARG BUILD_VERSION=1.2.2
 ARG BUILD_COMMIT=
 ARG BUILD_TIME=
 LABEL org.opencontainers.image.title="GoAirix OpenVPN" \
