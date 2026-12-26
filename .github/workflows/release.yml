@@ -1,0 +1,318 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to build and release (e.g. v1.1.0); defaults to current ref'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CGO_ENABLED: '0'
+  BUILD_PKG: github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo
+
+jobs:
+  verify:
+    name: Verify Go & Web
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      build_time: ${{ steps.meta.outputs.build_time }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            tag="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          else
+            tag="$(git describe --tags --exact-match 2>/dev/null || echo "v0.0.0-${GITHUB_SHA::7}")"
+          fi
+          version="${tag#v}"
+          commit="$(git rev-parse --short HEAD)"
+          build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          prerelease="false"
+          if [[ "$tag" == *-* ]]; then
+            prerelease="true"
+          fi
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "commit=${commit}"
+            echo "build_time=${build_time}"
+            echo "prerelease=${prerelease}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Go vet and test
+        run: |
+          go vet ./...
+          go test -race ./internal/application/auth/service ./internal/interfaces/http/middleware ./internal/infrastructure/persistence/store ./cmd/openvpn-sync ./internal
+          go test ./internal/... ./cmd/... -count=1
+
+      - name: Frontend lint and build
+        run: |
+          npm --prefix web ci
+          npm --prefix web run format:check
+          npm --prefix web run lint
+          npm --prefix web run build
+
+      - name: Upload built web assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+
+  build-server:
+    name: Build Server Bundle (linux/${{ matrix.arch }})
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download built web assets
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Build and package Linux server bundle
+        shell: bash
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+          BUILD_TIME: ${{ needs.verify.outputs.build_time }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          bundle="goairix-openvpn-${TAG}-linux-${ARCH}"
+          stage="dist/${bundle}"
+          mkdir -p "${stage}/bin" "${stage}/web" "${stage}/systemd" "${stage}/docs" "${stage}/skills/vpn-ops"
+
+          ldflags="-s -w -X ${BUILD_PKG}.Version=${VERSION} -X ${BUILD_PKG}.Commit=${COMMIT} -X ${BUILD_PKG}.BuildTime=${BUILD_TIME}"
+          GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags "${ldflags}" -o "${stage}/bin/openvpn-admin" ./cmd/openvpn-admin
+          GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags "${ldflags}" -o "${stage}/bin/openvpn-gateway" ./cmd/openvpn-gateway
+          GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags "${ldflags}" -o "${stage}/bin/openvpn-sync" ./cmd/openvpn-sync
+
+          cp -R web/dist/. "${stage}/web/"
+          cp deploy/linux/*.service "${stage}/systemd/"
+          cp docs/operations/*.md "${stage}/docs/"
+          cp skills/vpn-ops/SKILL.md "${stage}/skills/vpn-ops/SKILL.md"
+          cp README.md CHANGELOG.md LICENSE "${stage}/"
+          printf '%s\n' "${TAG}" > "${stage}/VERSION"
+          printf '%s\n' "${GITHUB_SHA}" > "${stage}/REVISION"
+
+          (
+            cd "${stage}"
+            sha256sum bin/openvpn-admin bin/openvpn-gateway bin/openvpn-sync web/index.html > SHA256SUMS
+          )
+
+          tar -C dist -czf "dist/${bundle}.tar.gz" "${bundle}"
+
+      - name: Upload server bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-server-linux-${{ matrix.arch }}
+          path: dist/goairix-openvpn-*.tar.gz
+          retention-days: 1
+
+  build-sync:
+    name: Build openvpn-sync (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: darwin
+            goarch: arm64
+            ext: ''
+            archive: tar.gz
+          - goos: darwin
+            goarch: amd64
+            ext: ''
+            archive: tar.gz
+          - goos: linux
+            goarch: amd64
+            ext: ''
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            ext: ''
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            ext: '.exe'
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            ext: '.exe'
+            archive: zip
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build and archive openvpn-sync CLI & MCP binary
+        shell: bash
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+          BUILD_TIME: ${{ needs.verify.outputs.build_time }}
+          TARGET_OS: ${{ matrix.goos }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+          BIN_EXT: ${{ matrix.ext }}
+          ARCHIVE_FMT: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          pkg="openvpn-sync-${TAG}-${TARGET_OS}-${TARGET_ARCH}"
+          stage="dist/${pkg}"
+          mkdir -p "${stage}/skills/vpn-ops"
+
+          ldflags="-s -w -X ${BUILD_PKG}.Version=${VERSION} -X ${BUILD_PKG}.Commit=${COMMIT} -X ${BUILD_PKG}.BuildTime=${BUILD_TIME}"
+          GOOS="${TARGET_OS}" GOARCH="${TARGET_ARCH}" go build -trimpath -ldflags "${ldflags}" \
+            -o "${stage}/openvpn-sync${BIN_EXT}" ./cmd/openvpn-sync
+
+          cp LICENSE "${stage}/LICENSE"
+          cp skills/vpn-ops/SKILL.md "${stage}/skills/vpn-ops/SKILL.md"
+
+          if [ "${ARCHIVE_FMT}" = "zip" ]; then
+            (cd dist && zip -rq "${pkg}.zip" "${pkg}")
+          else
+            tar -C dist -czf "dist/${pkg}.tar.gz" "${pkg}"
+          fi
+
+      - name: Upload openvpn-sync artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-sync-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/openvpn-sync-*.tar.gz
+            dist/openvpn-sync-*.zip
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, build-server, build-sync]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt and release notes
+        shell: bash
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          (
+            cd release-assets
+            rm -f SHA256SUMS.txt
+            sha256sum goairix-openvpn-*.tar.gz openvpn-sync-*.tar.gz openvpn-sync-*.zip > SHA256SUMS.txt
+          )
+
+          awk -v tag="${TAG}" '
+            $0 ~ "^## \\[" tag "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+
+          if [ ! -s release-notes.md ]; then
+            {
+              echo "## ${TAG}"
+              echo ""
+              echo "完整变更见仓库提交记录与 \`CHANGELOG.md\`。"
+            } > release-notes.md
+          fi
+
+          {
+            echo ""
+            echo "### 发布产物说明"
+            echo ""
+            echo "- **服务端完整安装包（Linux）**：\`goairix-openvpn-${TAG}-linux-{amd64,arm64}.tar.gz\`（含 \`openvpn-admin\`、\`openvpn-gateway\`、\`openvpn-sync\`、Web 前端产物、systemd unit、运维文档与 \`vpn-ops\` Skill）"
+            echo "- **独立客户端 CLI / MCP Server（\`openvpn-sync\`）**：\`openvpn-sync-${TAG}-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}\`（内置 \`sync\` / \`status\` / \`check\` / \`probe\` / \`tunnel\` / \`mcp\` 子命令及 \`skills/vpn-ops/SKILL.md\`）"
+            echo "- **完整性校验**：下载后请通过 \`SHA256SUMS.txt\` 核对哈希。"
+          } >> release-notes.md
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          gh_args=(--title "GoAirix OpenVPN ${TAG}" --notes-file release-notes.md)
+          if [ "${PRERELEASE}" = "true" ]; then
+            gh_args+=(--prerelease)
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+            gh release edit "${TAG}" "${gh_args[@]}"
+          else
+            gh release create "${TAG}" release-assets/* \
+              --target "${GITHUB_SHA}" \
+              "${gh_args[@]}"
+          fi
