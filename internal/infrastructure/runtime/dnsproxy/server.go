@@ -20,8 +20,9 @@ import (
 
 const (
 	// DefaultMaxEntries bounds in-memory gateway DNS audit buckets to prevent unbounded RAM growth.
-	DefaultMaxEntries = 4096
-	upstreamTimeout   = 2 * time.Second
+	DefaultMaxEntries    = 4096
+	maxConcurrentQueries = 256
+	upstreamTimeout      = 2 * time.Second
 )
 
 // Event is one minute-bucketed DNS query observation served over the gateway socket.
@@ -356,15 +357,23 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) serveUDP(conn *net.UDPConn) {
+	sem := make(chan struct{}, maxConcurrentQueries)
 	buf := make([]byte, MaxUDPPacketSize)
 	for {
 		n, remote, err := conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			return
 		}
+		select {
+		case sem <- struct{}{}:
+		default:
+			// Drop excess DNS queries under flood to cap goroutines and ephemeral UDP sockets.
+			continue
+		}
 		packet := slices.Clone(buf[:n])
 		srcIP := remote.Addr().Unmap()
 		go func() {
+			defer func() { <-sem }()
 			ctx, cancel := context.WithTimeout(context.Background(), upstreamTimeout*2)
 			defer cancel()
 			resp := s.HandlePacket(ctx, srcIP, packet)

@@ -87,6 +87,14 @@ func (c IPsecConfig) Validate() error {
 	if !validWireGuardHost(c.PublicHost) {
 		return neterr.ErrInvalidWireGuardConfig.WithMessage("IPsec/IKEv2 公网端点必须为合法域名或 IPv4 地址")
 	}
+	if !validIPsecServerID(c.ServerID) {
+		return neterr.ErrInvalidWireGuardConfig.WithMessage("IPsec/IKEv2 服务端标识仅支持字母、数字及 . _ : @ - 字符（最长 253 字符）")
+	}
+	for _, dom := range c.DNSDomains {
+		if !validIPsecDomain(dom) {
+			return neterr.ErrInvalidWireGuardConfig.WithMessage("IPsec/IKEv2 DNS 域名后缀格式无效")
+		}
+	}
 	p := c.TunnelNetwork
 	if !p.IsValid() || !p.Addr().Is4() || p != p.Masked() || p.Bits() < 8 || p.Bits() > 29 ||
 		p.Addr().IsUnspecified() || p.Addr().IsMulticast() || p.Addr().IsLoopback() {
@@ -102,4 +110,33 @@ func (c IPsecConfig) Validate() error {
 		return neterr.ErrInvalidWireGuardConfig.WithMessage("IPsec XFRM 接口名必须为 xfrm-vpn")
 	}
 	return nil
+}
+
+func validIPsecServerID(id string) bool {
+	if id == "" || len(id) > 253 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		ch := id[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+			ch == '.' || ch == '-' || ch == '_' || ch == ':' || ch == '@' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validIPsecDomain(d string) bool {
+	if d == "" || len(d) > 253 {
+		return false
+	}
+	for i := 0; i < len(d); i++ {
+		ch := d[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }

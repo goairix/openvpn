@@ -693,7 +693,7 @@ func New(d Deps) http.Handler {
 	// Static SPA fallback.
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))
 
-	var root http.Handler = middleware.RealmGuard(mux)
+	var root http.Handler = middleware.SecurityHeaders(middleware.RealmGuard(mux))
 	if d.ZTNAHandler != nil {
 		ztnaMux := http.NewServeMux()
 		ztnaMux.HandleFunc("/ztna/{id}", func(w http.ResponseWriter, r *http.Request) {

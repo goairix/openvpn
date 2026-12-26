@@ -71,6 +71,10 @@ type ZTNAHandler struct {
 	hostCacheMu      sync.RWMutex
 	hostCacheExpires time.Time
 	hostApps         map[string]accessmodel.ZTNAApp
+
+	transportOnce     sync.Once
+	secureTransport   *http.Transport
+	insecureTransport *http.Transport
 }
 
 // NewZTNAHandler constructs a ZTNAHandler.
@@ -80,6 +84,29 @@ func NewZTNAHandler(svc *accessapp.ZTNAService) *ZTNAHandler {
 		tickets:      make(map[string]ztnaSSOTicket),
 		hostSessions: make(map[string]ztnaHostSession),
 	}
+}
+
+func (h *ZTNAHandler) transportFor(insecureSkipVerify bool) *http.Transport {
+	h.transportOnce.Do(func() {
+		newTransport := func(insecure bool) *http.Transport {
+			return &http.Transport{
+				DialContext:           h.safeDialContext,
+				TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure},
+				ResponseHeaderTimeout: 30 * time.Second,
+				TLSHandshakeTimeout:   10 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+				ExpectContinueTimeout: 1 * time.Second,
+				MaxIdleConns:          128,
+				MaxIdleConnsPerHost:   32,
+			}
+		}
+		h.secureTransport = newTransport(false)
+		h.insecureTransport = newTransport(true)
+	})
+	if insecureSkipVerify {
+		return h.insecureTransport
+	}
+	return h.secureTransport
 }
 
 func (h *ZTNAHandler) invalidateHostCache() {
@@ -268,7 +295,7 @@ func (h *ZTNAHandler) handlePublicHostSSOCallback(
 		Value:    handle,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   isHTTPSRequest(r),
+		Secure:   isHTTPSRequest(r, trustedProxies),
 		SameSite: http.SameSiteLaxMode,
 	})
 	nextPath := ticket.NextPath
@@ -328,7 +355,7 @@ func (h *ZTNAHandler) Proxy(
 
 	app := decision.App
 	if app.PublicHost != "" && extractHostname(r.Host) != app.PublicHost {
-		h.redirectToPublicHostSSO(w, r, app, cred)
+		h.redirectToPublicHostSSO(w, r, app, cred, trustedProxies)
 		return
 	}
 
@@ -380,6 +407,7 @@ func (h *ZTNAHandler) redirectToPublicHostSSO(
 	r *http.Request,
 	app accessmodel.ZTNAApp,
 	cred authenticatedBrowserCred,
+	trustedProxies []netip.Prefix,
 ) {
 	prefix := "/ztna/" + app.ID
 	nextPath := strings.TrimPrefix(r.URL.Path, prefix)
@@ -405,7 +433,7 @@ func (h *ZTNAHandler) redirectToPublicHostSSO(
 		return
 	}
 	scheme := "http"
-	if isHTTPSRequest(r) {
+	if isHTTPSRequest(r, trustedProxies) {
 		scheme = "https"
 	}
 	targetHost := app.PublicHost
@@ -441,16 +469,16 @@ func (h *ZTNAHandler) serveReverseProxy(
 	prefix := "/ztna/" + app.ID
 	rewriteSubpath := !publicHostMode && app.StripPrefix && !app.DisableSubpathRewrite
 
-	transport := &http.Transport{
-		DialContext:           h.safeDialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: app.InsecureSkipVerify},
-		ResponseHeaderTimeout: 30 * time.Second,
-		MaxIdleConnsPerHost:   16,
-	}
+	// Relax per-request server deadlines for authenticated ZTNA streaming, WebSockets (noVNC), and large transfers.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Time{})
+
 	proxy := &httputil.ReverseProxy{
-		Transport: transport,
+		Transport: h.transportFor(app.InsecureSkipVerify),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(targetURL)
+			pr.SetXForwarded()
 			pr.Out.Host = targetURL.Host
 			if !publicHostMode && app.StripPrefix {
 				stripped := strings.TrimPrefix(r.URL.Path, prefix)
@@ -705,11 +733,28 @@ func extractHostname(rawHost string) string {
 	return accessmodel.NormalizeZTNAPublicHost(rawHost)
 }
 
-func isHTTPSRequest(r *http.Request) bool {
+func isHTTPSRequest(r *http.Request, trustedProxies []netip.Prefix) bool {
 	if r.TLS != nil {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+	if len(trustedProxies) == 0 {
+		return false
+	}
+	remoteHost, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		remoteHost = strings.TrimSpace(r.RemoteAddr)
+	}
+	remoteIP, err := netip.ParseAddr(remoteHost)
+	if err != nil {
+		return false
+	}
+	remoteIP = remoteIP.Unmap()
+	for _, pfx := range trustedProxies {
+		if pfx.Contains(remoteIP) {
+			return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+		}
+	}
+	return false
 }
 
 func randomOpaqueToken(size int) (string, error) {
