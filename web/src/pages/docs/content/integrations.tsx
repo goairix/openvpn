@@ -35,6 +35,11 @@ export const integrationsArticle: WikiArticle = {
     'Nginx',
     'CoreDNS',
     'GeoIP',
+    'AI治理',
+    'MCP',
+    'Skill',
+    'Service Account',
+    '只读令牌',
   ],
   headings: [
     { id: 'ext-postgres', title: '1. 外部 PostgreSQL / 云 RDS 对接', level: 2 },
@@ -45,6 +50,11 @@ export const integrationsArticle: WikiArticle = {
     { id: 'ext-siem', title: '6. 安全日志中间件（Syslog SIEM + Webhook）', level: 2 },
     { id: 'ext-proxy', title: '7. 前置反向代理（Nginx / Caddy / 云 ALB）', level: 2 },
     { id: 'ext-dns-geoip', title: '8. 上游内网 DNS 与离线 GeoIP 库', level: 2 },
+    {
+      id: 'ext-ai-mcp',
+      title: '9. AI 运维治理与 MCP Server 接入（Skill + MCP + 只读令牌）',
+      level: 2,
+    },
   ],
   render: () => (
     <>
@@ -52,7 +62,7 @@ export const integrationsArticle: WikiArticle = {
         <p>
           对于海量流量/DNS 审计留存或已有高可用云数据库（PostgreSQL 16 / 17）的企业，推荐替换默认
           SQLite 为外部 PostgreSQL。平台启动时会自动执行幂等迁移脚本 <WikiCode>001</WikiCode>–
-          <WikiCode>009</WikiCode>，应用角色无需 superuser 权限。
+          <WikiCode>010</WikiCode>，应用角色无需 superuser 权限。
         </p>
         <WikiCodeBlock
           title="步骤 1：在 PostgreSQL 创建专用最小权限角色与空库"
@@ -384,6 +394,148 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
             ），即可无外网依赖地为条件访问与不可能旅行检测提供毫秒级内存二分检索。
           </li>
         </ul>
+      </WikiSection>
+
+      <WikiSection
+        id="ext-ai-mcp"
+        title="9. AI 运维治理与 MCP Server 接入（Skill + MCP + 只读令牌）"
+      >
+        <p>
+          GoAirix OpenVPN 原生内置 <strong>“只读令牌护栏 + 纯 Go MCP Server + 运维 Skill”</strong>{' '}
+          三层 AI 治理体系，可直接接入 Antigravity、Claude Desktop、Cursor 等 AI
+          客户端，实现自然语言故障排查、每日安全巡检与人工确认后的受控运维操作，同时严格守住零信任安全边界。
+        </p>
+
+        <WikiTable
+          columns={['治理层级', '推荐放权范围', '技术护栏']}
+          rows={[
+            [
+              'L1 只读诊断与巡检（默认）',
+              '运行概览、网关诊断、在线会话、策略模拟、复合连通性排障、流日志/DNS 日志/审计日志、异常与节点健康',
+              '签发勾选「只读模式」的 Service Account 令牌（gax_sa_*），服务端物理拦截全部写操作，仅放行 GET 与策略模拟/配置预览',
+            ],
+            [
+              'L2 受控写操作（需人工审批）',
+              '安全异常处置/解除隔离、FQDN 立即刷新、JIT 临时权限审批',
+              '需显式追加 --allow-write 启动参数 + 非只读令牌对应模块权限，所有变更在审计日志独立记账为 sa:<id>',
+            ],
+            [
+              'L3 物理禁区（永不交由 AI）',
+              '私钥/.ovpn/.conf 导出、超管升降级、安全/备份/OIDC 策略修改、删用户/删资源、放开 0.0.0.0/0',
+              'MCP 工具层不暴露任何高危接口，且 Service Account 令牌永远不具备 SuperAdmin 权限',
+            ],
+          ]}
+        />
+
+        <WikiCodeBlock
+          title="步骤 1：签发只读 Service Account 令牌并配置 MCP 客户端（Antigravity / Claude / Cursor）"
+          lang="json"
+          code={`// 在管理端「安全与告警 → API 令牌与 OpenAPI」签发令牌：
+// - 模块权限：sessions、resources、audit、sites（按需勾选）
+// - 模式：开启「只读模式」（ReadOnly = true）
+//
+// 然后在 AI 客户端的 MCP 配置文件中添加：
+{
+  "mcpServers": {
+    "goairix-openvpn": {
+      "command": "/usr/local/bin/openvpn-sync",
+      "args": ["mcp"],
+      "env": {
+        "OPENVPN_SYNC_SERVER": "https://vpn.example.com",
+        "OPENVPN_SYNC_TOKEN": "gax_sa_替换为你的只读令牌"
+      }
+    }
+  }
+}`}
+        />
+
+        <WikiTable
+          columns={['MCP 工具名', '模式', '核心用途']}
+          rows={[
+            [
+              <WikiCode key="t1">vpn_diagnose_access</WikiCode>,
+              '只读（复合）',
+              '一键排查“某用户为何连不上某 IP:端口”（串联用户状态、策略模拟、在线会话、流日志与网关/节点健康）',
+            ],
+            [
+              <WikiCode key="t2">vpn_security_posture_report</WikiCode>,
+              '只读（复合）',
+              '生成每日安全与健康巡检报告（证书到期、未处置异常、设备隔离、IPv4 转发、待审批 JIT）',
+            ],
+            [
+              <WikiCode key="t3">vpn_simulate_access</WikiCode>,
+              '只读',
+              '无副作用模拟 nftables 防火墙授权判定结果及原因',
+            ],
+            [
+              <WikiCode key="t4">vpn_overview</WikiCode>,
+              '只读',
+              '获取主机资源、各协议服务健康与实体统计概览',
+            ],
+            [
+              <WikiCode key="t5">vpn_gateway_diagnostics</WikiCode>,
+              '只读',
+              '运行网关只读自检（OpenVPN/WireGuard/nftables/内核转发）',
+            ],
+            [
+              <WikiCode key="t6">vpn_list_sessions</WikiCode>,
+              '只读',
+              '查询当前在线 OpenVPN 会话与 WireGuard 实时握手',
+            ],
+            [
+              <WikiCode key="t7">vpn_query_flow_logs</WikiCode>,
+              '只读',
+              '按用户/目标 IP/放行或拦截动作检索 NFLOG 流量审计日志',
+            ],
+            [
+              <WikiCode key="t8">vpn_query_dns_logs</WikiCode>,
+              '只读',
+              '检索网关私有 DNS 代理的 Split-Horizon 解析与拦截日志',
+            ],
+            [
+              <WikiCode key="t9">vpn_list_anomalies</WikiCode>,
+              '只读',
+              '查看行为安全异常事件与自动隔离状态',
+            ],
+            [<WikiCode key="t10">vpn_query_audit</WikiCode>, '只读', '检索管理操作与令牌审计流水'],
+            [
+              <WikiCode key="t11">vpn_list_sites</WikiCode>,
+              '只读',
+              '查看专用接入节点及主备 HA 故障切换状态',
+            ],
+            [
+              <WikiCode key="t12">vpn_list_resources</WikiCode>,
+              '只读',
+              '按关键词检索已配置的资源、资源组、授权与 ZTNA 应用',
+            ],
+            [
+              <WikiCode key="t13">vpn_resolve_anomaly</WikiCode>,
+              '受控写',
+              '需 --allow-write：确认后标记异常已处置/误报或解除隔离',
+            ],
+            [
+              <WikiCode key="t14">vpn_refresh_fqdn</WikiCode>,
+              '受控写',
+              '需 --allow-write：立即刷新动态 FQDN 域名解析并重发策略',
+            ],
+            [
+              <WikiCode key="t15">vpn_decide_access_request</WikiCode>,
+              '受控写',
+              '需 --allow-write：经人工确认后审批/驳回待处理 JIT 申请',
+            ],
+          ]}
+        />
+
+        <WikiCallout tone="tip" title="加载内置运维规范 Skill（skills/vpn-ops/SKILL.md）">
+          <p>
+            仓库根目录已随源码提供 <WikiCode>skills/vpn-ops/SKILL.md</WikiCode> 标准 Agent
+            Skill，固化了连通性逐层排查
+            SOP、每日安全巡检报告模板、异常响应流程及安全红线。将其复制到你的 AI 助手技能目录（如{' '}
+            <WikiCode>~/.agents/skills/vpn-ops/SKILL.md</WikiCode>）后，直接对话“帮我查一下 alice
+            为什么连不上 192.168.10.3:8006”或“做一次今日 VPN 安全巡检”即可自动按 SOP 调用 MCP
+            工具完成分析。
+          </p>
+        </WikiCallout>
       </WikiSection>
     </>
   ),

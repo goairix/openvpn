@@ -42,10 +42,11 @@
   - 自动探测宿主机运行环境（`Kubernetes` / `Docker 容器` / `Podman 容器` / `二进制 · systemd` / `二进制部署`）；
   - 在 Docker / Kubernetes 分离容器部署下，自动通过 `gateway.sock`（只读 `/net-metrics`）采集并展示**网关侧真实网卡（`eth0`、`tun-vpn`、`wg-vpn`、`xfrm-vpn` 等）与 VPN 实时流量**（标注 `网关侧`）。
 - **连接级流量审计与异常熔断**：基于 Linux `nftables` **NFLOG** 实现 L3/L4 聚合流量审计与 CSV 导出；内置异常行为检测（内网扫描、不可能旅行、非工作时段大流量）与自动隔离熔断。
-- **可观测集成与开放生态**：
-  - 最小模块权限 **Service Account API 令牌（`gax_sa_*`）** 与 **OpenAPI 3.1.0（`/api/openapi.json`）**；
+- **可观测集成与 AI 运维治理**：
+  - 最小模块权限 **Service Account API 令牌（`gax_sa_*`）**（支持服务端物理拦截写操作的 **`ReadOnly` 只读模式**）与 **OpenAPI 3.1.0（`/api/openapi.json`）**；
+  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 12 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、策略模拟、流日志/DNS/审计检索等），可选 `--allow-write` 开启受控写操作，无缝接入 Antigravity / Claude / Cursor；
   - **RFC 5424 / 5425 Syslog SIEM 实时外发**（TLS/TCP/UDP）、Prometheus `/metrics` 与 Webhook 告警（飞书 / 钉钉 / 企微 / Slack / 通用 JSON）；
-  - 零外部依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签配置、多网关延迟与 MTU 测速（`probe`）、WG-over-TLS 443 本地抗封锁中继（`tunnel`）及端到端连通性诊断（`check`）。
+  - 零外部依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签配置、多网关延迟与 MTU 测速（`probe`）、WG-over-TLS 443 本地抗封锁中继（`tunnel`）、端到端连通性诊断（`check`）及 stdio MCP 服务（`mcp`）。
 
 ### 5. 多网关集群高可用与加密灾备
 
@@ -85,9 +86,10 @@
 | --- | --- | --- |
 | 管理服务 | `cmd/openvpn-admin` | Go 1.26（4 层 DDD + `google/wire`）；身份认证、零信任策略治理、多网关编排、ZTNA 代理、加密灾备与 SIEM/Webhook 外发，以普通系统账号运行 |
 | 网关服务 | `cmd/openvpn-gateway` | 通过受限 Unix Socket 或 TLS 1.3 mTLS 接收结构化请求，托管 OpenVPN、WireGuard、IPsec/strongSwan、WSTunnel、私有 DNS 代理、`nftables`、`tc` QoS、NFLOG 与 `/net-metrics` |
-| 客户端同步 CLI | `cmd/openvpn-sync` | 零外部依赖跨平台 CLI；提供 `sync`、`status`、`check`、`probe`、`tunnel` 与 `version` 命令 |
+| 客户端同步与 AI MCP CLI | `cmd/openvpn-sync` | 零外部依赖跨平台 CLI；提供 `sync`、`status`、`check`、`probe`、`tunnel`、`mcp`（stdio MCP Server）与 `version` 命令 |
+| AI 运维治理 Skill | `skills/vpn-ops/SKILL.md` | 标准 Agent Skill；固化连通性排障 SOP、每日安全巡检、异常响应与人工审批红线 |
 | Web 控制台 | `web/` | React 19、TypeScript、Vite、Ant Design 6；提供运行概览、管理控制台与个人自助门户 |
-| 数据存储 | `internal/infrastructure/persistence/` | SQLite（默认启用 WAL 模式与并发安全连接器）或 PostgreSQL（幂等迁移 `001`–`009`） |
+| 数据存储 | `internal/infrastructure/persistence/` | SQLite（默认启用 WAL 模式与并发安全连接器）或 PostgreSQL（幂等迁移 `001`–`010`） |
 
 默认部署基线为单台 Linux 网关（OpenVPN + 可选 WireGuard / IPsec），并支持按需横向扩展多台远程 mTLS 网关节点与主备接入节点组。
 
