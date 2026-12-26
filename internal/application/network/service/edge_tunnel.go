@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"net"
@@ -194,6 +195,12 @@ func (s *EdgeTunnelService) CreateConnector(ctx context.Context, actorID string,
 			return netmodel.IssuedEdgeConnector{}, err
 		}
 		req.ID = "conn-" + hexID
+	} else {
+		if _, exists, err := s.tunnels.GetConnector(ctx, req.ID); err != nil {
+			return netmodel.IssuedEdgeConnector{}, err
+		} else if exists {
+			return netmodel.IssuedEdgeConnector{}, sharederr.ErrConflict.WithMessage("连接器 ID 已存在: " + req.ID)
+		}
 	}
 	raw, prefix, hash, err := generateConnectorToken()
 	if err != nil {
@@ -240,7 +247,7 @@ func (s *EdgeTunnelService) RotateConnectorToken(ctx context.Context, actorID, i
 	return netmodel.IssuedEdgeConnector{Connector: conn, Token: raw}, nil
 }
 
-// DeleteConnector deletes an edge connector after verifying no tunnel services still reference it.
+// DeleteConnector deletes an edge connector after verifying no tunnel services or SNI routes still reference it.
 func (s *EdgeTunnelService) DeleteConnector(ctx context.Context, actorID, id string) error {
 	services, err := s.tunnels.ListTunnelServices(ctx)
 	if err != nil {
@@ -249,6 +256,13 @@ func (s *EdgeTunnelService) DeleteConnector(ctx context.Context, actorID, id str
 	for _, svc := range services {
 		if svc.ConnectorID == id {
 			return sharederr.ErrConflict.WithMessage("该连接器仍绑定了穿透服务，请先删除对应服务")
+		}
+	}
+	if sniRoutes, err := s.configs.ListSNIRoutes(ctx); err == nil {
+		for _, rt := range sniRoutes {
+			if rt.TargetKind == netmodel.SNITargetConnector && rt.ConnectorID == id {
+				return sharederr.ErrConflict.WithMessage("该连接器仍被 443 SNI 透传路由引用，请先解绑对应路由")
+			}
 		}
 	}
 	if err := s.tunnels.DeleteConnector(ctx, id); err != nil {
@@ -267,11 +281,12 @@ func (s *EdgeTunnelService) AuthenticateConnector(ctx context.Context, rawToken,
 	if !strings.HasPrefix(rawToken, "gax_cn_") {
 		return netmodel.EdgeConnector{}, nil, sharederr.ErrUnauthorized.WithMessage("无效的连接器令牌")
 	}
-	conn, found, err := s.tunnels.LookupConnectorByTokenHash(ctx, HashConnectorToken(rawToken))
+	wantHash := HashConnectorToken(rawToken)
+	conn, found, err := s.tunnels.LookupConnectorByTokenHash(ctx, wantHash)
 	if err != nil {
 		return netmodel.EdgeConnector{}, nil, err
 	}
-	if !found || !conn.Enabled {
+	if !found || !conn.Enabled || subtle.ConstantTimeCompare([]byte(conn.TokenHash), []byte(wantHash)) != 1 {
 		return netmodel.EdgeConnector{}, nil, sharederr.ErrUnauthorized.WithMessage("连接器令牌无效或已停用")
 	}
 	_ = s.tunnels.TouchConnectorTelemetry(ctx, conn.ID, remoteIP, version, s.now())
@@ -280,6 +295,16 @@ func (s *EdgeTunnelService) AuthenticateConnector(ctx context.Context, rawToken,
 		return netmodel.EdgeConnector{}, nil, err
 	}
 	return conn, targets, nil
+}
+
+// SyncConnectorTargets pushes the latest compiled target allowlist to connectorID if online.
+func (s *EdgeTunnelService) SyncConnectorTargets(ctx context.Context, connectorID string) {
+	if s.hub == nil || strings.TrimSpace(connectorID) == "" {
+		return
+	}
+	if targets, err := s.TargetsForConnector(ctx, connectorID); err == nil {
+		_ = s.hub.SyncTargets(connectorID, targets)
+	}
 }
 
 // TargetsForConnector compiles the current enabled target allowlist for one connector.
@@ -342,14 +367,30 @@ func (s *EdgeTunnelService) SaveService(ctx context.Context, actorID string, svc
 	} else if !ok {
 		return netmodel.TunnelService{}, sharederr.ErrNotFound.WithMessage("未找到指定的所属连接器")
 	}
+	if svc.PublicHost != "" {
+		if conflict, err := s.configs.HasPublicHostConflict(ctx, svc.PublicHost); err != nil {
+			return netmodel.TunnelService{}, err
+		} else if conflict != "" {
+			return netmodel.TunnelService{}, sharederr.ErrConflict.WithMessage("公网域名与 " + conflict + " 冲突: " + svc.PublicHost)
+		}
+	}
+	if svc.AccessMode == netmodel.TunnelAccessZeroTrust && svc.ResourceID != "" {
+		if ok, err := s.configs.HasResource(ctx, svc.ResourceID); err != nil {
+			return netmodel.TunnelService{}, err
+		} else if !ok {
+			return netmodel.TunnelService{}, sharederr.ErrNotFound.WithMessage("未找到绑定的零信任受管资源: " + svc.ResourceID)
+		}
+	}
 
 	existing, err := s.tunnels.ListTunnelServices(ctx)
 	if err != nil {
 		return netmodel.TunnelService{}, err
 	}
+	var prevConnectorID string
 	for _, item := range existing {
 		if item.ID == svc.ID {
 			svc.CreatedAt = item.CreatedAt
+			prevConnectorID = item.ConnectorID
 			continue
 		}
 		if svc.PublicHost != "" && strings.EqualFold(item.PublicHost, svc.PublicHost) {
@@ -369,10 +410,9 @@ func (s *EdgeTunnelService) SaveService(ctx context.Context, actorID string, svc
 	if err := s.tunnels.SaveTunnelService(ctx, svc); err != nil {
 		return netmodel.TunnelService{}, err
 	}
-	if s.hub != nil {
-		if targets, err := s.TargetsForConnector(ctx, svc.ConnectorID); err == nil {
-			_ = s.hub.SyncTargets(svc.ConnectorID, targets)
-		}
+	s.SyncConnectorTargets(ctx, svc.ConnectorID)
+	if prevConnectorID != "" && prevConnectorID != svc.ConnectorID {
+		s.SyncConnectorTargets(ctx, prevConnectorID)
 	}
 	_ = s.configs.RecordAudit(ctx, actorID, fmt.Sprintf("edge_tunnel_service.save id=%s proto=%s mode=%s", svc.ID, svc.Protocol, svc.AccessMode))
 	return svc, nil
@@ -480,13 +520,19 @@ func matchSourceCIDRs(sourceIP string, cidrs []string) bool {
 	return false
 }
 
-// EvaluateZeroTrustAccess enforces zero-trust resource grants, conditions, and Step-Up for a tunnel service.
+// EvaluateZeroTrustAccess enforces zero-trust resource grants, expiry, source CIDRs, conditions, and Step-Up.
 func (s *EdgeTunnelService) EvaluateZeroTrustAccess(ctx context.Context, svc netmodel.TunnelService, userID, sourceIP string) (ResourceAccessDecision, error) {
 	if !svc.Enabled {
 		return ResourceAccessDecision{Allowed: false, Reason: "穿透服务已停用"}, nil
 	}
 	if svc.AccessMode != netmodel.TunnelAccessZeroTrust || svc.ResourceID == "" {
 		return ResourceAccessDecision{Allowed: false, Reason: "服务未绑定零信任受管资源"}, nil
+	}
+	if svc.ExpiresAt != nil && !svc.ExpiresAt.IsZero() && s.now().After(*svc.ExpiresAt) {
+		return ResourceAccessDecision{Allowed: false, Reason: "穿透服务已超过有效截止时间"}, nil
+	}
+	if len(svc.AllowedSourceCIDRs) > 0 && !matchSourceCIDRs(sourceIP, svc.AllowedSourceCIDRs) {
+		return ResourceAccessDecision{Allowed: false, Reason: "来源 IP 不在允许访问白名单内"}, nil
 	}
 	if s.access == nil {
 		return ResourceAccessDecision{Allowed: false, Reason: "零信任授权引擎未就绪"}, nil
@@ -528,7 +574,7 @@ func (s *EdgeTunnelService) ListPersonalTunnels(ctx context.Context, userID, sou
 		if svc.IsL7() && svc.PublicHost != "" {
 			item.LaunchURL = "https://" + svc.PublicHost
 		} else if !svc.IsL7() {
-			item.ForwardCommand = fmt.Sprintf("openvpn-sync forward %s --listen 127.0.0.1:18080", svc.ID)
+			item.ForwardCommand = fmt.Sprintf("openvpn-sync forward -listen 127.0.0.1:18080 %s", svc.ID)
 		}
 		out = append(out, item)
 	}

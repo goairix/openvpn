@@ -31,6 +31,12 @@ func (r *stubConfigRepo) SaveEdgeTunnelPolicy(_ context.Context, p netmodel.Edge
 func (r *stubConfigRepo) ListSNIRoutes(_ context.Context) ([]netmodel.TLSPassthroughRoute, error) {
 	return nil, nil
 }
+func (r *stubConfigRepo) HasPublicHostConflict(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
+func (r *stubConfigRepo) HasResource(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
 func (r *stubConfigRepo) RecordAudit(_ context.Context, _, _ string) error { return nil }
 
 type stubAccessPort struct {
@@ -109,7 +115,7 @@ func TestPublicTunnelGlobalKillSwitchExpiryCIDRAndRateLimit(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://hook.vpn.example.com/", nil)
 	req.Host = "hook.vpn.example.com"
 	rec := httptest.NewRecorder()
-	if !h.TryServePublicHost(rec, req, "203.0.113.99") || rec.Code != http.StatusForbidden {
+	if !h.TryServePublicHost(rec, req, nil, nil, "203.0.113.99") || rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for disallowed IP, got handled=%v code=%d", true, rec.Code)
 	}
 
@@ -129,7 +135,7 @@ func TestPublicTunnelGlobalKillSwitchExpiryCIDRAndRateLimit(t *testing.T) {
 	clk.now = clk.now.Add(10 * time.Second)
 	cfgRepo.policy.AllowPublicTunnels = false
 	recKill := httptest.NewRecorder()
-	h.TryServePublicHost(recKill, req, "198.51.100.10")
+	h.TryServePublicHost(recKill, req, nil, nil, "198.51.100.10")
 	if recKill.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when global AllowPublicTunnels=false, got %d", recKill.Code)
 	}
@@ -189,5 +195,32 @@ func TestL4ForwardZeroTrustEnforcement(t *testing.T) {
 	listBob, err := svc.ListPersonalTunnels(ctx, "bob", "198.51.100.5")
 	if err != nil || len(listBob) != 0 {
 		t.Fatalf("expected empty personal tunnels for bob, got %+v err=%v", listBob, err)
+	}
+
+	// Duplicate connector ID must be rejected with conflict instead of silently overwriting.
+	if _, err := svc.CreateConnector(ctx, "admin", netmodel.EdgeConnector{ID: issued.Connector.ID, Name: "Dup"}); err == nil {
+		t.Fatal("expected duplicate connector ID to return conflict error")
+	}
+
+	// Zero-trust L7 PublicHost request without auth returns 401 (handled by TryServePublicHost, not SPA fallback).
+	ztL7, err := svc.SaveService(ctx, "admin", netmodel.TunnelService{
+		Name:        "ZT Web",
+		ConnectorID: issued.Connector.ID,
+		Protocol:    netmodel.TunnelProtoHTTP,
+		LocalTarget: "10.80.12.6:8080",
+		AccessMode:  netmodel.TunnelAccessZeroTrust,
+		ResourceID:  "res-pg",
+		PublicHost:  "zt-app.vpn.example.com",
+		Enabled:     true,
+	})
+	if err != nil {
+		t.Fatalf("SaveService(zt-l7): %v", err)
+	}
+	h := nethandler.NewEdgeTunnelHandler(svc, nil)
+	req := httptest.NewRequest(http.MethodGet, "https://"+ztL7.PublicHost+"/", nil)
+	req.Host = ztL7.PublicHost
+	rec := httptest.NewRecorder()
+	if !h.TryServePublicHost(rec, req, nil, nil, "198.51.100.5") || rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected unauthenticated zero_trust L7 request to return 401, got code=%d", rec.Code)
 	}
 }

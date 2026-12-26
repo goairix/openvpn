@@ -40,6 +40,11 @@ type Authorizer interface {
 	Authorize(ctx context.Context, cred Credential, host string, port uint16, resolvedIPs []netip.Addr, sourceIP string) (Decision, error)
 }
 
+// PreAuthenticator is optionally implemented by Authorizer to verify credentials at SOCKS5 RFC 1929 subnegotiation.
+type PreAuthenticator interface {
+	Authenticate(ctx context.Context, cred Credential, sourceIP string) (actor string, ok bool, reason string, err error)
+}
+
 // ConnectorDialer dials an internal service behind an outbound EdgeConnector.
 type ConnectorDialer func(ctx context.Context, connectorID, serviceID, protocol string) (net.Conn, error)
 
@@ -60,6 +65,7 @@ type Server struct {
 	cancelHTTP   context.CancelFunc
 	cancelSOCKS  context.CancelFunc
 	activeByUser map[string]int
+	activeConns  map[net.Conn]struct{}
 }
 
 // NewServer constructs a Managed Proxy Server.
@@ -70,6 +76,7 @@ func NewServer(auth Authorizer, connectorDialer ConnectorDialer, audit AuditFunc
 		audit:           audit,
 		dialTimeout:     10 * time.Second,
 		activeByUser:    make(map[string]int),
+		activeConns:     make(map[net.Conn]struct{}),
 	}
 }
 
@@ -93,7 +100,7 @@ func (s *Server) SOCKS5Addr() string {
 	return s.socksLn.Addr().String()
 }
 
-// ApplyConfig reconciles the live HTTP CONNECT and SOCKS5 listeners to match cfg.
+// ApplyConfig reconciles the live HTTP CONNECT and SOCKS5 listeners to match cfg atomically.
 func (s *Server) ApplyConfig(parentCtx context.Context, cfg netmodel.ManagedProxyConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,8 +112,37 @@ func (s *Server) ApplyConfig(parentCtx context.Context, cfg netmodel.ManagedProx
 		cfg.IdleTimeoutSec = netmodel.DefaultProxyIdleSec
 	}
 
-	// Reconcile HTTP listener.
 	needHTTPRebind := s.cfg.HTTPEnabled != cfg.HTTPEnabled || s.cfg.HTTPListenAddr != cfg.HTTPListenAddr
+	needSOCKSRebind := s.cfg.SOCKS5Enabled != cfg.SOCKS5Enabled || s.cfg.SOCKS5ListenAddr != cfg.SOCKS5ListenAddr
+
+	// Prepare new listeners first so bind failures never leave partial listener/config drift.
+	var newHTTPLn, newSOCKSLn net.Listener
+	var err error
+	if needHTTPRebind && cfg.HTTPEnabled {
+		if s.httpLn != nil && s.cfg.HTTPListenAddr == cfg.HTTPListenAddr {
+			// Same address; keep existing listener.
+			needHTTPRebind = false
+		} else {
+			newHTTPLn, err = net.Listen("tcp", cfg.HTTPListenAddr)
+			if err != nil {
+				return fmt.Errorf("egressproxy listen http %s: %w", cfg.HTTPListenAddr, err)
+			}
+		}
+	}
+	if needSOCKSRebind && cfg.SOCKS5Enabled {
+		if s.socksLn != nil && s.cfg.SOCKS5ListenAddr == cfg.SOCKS5ListenAddr {
+			needSOCKSRebind = false
+		} else {
+			newSOCKSLn, err = net.Listen("tcp", cfg.SOCKS5ListenAddr)
+			if err != nil {
+				if newHTTPLn != nil {
+					_ = newHTTPLn.Close()
+				}
+				return fmt.Errorf("egressproxy listen socks5 %s: %w", cfg.SOCKS5ListenAddr, err)
+			}
+		}
+	}
+
 	if needHTTPRebind {
 		if s.cancelHTTP != nil {
 			s.cancelHTTP()
@@ -116,20 +152,14 @@ func (s *Server) ApplyConfig(parentCtx context.Context, cfg netmodel.ManagedProx
 			_ = s.httpLn.Close()
 			s.httpLn = nil
 		}
-		if cfg.HTTPEnabled {
-			ln, err := net.Listen("tcp", cfg.HTTPListenAddr)
-			if err != nil {
-				return fmt.Errorf("egressproxy listen http %s: %w", cfg.HTTPListenAddr, err)
-			}
+		if newHTTPLn != nil {
 			lctx, cancel := context.WithCancel(parentCtx)
-			s.httpLn = ln
+			s.httpLn = newHTTPLn
 			s.cancelHTTP = cancel
-			go s.serveHTTPProxy(lctx, ln)
+			go s.serveHTTPProxy(lctx, newHTTPLn)
 		}
 	}
 
-	// Reconcile SOCKS5 listener.
-	needSOCKSRebind := s.cfg.SOCKS5Enabled != cfg.SOCKS5Enabled || s.cfg.SOCKS5ListenAddr != cfg.SOCKS5ListenAddr
 	if needSOCKSRebind {
 		if s.cancelSOCKS != nil {
 			s.cancelSOCKS()
@@ -139,15 +169,11 @@ func (s *Server) ApplyConfig(parentCtx context.Context, cfg netmodel.ManagedProx
 			_ = s.socksLn.Close()
 			s.socksLn = nil
 		}
-		if cfg.SOCKS5Enabled {
-			ln, err := net.Listen("tcp", cfg.SOCKS5ListenAddr)
-			if err != nil {
-				return fmt.Errorf("egressproxy listen socks5 %s: %w", cfg.SOCKS5ListenAddr, err)
-			}
+		if newSOCKSLn != nil {
 			lctx, cancel := context.WithCancel(parentCtx)
-			s.socksLn = ln
+			s.socksLn = newSOCKSLn
 			s.cancelSOCKS = cancel
-			go s.serveSOCKS5(lctx, ln)
+			go s.serveSOCKS5(lctx, newSOCKSLn)
 		}
 	}
 
@@ -155,10 +181,21 @@ func (s *Server) ApplyConfig(parentCtx context.Context, cfg netmodel.ManagedProx
 	return nil
 }
 
-// Close shuts down both proxy listeners cleanly.
+func (s *Server) trackConn(c net.Conn) {
+	s.mu.Lock()
+	s.activeConns[c] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *Server) untrackConn(c net.Conn) {
+	s.mu.Lock()
+	delete(s.activeConns, c)
+	s.mu.Unlock()
+}
+
+// Close shuts down both proxy listeners and terminates active proxied connections cleanly.
 func (s *Server) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.cancelHTTP != nil {
 		s.cancelHTTP()
 		s.cancelHTTP = nil
@@ -175,6 +212,16 @@ func (s *Server) Close() error {
 	if s.socksLn != nil {
 		err = errors.Join(err, s.socksLn.Close())
 		s.socksLn = nil
+	}
+	conns := make([]net.Conn, 0, len(s.activeConns))
+	for c := range s.activeConns {
+		conns = append(conns, c)
+	}
+	s.activeConns = make(map[net.Conn]struct{})
+	s.mu.Unlock()
+
+	for _, c := range conns {
+		_ = c.Close()
 	}
 	return err
 }
@@ -234,8 +281,9 @@ func (s *Server) recordAudit(kind, actor, sourceIP, proto, target, action, reaso
 	})
 }
 
-// resolveAndAuthorize resolves host ONCE (preventing DNS rebinding), enforces cloud metadata/SSRF checks,
-// runs the zero-trust Authorizer, and enforces the RFC 1918 / CGNAT / ULA private escape guard.
+// resolveAndAuthorize authenticates FIRST (preventing unauthenticated DNS/SSRF oracles and allowing
+// connector-private targets), then resolves host ONCE (preventing DNS rebinding), enforces cloud metadata/SSRF
+// checks, runs full IP-based resource authorization, and enforces the RFC 1918 / CGNAT / ULA private escape guard.
 func (s *Server) resolveAndAuthorize(
 	ctx context.Context,
 	cred Credential,
@@ -243,11 +291,38 @@ func (s *Server) resolveAndAuthorize(
 	port uint16,
 	sourceIP string,
 ) (Decision, []netip.Addr, error) {
+	if s.auth == nil {
+		return Decision{Authenticated: false, Allowed: false, Reason: "代理鉴权引擎未就绪"}, nil, nil
+	}
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if host == "" || port == 0 {
+		// Still authenticate first to avoid leaking target validation state to unauthenticated callers.
+		if pa, ok := s.auth.(PreAuthenticator); ok {
+			actor, authed, reason, err := pa.Authenticate(ctx, cred, sourceIP)
+			if err != nil {
+				return Decision{}, nil, err
+			}
+			if !authed {
+				return Decision{Authenticated: false, Allowed: false, Actor: actor, Reason: reason}, nil, nil
+			}
+		}
 		return Decision{Authenticated: true, Allowed: false, Reason: "无效的目标主机或端口"}, nil, nil
 	}
 
+	// Phase 1: Authenticate & check connector-tunnel match BEFORE performing any host DNS lookup.
+	dec, err := s.auth.Authorize(ctx, cred, host, port, nil, sourceIP)
+	if err != nil {
+		return Decision{}, nil, err
+	}
+	if !dec.Authenticated {
+		return dec, nil, nil
+	}
+	// If matched to an authorized zero-trust connector tunnel, the connector performs local resolution/SSRF checks.
+	if dec.Allowed && dec.ViaConnectorID != "" {
+		return dec, nil, nil
+	}
+
+	// Phase 2: Single-shot DNS resolution (authenticated callers only).
 	var resolved []netip.Addr
 	if ip, err := netip.ParseAddr(host); err == nil {
 		resolved = []netip.Addr{ip.Unmap()}
@@ -256,31 +331,32 @@ func (s *Server) resolveAndAuthorize(
 		ips, err := net.DefaultResolver.LookupNetIP(lookupCtx, "ip", host)
 		cancel()
 		if err != nil || len(ips) == 0 {
-			return Decision{Authenticated: true, Allowed: false, Reason: "目标域名解析失败"}, nil, nil
+			return Decision{Authenticated: true, Allowed: false, Actor: dec.Actor, Reason: "目标域名解析失败"}, nil, nil
 		}
 		for _, raw := range ips {
 			resolved = append(resolved, raw.Unmap())
 		}
 	}
 
-	// Hard SSRF block: cloud metadata / link-local / multicast / unspecified are NEVER dialable via proxy.
+	// Hard SSRF block: cloud metadata / link-local / multicast / unspecified / loopback are NEVER dialable directly.
 	for _, ip := range resolved {
 		if !netmodel.IsSafeEdgeTargetIP(ip, false) {
 			return Decision{
 				Authenticated: true,
 				Allowed:       false,
-				Actor:         cred.Username,
-				Reason:        fmt.Sprintf("安全拦截：禁止通过代理访问环回、链路本地或云元数据地址 (%s)", ip),
+				Actor:         dec.Actor,
+				Reason:        "安全拦截：禁止通过代理访问环回、链路本地或云元数据地址",
 			}, resolved, nil
 		}
 	}
 
-	if s.auth == nil {
-		return Decision{Authenticated: false, Allowed: false, Reason: "代理鉴权引擎未就绪"}, resolved, nil
-	}
-	dec, err := s.auth.Authorize(ctx, cred, host, port, resolved, sourceIP)
-	if err != nil {
-		return Decision{}, resolved, err
+	// Phase 3: Re-evaluate with resolved IPs so IP-based private resource grants can match.
+	if !dec.Allowed || !dec.AllowPrivate {
+		ipDec, err := s.auth.Authorize(ctx, cred, host, port, resolved, sourceIP)
+		if err != nil {
+			return Decision{}, resolved, err
+		}
+		dec = ipDec
 	}
 	if !dec.Authenticated || !dec.Allowed {
 		return dec, resolved, nil
@@ -292,7 +368,7 @@ func (s *Server) resolveAndAuthorize(
 		for _, ip := range resolved {
 			if IsPrivateOrReservedIP(ip) {
 				dec.Allowed = false
-				dec.Reason = fmt.Sprintf("策略拒绝：未命中已授权内网资源，禁止经公网出口逃逸至私网地址 (%s)", ip)
+				dec.Reason = "策略拒绝：未命中已授权内网资源，禁止经公网出口逃逸至私网地址"
 				return dec, resolved, nil
 			}
 		}
@@ -327,8 +403,8 @@ func (s *Server) dialTarget(ctx context.Context, dec Decision, resolved []netip.
 	return nil, errors.New("no dialable resolved IP")
 }
 
-// IsPrivateOrReservedIP returns true for RFC 1918, CGNAT (100.64/10), loopback, link-local,
-// IPv6 ULA (fc00::/7), multicast, unspecified, broadcast, and cloud metadata addresses.
+// IsPrivateOrReservedIP returns true for RFC 1918, CGNAT (100.64/10), 0.0.0.0/8, 240.0.0.0/4,
+// loopback, link-local, IPv6 ULA (fc00::/7), NAT64 (64:ff9b::/96), multicast, unspecified, broadcast, and cloud IMDS.
 func IsPrivateOrReservedIP(ip netip.Addr) bool {
 	if !ip.IsValid() {
 		return true
@@ -338,19 +414,16 @@ func IsPrivateOrReservedIP(ip netip.Addr) bool {
 		ip.IsMulticast() || ip.IsUnspecified() {
 		return true
 	}
-	if ip.Is4() {
-		if cgnatPrefix.Contains(ip) || alibabaMetaPrefix.Contains(ip) || ip == broadcastIPv4 {
-			return true
-		}
+	if !netmodel.IsSafeEdgeTargetIP(ip, false) {
+		return true
+	}
+	if ip.Is4() && cgnatPrefix.Contains(ip) {
+		return true
 	}
 	return false
 }
 
-var (
-	cgnatPrefix       = netip.MustParsePrefix("100.64.0.0/10")
-	alibabaMetaPrefix = netip.MustParsePrefix("100.100.100.200/32")
-	broadcastIPv4     = netip.AddrFrom4([4]byte{255, 255, 255, 255})
-)
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 func remoteIPString(addr net.Addr) string {
 	if addr == nil {

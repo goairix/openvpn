@@ -33,8 +33,10 @@ import (
 )
 
 // ProvideNetworkRepository constructs the network persistence repository.
-func ProvideNetworkRepository(committer *uow.PolicyCommitter, mgmt *legacyapp.Service) *netrepo.Repository {
-	return netrepo.NewRepository(committer, mgmt)
+func ProvideNetworkRepository(committer *uow.PolicyCommitter, mgmt *legacyapp.Service, db *store.Store) *netrepo.Repository {
+	repo := netrepo.NewRepository(committer, mgmt)
+	repo.SetTokenLookup(db)
+	return repo
 }
 
 // ProvideNetworkConfigRepository binds *netrepo.Repository to NetworkConfigRepository.

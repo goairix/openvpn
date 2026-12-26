@@ -55,9 +55,11 @@ type AdminApp struct {
 	SyslogDispatcher      *syslog.Dispatcher
 	Notifier              *notify.Dispatcher
 	EdgeMux               *netapp.EdgeMuxService
+	EdgeTunnel            *netapp.EdgeTunnelService
 	RevTunnelHub          *revtunnel.Hub
 	ManagedProxy          *netapp.ManagedProxyService
 	ManagedProxyServer    *egressproxy.Server
+	SDWAN                 *netapp.SDWANService
 	MetricsToken          string
 	MetricsListener       provider.MetricsListener
 	owner                 *provider.Lifetime
@@ -85,9 +87,11 @@ func NewAdminApp(
 	syslogDisp *syslog.Dispatcher,
 	notifier *notify.Dispatcher,
 	edgeMux *netapp.EdgeMuxService,
+	edgeTunnel *netapp.EdgeTunnelService,
 	revHub *revtunnel.Hub,
 	managedProxy *netapp.ManagedProxyService,
 	managedProxySrv *egressproxy.Server,
+	sdwan *netapp.SDWANService,
 	metricsToken provider.MetricsToken,
 	metricsListener provider.MetricsListener,
 	owner *provider.Lifetime,
@@ -113,9 +117,11 @@ func NewAdminApp(
 		SyslogDispatcher:      syslogDisp,
 		Notifier:              notifier,
 		EdgeMux:               edgeMux,
+		EdgeTunnel:            edgeTunnel,
 		RevTunnelHub:          revHub,
 		ManagedProxy:          managedProxy,
 		ManagedProxyServer:    managedProxySrv,
+		SDWAN:                 sdwan,
 		MetricsToken:          string(metricsToken),
 		MetricsListener:       metricsListener,
 		owner:                 owner,
@@ -288,6 +294,9 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		KeyPath:     a.Config.KeyPath,
 		MetricsAddr: a.Config.MetricsAddr,
 	}
+	if a.EdgeMux != nil && a.EdgeTunnel != nil {
+		a.EdgeMux.SetConnectorSyncHook(a.EdgeTunnel.SyncConnectorTargets)
+	}
 	var activeSNIMux *snimux.Mux
 	if a.Config.EnableSNIMux && a.Config.CertPath != "" && a.EdgeMux != nil {
 		sniCfg, _ := a.EdgeMux.ReadConfig(runCtx)
@@ -303,6 +312,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 			MaxHelloBytes:    sniCfg.MaxHelloBytes,
 		}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, connDialer))
 		applyLocal := func(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPassthroughRoute) {
+			activeSNIMux.UpdateConfig(time.Duration(cfg.HandshakeTimeoutSec)*time.Second, cfg.MaxHelloBytes)
 			activeSNIMux.SetEnabled(cfg.Enabled && cfg.DeployMode == netmodel.SNIDeployUnified)
 			activeSNIMux.UpdateRoutes(snimux.CompileTargets(cfg, routes))
 		}

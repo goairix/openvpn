@@ -129,6 +129,9 @@ func (e *ExitProfile) NormalizeAndValidate() error {
 	if e.RouteTableID != 0 && (e.RouteTableID < MinExitTableID || e.RouteTableID > MaxExitTableID) {
 		return sharederr.ErrValidation.WithMessage(fmt.Sprintf("策略路由表号须在 %d–%d 之间", MinExitTableID, MaxExitTableID))
 	}
+	if e.FWMark == 0x1ff {
+		return sharederr.ErrValidation.WithMessage("FWMark 0x1ff 为内置阻断保留标记，请使用其他值或留空自动分配")
+	}
 	if e.Priority <= 0 {
 		e.Priority = 100
 	}
@@ -258,20 +261,58 @@ func (r *EgressRouteRule) NormalizeAndValidate() error {
 	return nil
 }
 
-// IsPrivateOrReservedPrefix reports whether p overlaps RFC 1918, CGNAT, loopback, link-local, or ULA space.
+// IsPrivateOrReservedPrefix reports whether p overlaps any RFC 1918, CGNAT, loopback,
+// link-local, unspecified, reserved, NAT64, multicast, or ULA range (including supernets covering them).
 func IsPrivateOrReservedPrefix(p netip.Prefix) bool {
 	if !p.IsValid() {
 		return true
 	}
-	addr := p.Masked().Addr().Unmap()
-	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
-		return true
+	p = p.Masked()
+	if p.Addr().Is4In6() {
+		v4 := p.Addr().Unmap()
+		bits := p.Bits() - 96
+		if bits < 0 {
+			return true
+		}
+		p = netip.PrefixFrom(v4, bits).Masked()
 	}
-	if addr.Is4() && netip.MustParsePrefix("100.64.0.0/10").Overlaps(p) {
-		return true
+	if p.Addr().Is4() {
+		for _, r := range reservedIPv4Prefixes {
+			if r.Overlaps(p) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range reservedIPv6Prefixes {
+		if r.Overlaps(p) {
+			return true
+		}
 	}
 	return false
 }
+
+var (
+	reservedIPv4Prefixes = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("169.254.0.0/16"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+		netip.MustParsePrefix("224.0.0.0/4"),
+		netip.MustParsePrefix("240.0.0.0/4"),
+	}
+	reservedIPv6Prefixes = []netip.Prefix{
+		netip.MustParsePrefix("::/128"),
+		netip.MustParsePrefix("::1/128"),
+		netip.MustParsePrefix("64:ff9b::/96"),
+		netip.MustParsePrefix("fc00::/7"),
+		netip.MustParsePrefix("fe80::/10"),
+		netip.MustParsePrefix("ff00::/8"),
+	}
+)
 
 // SLAPolicy configures active link probing thresholds and hysteresis cooldown for smart failover.
 type SLAPolicy struct {

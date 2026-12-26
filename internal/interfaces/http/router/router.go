@@ -490,7 +490,9 @@ func New(d Deps) http.Handler {
 		route("PUT /api/edge/proxy/config", func(w http.ResponseWriter, r *http.Request) {
 			d.ManagedProxyHandler.SaveConfig(w, r, middleware.Principal(r).ID)
 		})
-		route("GET /api/me/proxy", d.ManagedProxyHandler.PersonalInfo)
+		route("GET /api/me/proxy", func(w http.ResponseWriter, r *http.Request) {
+			d.ManagedProxyHandler.PersonalInfo(w, r, middleware.Principal(r).ID)
+		})
 	}
 	if d.SDWANHandler != nil {
 		route("GET /api/sdwan/mesh", d.SDWANHandler.ReadMesh)
@@ -819,6 +821,18 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))
 
 	var root http.Handler = middleware.SecurityHeaders(middleware.RealmGuard(mux))
+
+	// Edge tunnel L7 PublicHost routing runs inside ZTNA so ZTNA apps ALWAYS take precedence.
+	if d.EdgeTunnelHandler != nil {
+		base := root
+		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d.EdgeTunnelHandler.TryServePublicHost(w, r, d.Authenticator, d.BearerAuthenticator, clientIP(r)) {
+				return
+			}
+			base.ServeHTTP(w, r)
+		})
+	}
+
 	if d.ZTNAHandler != nil {
 		ztnaMux := http.NewServeMux()
 		ztnaMux.HandleFunc("/ztna/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -834,16 +848,6 @@ func New(d Deps) http.Handler {
 			}
 			if strings.HasPrefix(r.URL.Path, "/ztna/") {
 				ztnaMux.ServeHTTP(w, r)
-				return
-			}
-			base.ServeHTTP(w, r)
-		})
-	}
-
-	if d.EdgeTunnelHandler != nil {
-		base := root
-		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if d.EdgeTunnelHandler.TryServePublicHost(w, r, clientIP(r)) {
 				return
 			}
 			base.ServeHTTP(w, r)

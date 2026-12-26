@@ -103,9 +103,9 @@ func Permitted(user idmodel.User, pattern string) bool {
 		return user.Can(idmodel.ModuleWireGuard)
 	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
 		return user.Can(idmodel.ModuleSessions)
-	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/dns-logs", "GET /api/anomalies",
-		"GET /api/edge/access-logs",
-		"GET /api/sdwan/sla/quality", "GET /api/sdwan/sla/events":
+	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/dns-logs", "GET /api/anomalies":
+		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAudit)
+	case "GET /api/edge/access-logs", "GET /api/sdwan/sla/quality", "GET /api/sdwan/sla/events":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAudit) || user.Can(idmodel.ModuleVPN)
 	case "POST /api/anomalies/{id}/resolve":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAccounts)
@@ -168,7 +168,9 @@ func MutationLockExempt(pattern string) bool {
 		"POST /api/fqdn/refresh",
 		"POST /api/gateways/{id}/test",
 		"POST /api/syslog/test",
-		"POST /api/config/preview":
+		"POST /api/config/preview",
+		"POST /api/edge/sni-mux/test",
+		"POST /api/sdwan/pbr/simulate":
 		return true
 	default:
 		return false

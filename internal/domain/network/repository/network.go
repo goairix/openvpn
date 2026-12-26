@@ -47,6 +47,10 @@ type NetworkConfigRepository interface {
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)
+	CanUserUseExitNode(ctx context.Context, userID string) (bool, error)
+	UserMatchesSubjects(ctx context.Context, userID string, users, departments, groups []string) (bool, error)
+	HasPublicHostConflict(ctx context.Context, host string) (string, error)
+	HasResource(ctx context.Context, resourceID string) (bool, error)
 	RecordAudit(ctx context.Context, actor, action string) error
 }
 

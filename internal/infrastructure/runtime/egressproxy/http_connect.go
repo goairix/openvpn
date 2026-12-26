@@ -27,7 +27,11 @@ func (s *Server) serveHTTPProxy(ctx context.Context, ln net.Listener) {
 }
 
 func (s *Server) handleHTTPConn(ctx context.Context, conn net.Conn) {
-	defer conn.Close()
+	s.trackConn(conn)
+	defer func() {
+		s.untrackConn(conn)
+		_ = conn.Close()
+	}()
 	srcIP := remoteIPString(conn.RemoteAddr())
 
 	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
@@ -81,27 +85,72 @@ func (s *Server) handleHTTPConn(ctx context.Context, conn net.Conn) {
 		s.recordAudit(netmodel.EdgeLogKindProxyHTTP, dec.Actor, srcIP, "HTTP "+req.Method, targetLabel, "deny", "dial failed: "+err.Error(), 0, 0)
 		return
 	}
-	defer upstream.Close()
+	s.trackConn(upstream)
+	defer func() {
+		s.untrackConn(upstream)
+		_ = upstream.Close()
+	}()
 
 	_, idleTimeout := s.currentLimits()
 	if req.Method == http.MethodConnect {
 		if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 			return
 		}
-		inB, outB := bridgeCounting(conn, upstream, idleTimeout)
+		// Wrap conn with br so any pipelined bytes buffered in bufio.Reader are preserved.
+		clientConn := &bufferedConn{Conn: conn, br: br}
+		inB, outB := bridgeCounting(clientConn, upstream, idleTimeout)
 		s.recordAudit(netmodel.EdgeLogKindProxyHTTP, dec.Actor, srcIP, "HTTP CONNECT", targetLabel, "allow", dec.Reason, inB, outB)
 		return
 	}
 
-	// Plain HTTP forward proxy request: strip hop-by-hop Proxy-Authorization and forward over verified upstream.
+	// Plain HTTP forward proxy: enforce single-request Connection: close so keep-alive connections
+	// can NEVER leak Proxy-Authorization headers or bypass target validation on subsequent requests.
 	req.Header.Del("Proxy-Authorization")
 	req.Header.Del("Proxy-Connection")
+	req.Header.Set("Connection", "close")
+	req.Close = true
 	req.RequestURI = ""
-	if err := req.Write(upstream); err != nil {
+	if idleTimeout > 0 {
+		_ = upstream.SetDeadline(time.Now().Add(idleTimeout))
+		_ = conn.SetDeadline(time.Now().Add(idleTimeout))
+	}
+	reqCounter := &countingWriter{w: upstream}
+	if err := req.Write(reqCounter); err != nil {
 		return
 	}
-	inB, outB := bridgeCounting(conn, upstream, idleTimeout)
-	s.recordAudit(netmodel.EdgeLogKindProxyHTTP, dec.Actor, srcIP, "HTTP "+req.Method, targetLabel, "allow", dec.Reason, inB, outB)
+	resp, err := http.ReadResponse(bufio.NewReaderSize(upstream, 16*1024), req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	resp.Close = true
+	resp.Header.Set("Connection", "close")
+	respCounter := &countingWriter{w: conn}
+	_ = resp.Write(respCounter)
+	s.recordAudit(netmodel.EdgeLogKindProxyHTTP, dec.Actor, srcIP, "HTTP "+req.Method, targetLabel, "allow", dec.Reason, reqCounter.n, respCounter.n)
+}
+
+type bufferedConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) {
+	if c.br != nil && c.br.Buffered() > 0 {
+		return c.br.Read(p)
+	}
+	return c.Conn.Read(p)
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 func parseProxyBasicAuth(header string) (Credential, bool) {
@@ -130,7 +179,7 @@ func extractHTTPTarget(req *http.Request) (string, uint16, error) {
 	}
 	host, portStr, err := net.SplitHostPort(rawHost)
 	if err != nil {
-		host = rawHost
+		host = strings.Trim(rawHost, "[]")
 		if req.Method == http.MethodConnect {
 			portStr = "443"
 		} else if req.URL != nil && strings.EqualFold(req.URL.Scheme, "https") {

@@ -215,7 +215,8 @@ func ValidateSafeHostPort(target string, allowLoopback bool) error {
 	return nil
 }
 
-// IsSafeEdgeTargetIP rejects unspecified, link-local (including 169.254.169.254 metadata),
+// IsSafeEdgeTargetIP rejects unspecified, 0.0.0.0/8, 240.0.0.0/4, link-local (including 169.254.169.254),
+// cloud IMDS (100.100.100.200/32, fd00:ec2::254/128), NAT64 well-known prefix (64:ff9b::/96),
 // multicast, and optionally loopback addresses.
 func IsSafeEdgeTargetIP(ip netip.Addr, allowLoopback bool) bool {
 	if !ip.IsValid() {
@@ -228,15 +229,36 @@ func IsSafeEdgeTargetIP(ip netip.Addr, allowLoopback bool) bool {
 	if ip.IsLoopback() && !allowLoopback {
 		return false
 	}
-	// Block IPv4 broadcast 255.255.255.255 and Alibaba/AWS/GCP metadata prefixes explicitly.
-	if ip.Is4() && ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
-		return false
-	}
-	if ip.Is4() && netip.MustParsePrefix("100.100.100.200/32").Contains(ip) {
-		return false
+	if ip.Is4() {
+		if ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			return false
+		}
+		for _, blocked := range blockedEdgeIPv4Prefixes {
+			if blocked.Contains(ip) {
+				return false
+			}
+		}
+	} else {
+		for _, blocked := range blockedEdgeIPv6Prefixes {
+			if blocked.Contains(ip) {
+				return false
+			}
+		}
 	}
 	return true
 }
+
+var (
+	blockedEdgeIPv4Prefixes = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("100.100.100.200/32"), // Alibaba Cloud IMDS
+		netip.MustParsePrefix("240.0.0.0/4"),        // Reserved / broadcast
+	}
+	blockedEdgeIPv6Prefixes = []netip.Prefix{
+		netip.MustParsePrefix("fd00:ec2::254/128"), // AWS EC2 IPv6 IMDS
+		netip.MustParsePrefix("64:ff9b::/96"),      // NAT64 well-known prefix
+	}
+)
 
 func validateLoopbackHostPort(target string) error {
 	host, portStr, err := net.SplitHostPort(strings.TrimSpace(target))

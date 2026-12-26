@@ -42,6 +42,21 @@ func TestSDWANModelsValidation(t *testing.T) {
 		t.Fatal("expected CGNAT CIDR in egress PBR rule to be rejected")
 	}
 
+	// Supernets covering private/reserved prefixes must also be rejected.
+	for _, supernet := range []string{"8.0.0.0/5", "128.0.0.0/1", "192.0.0.0/8", "f800::/5"} {
+		badSuper := badPriv
+		badSuper.MatchValues = []string{supernet}
+		if err := badSuper.NormalizeAndValidate(); err == nil {
+			t.Fatalf("expected private-covering supernet %s to be rejected", supernet)
+		}
+	}
+
+	// Reserved block FWMark 0x1ff must be rejected.
+	badMark := ExitProfile{Name: "BadMark", FWMark: 0x1ff}
+	if err := badMark.NormalizeAndValidate(); err == nil {
+		t.Fatal("expected FWMark 0x1ff to be rejected")
+	}
+
 	goodDomain := EgressRouteRule{
 		Name:          "AI SaaS",
 		Priority:      10,

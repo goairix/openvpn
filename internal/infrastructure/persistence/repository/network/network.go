@@ -6,7 +6,11 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"strings"
+	"time"
 
+	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
+	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepo "github.com/goairix/openvpn/internal/domain/network/repository"
 	"github.com/goairix/openvpn/internal/domain/shared/valueobject"
@@ -19,10 +23,16 @@ type AuditRecorder interface {
 	Record(ctx context.Context, actor, action string) error
 }
 
+// APITokenLookup resolves Service Account tokens for module authorization inside transactions.
+type APITokenLookup interface {
+	GetAPITokenByID(ctx context.Context, id string) (authmodel.APIToken, bool, error)
+}
+
 // Repository implements both NetworkConfigRepository and SiteRepository over PolicyCommitter.
 type Repository struct {
 	committer *uow.PolicyCommitter
 	recorder  AuditRecorder
+	tokens    APITokenLookup
 }
 
 var (
@@ -36,6 +46,11 @@ func NewRepository(committer *uow.PolicyCommitter, recorder AuditRecorder) *Repo
 		committer: committer,
 		recorder:  recorder,
 	}
+}
+
+// SetTokenLookup attaches a Service Account token lookup so CanManageModule honors gax_sa_* principals.
+func (r *Repository) SetTokenLookup(lookup APITokenLookup) {
+	r.tokens = lookup
 }
 
 func (r *Repository) ReadOpenVPN(ctx context.Context) (*netmodel.OpenVPNConfig, error) {
@@ -346,8 +361,13 @@ func (r *Repository) SaveSNIMux(ctx context.Context, cfg netmodel.SNIMuxConfig) 
 	if !ok {
 		return errors.New("network.Repository.SaveSNIMux must be called inside WithinPolicyTx")
 	}
-	if !cfg.Enabled && cfg.LocalWSTunnelAddr == "" && cfg.LocalOpenVPNAddr == "" &&
-		(cfg.DeployMode == "" || cfg.DeployMode == netmodel.SNIDeployUnified) {
+	isDefault := !cfg.Enabled &&
+		cfg.LocalWSTunnelAddr == "" &&
+		cfg.LocalOpenVPNAddr == "" &&
+		(cfg.DeployMode == "" || cfg.DeployMode == netmodel.SNIDeployUnified) &&
+		(cfg.HandshakeTimeoutSec == 0 || cfg.HandshakeTimeoutSec == netmodel.DefaultSNIHandshakeTimeoutSec) &&
+		(cfg.MaxHelloBytes == 0 || cfg.MaxHelloBytes == netmodel.DefaultSNIMaxHelloBytes)
+	if isDefault {
 		state.SNIMux = nil
 		return nil
 	}
@@ -752,11 +772,114 @@ func (r *Repository) HasUnrevokedWireGuardDevices(ctx context.Context) (bool, er
 }
 
 func (r *Repository) CanManageModule(ctx context.Context, actorID, module string) (bool, error) {
+	if strings.HasPrefix(actorID, "sa:") && r.tokens != nil {
+		tokID := strings.TrimPrefix(actorID, "sa:")
+		tok, found, err := r.tokens.GetAPITokenByID(ctx, tokID)
+		if err != nil {
+			return false, err
+		}
+		if !found || tok.Kind != authmodel.TokenKindServiceAccount || tok.ReadOnly {
+			return false, nil
+		}
+		now := time.Now().UTC()
+		if tok.RevokedAt != nil && !tok.RevokedAt.IsZero() {
+			return false, nil
+		}
+		if tok.ExpiresAt != nil && !tok.ExpiresAt.IsZero() && now.After(*tok.ExpiresAt) {
+			return false, nil
+		}
+		return slices.Contains(tok.Modules, idmodel.Module(module)), nil
+	}
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {
 		return false, err
 	}
 	return state.User(actorID).Can(domain.Module(module)), nil
+}
+
+func (r *Repository) CanUserUseExitNode(ctx context.Context, userID string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	if state.ExitNode == nil || !state.ExitNode.Enabled {
+		return false, nil
+	}
+	return userMatchesStateSubjects(state, userID, state.ExitNode.AllowedUsers, state.ExitNode.AllowedDepartments, state.ExitNode.AllowedGroups), nil
+}
+
+func (r *Repository) UserMatchesSubjects(ctx context.Context, userID string, users, departments, groups []string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	return userMatchesStateSubjects(state, userID, users, departments, groups), nil
+}
+
+func userMatchesStateSubjects(state domain.State, userID string, users, departments, groups []string) bool {
+	if userID == "" {
+		return false
+	}
+	u := state.User(userID)
+	if u.ID == "" || !u.Enabled {
+		return false
+	}
+	if slices.Contains(users, u.ID) {
+		return true
+	}
+	mem := state.Memberships[u.ID]
+	for _, g := range mem.Groups {
+		if slices.Contains(groups, g) {
+			return true
+		}
+	}
+	if len(departments) > 0 {
+		for _, dept := range mem.Departments {
+			cur := dept
+			seen := make(map[string]bool)
+			for cur != "" && !seen[cur] {
+				seen[cur] = true
+				if slices.Contains(departments, cur) {
+					return true
+				}
+				cur = state.DepartmentParents[cur]
+			}
+		}
+	}
+	return false
+}
+
+func (r *Repository) HasPublicHostConflict(ctx context.Context, host string) (string, error) {
+	host = netmodel.NormalizeSNIHost(host)
+	if host == "" {
+		return "", nil
+	}
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, app := range state.ZTNAApps {
+		if app.PublicHost != "" && strings.EqualFold(netmodel.NormalizeSNIHost(app.PublicHost), host) {
+			return "ZTNA 应用 (" + app.Name + ")", nil
+		}
+	}
+	for _, rt := range state.TLSPassthroughRoutes {
+		if rt.SNIHost != "" && strings.EqualFold(netmodel.NormalizeSNIHost(rt.SNIHost), host) {
+			return "443 SNI 透传路由 (" + rt.Name + ")", nil
+		}
+	}
+	return "", nil
+}
+
+func (r *Repository) HasResource(ctx context.Context, resourceID string) (bool, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return false, err
+	}
+	if len(state.Resources[resourceID]) > 0 || len(state.ResourceDomains[resourceID]) > 0 {
+		return true, nil
+	}
+	return false, nil
 }
 
 func (r *Repository) RecordAudit(ctx context.Context, actor, action string) error {

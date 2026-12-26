@@ -16,14 +16,18 @@ import (
 // EdgeMuxReloadHook is invoked after SNI mux settings or routes commit so local unified 443 listeners hot-reload.
 type EdgeMuxReloadHook func(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPassthroughRoute)
 
+// EdgeConnectorSyncHook pushes refreshed local target allowlists to affected online edge connectors.
+type EdgeConnectorSyncHook func(ctx context.Context, connectorID string)
+
 // EdgeMuxService manages port-443 TLS SNI multiplexer configuration and passthrough routes.
 type EdgeMuxService struct {
 	configs netrepo.NetworkConfigRepository
 	uow     sharedport.PolicyUnitOfWork
 	ids     sharedport.IDGenerator
 
-	hookMu   sync.RWMutex
-	onChange EdgeMuxReloadHook
+	hookMu          sync.RWMutex
+	onChange        EdgeMuxReloadHook
+	onConnectorSync EdgeConnectorSyncHook
 }
 
 // NewEdgeMuxService constructs an EdgeMuxService.
@@ -40,6 +44,30 @@ func (s *EdgeMuxService) SetReloadHook(fn EdgeMuxReloadHook) {
 	s.hookMu.Lock()
 	s.onChange = fn
 	s.hookMu.Unlock()
+}
+
+// SetConnectorSyncHook registers a callback to push updated allowlists to online edge connectors.
+func (s *EdgeMuxService) SetConnectorSyncHook(fn EdgeConnectorSyncHook) {
+	s.hookMu.Lock()
+	s.onConnectorSync = fn
+	s.hookMu.Unlock()
+}
+
+func (s *EdgeMuxService) notifyConnectorSync(ctx context.Context, ids ...string) {
+	s.hookMu.RLock()
+	fn := s.onConnectorSync
+	s.hookMu.RUnlock()
+	if fn == nil {
+		return
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		fn(ctx, id)
+	}
 }
 
 func (s *EdgeMuxService) notifyReload(ctx context.Context) {
@@ -100,6 +128,7 @@ func (s *EdgeMuxService) SaveRoute(ctx context.Context, actorID string, route ne
 		return netmodel.TLSPassthroughRoute{}, err
 	}
 	var saved netmodel.TLSPassthroughRoute
+	var prevConnectorID string
 	err := s.uow.WithinPolicyTx(ctx, actorID, "edge_sni_route.save host="+route.SNIHost, func(txCtx context.Context) error {
 		allowed, err := s.configs.CanManageModule(txCtx, actorID, "vpn")
 		if err != nil {
@@ -113,7 +142,11 @@ func (s *EdgeMuxService) SaveRoute(ctx context.Context, actorID string, route ne
 			return err
 		}
 		for _, item := range existing {
-			if item.ID != route.ID && strings.EqualFold(item.SNIHost, route.SNIHost) {
+			if item.ID == route.ID {
+				prevConnectorID = item.ConnectorID
+				continue
+			}
+			if strings.EqualFold(item.SNIHost, route.SNIHost) {
 				return sharederr.ErrConflict.WithMessage("已存在相同 SNI 域名的透传路由: " + route.SNIHost)
 			}
 		}
@@ -131,6 +164,7 @@ func (s *EdgeMuxService) SaveRoute(ctx context.Context, actorID string, route ne
 		return netmodel.TLSPassthroughRoute{}, wrapNetworkTxError(err)
 	}
 	s.notifyReload(ctx)
+	s.notifyConnectorSync(ctx, prevConnectorID, saved.ConnectorID)
 	return saved, nil
 }
 
@@ -140,6 +174,7 @@ func (s *EdgeMuxService) DeleteRoute(ctx context.Context, actorID, id string) er
 	if id == "" {
 		return sharederr.ErrValidation.WithMessage("缺少路由 ID")
 	}
+	var prevConnectorID string
 	err := s.uow.WithinPolicyTx(ctx, actorID, "edge_sni_route.delete id="+id, func(txCtx context.Context) error {
 		allowed, err := s.configs.CanManageModule(txCtx, actorID, "vpn")
 		if err != nil {
@@ -148,12 +183,21 @@ func (s *EdgeMuxService) DeleteRoute(ctx context.Context, actorID, id string) er
 		if !allowed {
 			return neterr.ErrForbidden
 		}
+		if existing, err := s.configs.ListSNIRoutes(txCtx); err == nil {
+			for _, item := range existing {
+				if item.ID == id {
+					prevConnectorID = item.ConnectorID
+					break
+				}
+			}
+		}
 		return s.configs.DeleteSNIRoute(txCtx, id)
 	})
 	if err != nil {
 		return wrapNetworkTxError(err)
 	}
 	s.notifyReload(ctx)
+	s.notifyConnectorSync(ctx, prevConnectorID)
 	return nil
 }
 

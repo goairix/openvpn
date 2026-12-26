@@ -1,8 +1,10 @@
 package network
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -14,8 +16,10 @@ import (
 	"time"
 
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
+	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	"github.com/goairix/openvpn/internal/interfaces/http/dto/response/api"
+	"github.com/goairix/openvpn/internal/interfaces/http/middleware"
 )
 
 // WebSocketUpgrader abstracts RFC 6455 upgrade & hub registration so interfaces layer stays decoupled from infrastructure.
@@ -200,6 +204,13 @@ func (h *EdgeTunnelHandler) HandlePersonalForward(w http.ResponseWriter, r *http
 		http.Error(w, "forward engine unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// Defense-in-depth against CSWSH when authenticated by browser cookies instead of CLI Bearer token.
+	if r.Header.Get("Origin") != "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Authorization"))), "bearer ") {
+		if !middleware.ValidateSameOrigin(r) {
+			http.Error(w, "cross-origin websocket upgrade rejected", http.StatusForbidden)
+			return
+		}
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	svc, found, err := h.svc.GetService(r.Context(), id)
 	if err != nil {
@@ -255,9 +266,15 @@ func (h *EdgeTunnelHandler) HandlePersonalForward(w http.ResponseWriter, r *http
 	})
 }
 
-// TryServePublicHost checks if r.Host matches an L7 TunnelService PublicHost and serves controlled public
-// reverse proxying over the outbound connector tunnel. Returns true if the request was handled.
-func (h *EdgeTunnelHandler) TryServePublicHost(w http.ResponseWriter, r *http.Request, clientIP string) bool {
+// TryServePublicHost checks if r.Host matches an L7 TunnelService PublicHost and serves either
+// controlled public reverse proxying or zero-trust authenticated reverse proxying over the outbound connector tunnel.
+func (h *EdgeTunnelHandler) TryServePublicHost(
+	w http.ResponseWriter,
+	r *http.Request,
+	auth middleware.SessionAuthenticator,
+	bearer middleware.BearerAuthenticator,
+	clientIP string,
+) bool {
 	host := extractHostOnly(r.Host)
 	if host == "" {
 		return false
@@ -266,36 +283,75 @@ func (h *EdgeTunnelHandler) TryServePublicHost(w http.ResponseWriter, r *http.Re
 	if err != nil || !found || !svc.IsL7() {
 		return false
 	}
-	if svc.AccessMode != netmodel.TunnelAccessPublic {
+
+	actor := "public"
+	auditReason := "controlled public l7 tunnel"
+
+	switch svc.AccessMode {
+	case netmodel.TunnelAccessPublic:
+		dec, err := h.svc.EvaluatePublicAccess(r.Context(), svc, clientIP)
+		if err != nil {
+			http.Error(w, "tunnel evaluation failed", http.StatusInternalServerError)
+			return true
+		}
+		if !dec.Allowed {
+			status := http.StatusForbidden
+			if dec.RateLimited {
+				status = http.StatusTooManyRequests
+			}
+			h.svc.RecordAccessLog(r.Context(), netmodel.EdgeAccessLog{
+				Kind:     netmodel.EdgeLogKindTunnelL7,
+				Actor:    "public",
+				SourceIP: clientIP,
+				Protocol: svc.Protocol,
+				Target:   svc.PublicHost,
+				Action:   "deny",
+				Reason:   dec.Reason,
+			})
+			http.Error(w, dec.Reason, status)
+			return true
+		}
+	case netmodel.TunnelAccessZeroTrust:
+		userID, username, authed := authenticateL7TunnelRequest(r, auth, bearer, clientIP)
+		if !authed {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "请先登录门户或携带有效的个人 Bearer 令牌访问该零信任穿透应用", http.StatusUnauthorized)
+			return true
+		}
+		dec, err := h.svc.EvaluateZeroTrustAccess(r.Context(), svc, userID, clientIP)
+		if err != nil {
+			http.Error(w, "tunnel authorization failed", http.StatusInternalServerError)
+			return true
+		}
+		if !dec.Allowed {
+			h.svc.RecordAccessLog(r.Context(), netmodel.EdgeAccessLog{
+				Kind:     netmodel.EdgeLogKindTunnelL7,
+				Actor:    username,
+				SourceIP: clientIP,
+				Protocol: svc.Protocol,
+				Target:   svc.PublicHost,
+				Action:   "deny",
+				Reason:   dec.Reason,
+			})
+			http.Error(w, dec.Reason, http.StatusForbidden)
+			return true
+		}
+		actor = username
+		auditReason = "zero_trust l7 tunnel"
+	default:
 		return false
 	}
-	dec, err := h.svc.EvaluatePublicAccess(r.Context(), svc, clientIP)
-	if err != nil {
-		http.Error(w, "tunnel evaluation failed", http.StatusInternalServerError)
-		return true
-	}
-	if !dec.Allowed {
-		status := http.StatusForbidden
-		if dec.RateLimited {
-			status = http.StatusTooManyRequests
-		}
-		h.svc.RecordAccessLog(r.Context(), netmodel.EdgeAccessLog{
-			Kind:     netmodel.EdgeLogKindTunnelL7,
-			Actor:    "public",
-			SourceIP: clientIP,
-			Protocol: svc.Protocol,
-			Target:   svc.PublicHost,
-			Action:   "deny",
-			Reason:   dec.Reason,
-		})
-		http.Error(w, dec.Reason, status)
-		return true
-	}
+
 	if !h.acquireConn(svc) {
 		http.Error(w, "service max connections exceeded", http.StatusTooManyRequests)
 		return true
 	}
 	defer h.releaseConn(svc.ID)
+
+	// Relax per-request HTTP server timeouts for WebSocket upgrades, SSE, and large uploads/downloads.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Time{})
 
 	targetURL := &url.URL{
 		Scheme: svc.Protocol,
@@ -311,17 +367,21 @@ func (h *EdgeTunnelHandler) TryServePublicHost(w http.ResponseWriter, r *http.Re
 	}
 	defer transport.CloseIdleConnections()
 
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.Transport = transport
-	origDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		origDirector(req)
-		req.Header.Del("Cookie")
-		req.Header.Set("X-Forwarded-For", clientIP)
-		req.Header.Set("X-Forwarded-Proto", "https")
-	}
-	proxy.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, pErr error) {
-		http.Error(rw, "edge connector upstream unavailable: "+pErr.Error(), http.StatusBadGateway)
+	proxy := &httputil.ReverseProxy{
+		Transport: transport,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(targetURL)
+			pr.Out.Host = targetURL.Host
+			stripTunnelPlatformHeaders(pr.Out)
+			pr.Out.Header.Set("X-Forwarded-For", clientIP)
+			pr.Out.Header.Set("X-Forwarded-Proto", "https")
+			if svc.AccessMode == netmodel.TunnelAccessZeroTrust && actor != "" {
+				pr.Out.Header.Set("X-Tunnel-User", actor)
+			}
+		},
+		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(rw, "edge connector upstream unavailable", http.StatusBadGateway)
+		},
 	}
 
 	cw := &countingResponseWriter{ResponseWriter: w}
@@ -329,15 +389,79 @@ func (h *EdgeTunnelHandler) TryServePublicHost(w http.ResponseWriter, r *http.Re
 
 	h.svc.RecordAccessLog(context.Background(), netmodel.EdgeAccessLog{
 		Kind:     netmodel.EdgeLogKindTunnelL7,
-		Actor:    "public",
+		Actor:    actor,
 		SourceIP: clientIP,
 		Protocol: svc.Protocol,
 		Target:   svc.PublicHost,
 		Action:   "allow",
-		Reason:   "controlled public l7 tunnel",
+		Reason:   auditReason,
 		BytesOut: cw.bytesWritten,
 	})
 	return true
+}
+
+func authenticateL7TunnelRequest(
+	r *http.Request,
+	auth middleware.SessionAuthenticator,
+	bearer middleware.BearerAuthenticator,
+	clientIP string,
+) (userID, username string, ok bool) {
+	// 1. Check Bearer token if provided.
+	if bearer != nil {
+		if authz := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+			tok := strings.TrimSpace(authz[len("bearer "):])
+			if sess, _, valid, err := bearer.AuthenticateBearer(r.Context(), tok, clientIP); err == nil && valid && sess.User.ID != "" {
+				return sess.User.ID, sess.User.Username, true
+			}
+		}
+	}
+	if auth == nil {
+		return "", "", false
+	}
+	// 2. Check portal session cookies (personal first, then admin).
+	for _, realm := range []authmodel.SessionRealm{authmodel.RealmPersonal, authmodel.RealmAdmin} {
+		c, err := r.Cookie(realm.CookieName())
+		if err != nil || strings.TrimSpace(c.Value) == "" {
+			continue
+		}
+		rec, found := auth.LookupSession(r.Context(), realm, c.Value)
+		if !found {
+			continue
+		}
+		if sess, valid, err := auth.ResolvePrincipal(r.Context(), rec, c.Value); err == nil && valid && sess.User.ID != "" {
+			return sess.User.ID, sess.User.Username, true
+		}
+	}
+	return "", "", false
+}
+
+func stripTunnelPlatformHeaders(req *http.Request) {
+	req.Header.Del("X-CSRF-Token")
+	req.Header.Del("X-Session-Realm")
+	req.Header.Del("Forwarded")
+	for k := range req.Header {
+		if strings.HasPrefix(strings.ToLower(k), "x-ztna-") || strings.EqualFold(k, "x-tunnel-user") {
+			req.Header.Del(k)
+		}
+	}
+	cookies := req.Cookies()
+	if len(cookies) == 0 {
+		return
+	}
+	adminCookie := authmodel.RealmAdmin.CookieName()
+	personalCookie := authmodel.RealmPersonal.CookieName()
+	kept := make([]string, 0, len(cookies))
+	for _, c := range cookies {
+		if c.Name == adminCookie || c.Name == personalCookie || c.Name == "vpn_ztna_host_session" {
+			continue
+		}
+		kept = append(kept, c.String())
+	}
+	if len(kept) == 0 {
+		req.Header.Del("Cookie")
+	} else {
+		req.Header.Set("Cookie", strings.Join(kept, "; "))
+	}
 }
 
 func (h *EdgeTunnelHandler) acquireConn(svc netmodel.TunnelService) bool {
@@ -384,6 +508,18 @@ func (c *countingResponseWriter) Flush() {
 	if f, ok := c.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+func (c *countingResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := c.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("edge tunnel response writer does not support hijack")
+	}
+	return hj.Hijack()
+}
+
+func (c *countingResponseWriter) Unwrap() http.ResponseWriter {
+	return c.ResponseWriter
 }
 
 var _ io.Writer = (*countingResponseWriter)(nil)

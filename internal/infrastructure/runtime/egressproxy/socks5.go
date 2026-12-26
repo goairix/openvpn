@@ -40,7 +40,11 @@ func (s *Server) serveSOCKS5(ctx context.Context, ln net.Listener) {
 }
 
 func (s *Server) handleSOCKS5Conn(ctx context.Context, conn net.Conn) {
-	defer conn.Close()
+	s.trackConn(conn)
+	defer func() {
+		s.untrackConn(conn)
+		_ = conn.Close()
+	}()
 	srcIP := remoteIPString(conn.RemoteAddr())
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 
@@ -91,8 +95,17 @@ func (s *Server) handleSOCKS5Conn(ctx context.Context, conn net.Conn) {
 		s.recordAudit(netmodel.EdgeLogKindProxySOCKS, cred.Username, srcIP, "SOCKS5", "", "deny", "empty password/token", 0, 0)
 		return
 	}
-	// Accept subnegotiation frame and enforce credential+target authorization atomically at CONNECT step,
-	// OR reject unauthenticated users immediately if secret is empty.
+	if pa, ok := s.auth.(PreAuthenticator); ok {
+		actor, authed, reason, err := pa.Authenticate(ctx, cred, srcIP)
+		if err != nil || !authed {
+			_, _ = conn.Write([]byte{socks5UserPassVer, 0x01})
+			if actor == "" {
+				actor = cred.Username
+			}
+			s.recordAudit(netmodel.EdgeLogKindProxySOCKS, actor, srcIP, "SOCKS5", "", "deny", reason, 0, 0)
+			return
+		}
+	}
 	if _, err := conn.Write([]byte{socks5UserPassVer, 0x00}); err != nil {
 		return
 	}
@@ -171,7 +184,11 @@ func (s *Server) handleSOCKS5Conn(ctx context.Context, conn net.Conn) {
 		s.recordAudit(netmodel.EdgeLogKindProxySOCKS, dec.Actor, srcIP, "SOCKS5", targetLabel, "deny", "dial failed: "+err.Error(), 0, 0)
 		return
 	}
-	defer upstream.Close()
+	s.trackConn(upstream)
+	defer func() {
+		s.untrackConn(upstream)
+		_ = upstream.Close()
+	}()
 
 	if err := writeSOCKS5Reply(conn, socks5RepSucceeded); err != nil {
 		return

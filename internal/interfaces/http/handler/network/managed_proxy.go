@@ -43,8 +43,8 @@ func (h *ManagedProxyHandler) SaveConfig(w http.ResponseWriter, r *http.Request,
 }
 
 // PersonalInfo handles GET /api/me/proxy.
-func (h *ManagedProxyHandler) PersonalInfo(w http.ResponseWriter, r *http.Request) {
-	info, err := h.svc.PersonalInfo(r.Context())
+func (h *ManagedProxyHandler) PersonalInfo(w http.ResponseWriter, r *http.Request, userID string) {
+	info, err := h.svc.PersonalInfo(r.Context(), userID)
 	if err != nil {
 		api.WriteError(w, err)
 		return

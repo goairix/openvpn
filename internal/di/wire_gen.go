@@ -156,7 +156,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	ztnaRepository := modules.ProvideZTNARepository(policyCommitter)
 	ztnaService := modules.ProvideZTNAService(ztnaRepository, grantRepository, policyUnitOfWork, idGenerator, clock, geoIPService, stepUpService)
 	ztnaHandler := access.NewZTNAHandler(ztnaService)
-	repository := modules.ProvideNetworkRepository(policyCommitter, facadeService)
+	repository := modules.ProvideNetworkRepository(policyCommitter, facadeService, store)
 	networkConfigRepository := modules.ProvideNetworkConfigRepository(repository)
 	openVPNConfigNormalizer := modules.ProvideOpenVPNNormalizer()
 	openVPNRuntimeConfigPort := modules.ProvideOpenVPNRuntimePort(client, vpnClient)
@@ -248,6 +248,6 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
 	server := modules.ProvideManagedProxyServer(apiTokenService, simulateService, edgeTunnelService, networkConfigRepository, hub)
-	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, collector, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, edgeMuxService, hub, managedProxyService, server, metricsToken, metricsListener, owner)
+	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, collector, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, edgeMuxService, edgeTunnelService, hub, managedProxyService, server, sdwanService, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }

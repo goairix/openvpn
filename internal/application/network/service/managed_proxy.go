@@ -71,19 +71,19 @@ func (s *ManagedProxyService) SaveConfig(ctx context.Context, actorID string, cf
 	return cfg, nil
 }
 
-// PersonalInfo returns sanitized managed proxy endpoints for the personal portal.
-func (s *ManagedProxyService) PersonalInfo(ctx context.Context) (netmodel.PersonalProxyInfo, error) {
+// PersonalInfo returns sanitized managed proxy endpoints for the personal portal scoped to userID.
+func (s *ManagedProxyService) PersonalInfo(ctx context.Context, userID string) (netmodel.PersonalProxyInfo, error) {
 	cfg, err := s.configs.ReadManagedProxy(ctx)
 	if err != nil {
 		return netmodel.PersonalProxyInfo{}, err
 	}
-	exitCfg, _ := s.configs.ReadExitNode(ctx)
+	hasExit, _ := s.configs.CanUserUseExitNode(ctx, userID)
 	info := netmodel.PersonalProxyInfo{
 		HTTPEnabled:        cfg.HTTPEnabled,
 		SOCKS5Enabled:      cfg.SOCKS5Enabled,
 		AllowPersonalToken: cfg.AllowPersonalToken,
 		MaxConnsPerUser:    cfg.MaxConnsPerUser,
-		HasExitAccess:      exitCfg.Enabled,
+		HasExitAccess:      hasExit,
 	}
 	if cfg.HTTPEnabled {
 		info.HTTPListenAddr = cfg.HTTPListenAddr

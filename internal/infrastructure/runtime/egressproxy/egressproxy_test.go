@@ -257,3 +257,105 @@ func socks5ConnectIPv4(t *testing.T, addr, user, pass string, ip4 net.IP, port u
 	}
 	return rep[1]
 }
+
+func TestManagedProxyAuthBeforeDNSAndNoKeepAliveTokenLeak(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Local test HTTP server to verify plain HTTP proxy strips Proxy-Authorization and closes conn.
+	var receivedAuth string
+	upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen upstream: %v", err)
+	}
+	defer upstreamLn.Close()
+	go func() {
+		for {
+			c, err := upstreamLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				req, err := http.ReadRequest(bufio.NewReader(conn))
+				if err != nil {
+					return
+				}
+				receivedAuth = req.Header.Get("Proxy-Authorization")
+				_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+			}(c)
+		}
+	}()
+
+	srv := NewServer(stubAuth{fn: func(cred Credential, host string, port uint16, _ []netip.Addr) Decision {
+		if cred.Secret != "valid-tok" {
+			return Decision{Authenticated: false, Reason: "bad token"}
+		}
+		if host == "connector-local.internal" {
+			return Decision{
+				Authenticated:  true,
+				Allowed:        true,
+				Actor:          "alice",
+				AllowPrivate:   true,
+				ViaConnectorID: "conn-1",
+				ViaServiceID:   "svc-http",
+			}
+		}
+		return Decision{Authenticated: true, Allowed: true, Actor: "alice", AllowPrivate: false}
+	}}, func(ctx context.Context, _, _, _ string) (net.Conn, error) {
+		return net.Dial("tcp", upstreamLn.Addr().String())
+	}, nil)
+	defer srv.Close()
+
+	if err := srv.ApplyConfig(ctx, netmodel.ManagedProxyConfig{
+		HTTPEnabled:        true,
+		HTTPListenAddr:     "127.0.0.1:0",
+		AllowPersonalToken: true,
+	}); err != nil {
+		t.Fatalf("ApplyConfig: %v", err)
+	}
+
+	// 1. Bad token targeting metadata IP MUST return 407 (NOT 403 with leaked IP).
+	badAuth := base64.StdEncoding.EncodeToString([]byte("eve:wrong-tok"))
+	for _, tgt := range []string{"169.254.169.254:80", "does-not-exist.invalid:80"} {
+		c, err := net.DialTimeout("tcp", srv.HTTPAddr(), time.Second)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		_, _ = fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Basic %s\r\n\r\n", tgt, tgt, badAuth)
+		resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: http.MethodConnect})
+		_ = c.Close()
+		if err != nil {
+			t.Fatalf("read resp for %s: %v", tgt, err)
+		}
+		if resp.StatusCode != http.StatusProxyAuthRequired {
+			t.Fatalf("unauthenticated %s returned %d, want 407 (must auth before DNS/SSRF)", tgt, resp.StatusCode)
+		}
+	}
+
+	// 2. Valid token to connector-private hostname succeeds even though admin cannot DNS-resolve it,
+	//    strips Proxy-Authorization, and enforces Connection: close.
+	goodAuth := base64.StdEncoding.EncodeToString([]byte("alice:valid-tok"))
+	c, err := net.DialTimeout("tcp", srv.HTTPAddr(), time.Second)
+	if err != nil {
+		t.Fatalf("dial http: %v", err)
+	}
+	defer c.Close()
+	_, _ = fmt.Fprintf(c, "GET http://connector-local.internal:80/test HTTP/1.1\r\nHost: connector-local.internal:80\r\nConnection: keep-alive\r\nProxy-Authorization: Basic %s\r\n\r\n", goodAuth)
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodGet})
+	if err != nil {
+		t.Fatalf("read plain HTTP resp: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "ok" {
+		t.Fatalf("unexpected plain HTTP resp: code=%d body=%q", resp.StatusCode, string(body))
+	}
+	if receivedAuth != "" {
+		t.Fatalf("Proxy-Authorization leaked to upstream: %q", receivedAuth)
+	}
+	if !resp.Close && !strings.EqualFold(resp.Header.Get("Connection"), "close") {
+		t.Fatalf("expected Connection: close on plain HTTP proxy response, got headers=%v", resp.Header)
+	}
+}
