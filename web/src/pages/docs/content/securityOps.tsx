@@ -424,9 +424,11 @@ systemctl start openvpn-gateway openvpn-managed openvpn-admin`}
 
       <WikiSection id="cli-ref" title="5. Service Account API 与 openvpn-sync CLI 全命令">
         <p>
-          自动化脚本可在「安全与告警 → API 令牌与 OpenAPI」签发最小模块权限的{' '}
-          <WikiCode>gax_sa_*</WikiCode> 令牌并拉取 <WikiCode>GET /api/openapi.json</WikiCode>
-          ；终端用户可使用零依赖的 <WikiCode>openvpn-sync</WikiCode> CLI：
+          自动化脚本与 AI 巡检可在「安全与告警 → API 令牌与 OpenAPI」签发最小模块权限的{' '}
+          <WikiCode>gax_sa_*</WikiCode> 令牌（支持<strong>只读模式</strong>
+          物理拦截写操作）并拉取 <WikiCode>GET /api/openapi.json</WikiCode>
+          ；终端用户与 AI 客户端可使用零依赖的 <WikiCode>openvpn-sync</WikiCode> CLI（MCP
+          一键接入见「快速开始 → 外部中间件对接」第 9 节）：
         </p>
         <WikiCodeBlock
           title="openvpn-sync 全命令速查"
@@ -438,7 +440,8 @@ openvpn-sync status                                         # 查看授权资源
 openvpn-sync sync -protocol all -out-dir ~/.vpn-profiles    # 自动拉取/续签 OpenVPN & WireGuard 配置
 openvpn-sync probe                                          # 多网关节点 RTT 延迟与路径 MTU 测速选路
 openvpn-sync tunnel -listen 127.0.0.1:51820                 # 启动 WG-over-TLS 443 本地抗封锁中继
-openvpn-sync check -host 10.10.20.15 -port 5432 -protocol tcp  # 端到端诊断内网目标连通性`}
+openvpn-sync check -host 10.10.20.15 -port 5432 -protocol tcp  # 端到端诊断内网目标连通性
+openvpn-sync mcp -server https://vpn.example.com -token-file ~/.config/goairix-openvpn/mcp.token  # 启动 AI 只读 MCP Server`}
         />
       </WikiSection>
     </>

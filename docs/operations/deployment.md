@@ -532,7 +532,7 @@ nft list table inet openvpn_management
 - **运行概览与数据面可观测**：管理端运行概览仪表盘（CPU/内存/磁盘/网络/接口/部署环境自动探测、容器模式下网关侧 `/net-metrics` 叠加）、NFLOG 连接级流量审计、异常自动熔断隔离、QoS 限速；
 - **集群高可用、加密灾备与开放生态**：多网关 TLS 1.3 mTLS 集群、接入节点 HA、Argon2id + AES-256-GCM 定时加密备份与 S3 归档、`gax_sa_*` API 令牌 / OpenAPI 3.1 / Syslog RFC 5424 / `openvpn-sync` CLI、以及飞书 / 企微 / 钉钉目录同步 / SCIM 2.0 / OIDC / WebAuthn Passkeys。
 
-SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`009` 自动升级表结构（不支持跨数据库引擎自动迁移）。
+SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`010` 自动升级表结构（不支持跨数据库引擎自动迁移）。
 
 本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)，企业级各里程碑规格与实测记录见[企业级演进路线图](../superpowers/specs/2026-12-24-enterprise-evolution-roadmap.md)与 [M6–M8 设计规格](../superpowers/specs/2026-12-25-m8-ztna-and-ipsec-design.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
 
@@ -574,10 +574,11 @@ SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`009` 自动升级表�
     -pki-dir /var/lib/openvpn-management
   ```
 
-### 13.4 自动化集成与客户端 CLI（`openvpn-sync`）
+### 13.4 自动化集成、AI 运维治理（MCP）与客户端 CLI（`openvpn-sync`）
 
-- **OpenAPI 3.1 与 Service Account 令牌**：超级管理员可在 **「安全策略 → API 令牌与 OpenAPI」** 签发按模块受限的 `gax_sa_*` Bearer 令牌，并通过 `GET /api/openapi.json` 获取规范。
+- **OpenAPI 3.1 与 Service Account 令牌**：超级管理员可在 **「安全与告警 → API 令牌与 OpenAPI」** 签发按模块受限的 `gax_sa_*` Bearer 令牌（支持勾选**「只读模式」**在服务端物理拦截所有写操作，专供 AI 巡检与监控接入），并通过 `GET /api/openapi.json` 获取规范。
 - **Syslog SIEM 实时外发**：支持 RFC 5424/5425（TLS / TCP / UDP）异步队列外发审计、流量、异常与告警事件。
+- **AI 运维治理（MCP Server + `vpn-ops` Skill）**：`openvpn-sync mcp` 内置纯 Go stdio MCP Server（默认只读，提供 12 个高语义诊断/巡检工具，支持 Antigravity / Codex / WorkBuddy / Claude / Cursor）；详见 [AI 运维治理与 MCP / Skill 接入指南](ai-governance.md)。
 - **客户端同步工具 `openvpn-sync`**：
   ```bash
   export OPENVPN_SYNC_SERVER="https://vpn.example.com"
@@ -585,6 +586,8 @@ SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`009` 自动升级表�
   openvpn-sync status
   openvpn-sync sync -protocol all -out-dir ~/.vpn-profiles
   openvpn-sync check -host 10.200.1.10 -port 443 -protocol tcp
+  # AI 运维 MCP Server（配合只读 gax_sa_* 令牌文件）：
+  openvpn-sync mcp -server https://vpn.example.com -token-file ~/.config/goairix-openvpn/mcp.token
   ```
 
 ### 13.5 企业目录、SCIM 2.0 与 Passkeys

@@ -44,7 +44,7 @@
 - **连接级流量审计与异常熔断**：基于 Linux `nftables` **NFLOG** 实现 L3/L4 聚合流量审计与 CSV 导出；内置异常行为检测（内网扫描、不可能旅行、非工作时段大流量）与自动隔离熔断。
 - **可观测集成与 AI 运维治理**：
   - 最小模块权限 **Service Account API 令牌（`gax_sa_*`）**（支持服务端物理拦截写操作的 **`ReadOnly` 只读模式**）与 **OpenAPI 3.1.0（`/api/openapi.json`）**；
-  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 12 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、策略模拟、流日志/DNS/审计检索等），可选 `--allow-write` 开启受控写操作，无缝接入 Antigravity / Claude / Cursor；
+  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 12 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、策略模拟、流日志/DNS/审计检索等），可选 `-allow-write` 开启受控写操作，无缝接入 Antigravity / Codex / WorkBuddy / Claude / Cursor；
   - **RFC 5424 / 5425 Syslog SIEM 实时外发**（TLS/TCP/UDP）、Prometheus `/metrics` 与 Webhook 告警（飞书 / 钉钉 / 企微 / Slack / 通用 JSON）；
   - 零外部依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签配置、多网关延迟与 MTU 测速（`probe`）、WG-over-TLS 443 本地抗封锁中继（`tunnel`）、端到端连通性诊断（`check`）及 stdio MCP 服务（`mcp`）。
 
@@ -67,7 +67,7 @@
                                                ▼
 ┌─────────────────────┐      ┌─────────────────────────────────────────┐      ┌──────────────────────────┐
 │ openvpn-sync CLI    │─────▶│         openvpn-admin（非特权账号）        │─────▶│ SQLite (WAL) / PostgreSQL │
-│ sync/probe/tunnel   │      │ Go 1.26 · 4 层 DDD · Wire · RBAC/审计    │      │ 迁移 001–009 · 持久化会话 │
+│ sync/probe/mcp      │      │ Go 1.26 · 4 层 DDD · Wire · RBAC/审计    │      │ 迁移 001–010 · 持久化会话 │
 └─────────────────────┘      └────────────────────┬────────────────────┘      └──────────────────────────┘
                                                   │ 本机受限 Unix Socket / 远程 TLS 1.3 mTLS
                                                   ▼
