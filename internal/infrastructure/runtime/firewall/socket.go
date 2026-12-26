@@ -13,6 +13,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 )
 
 // maxRequestBytes limits memory used by the local policy API.
@@ -225,4 +227,26 @@ func (c *Client) Do(ctx context.Context, method, path string, value, target any)
 func (c *Client) ConfigBarrier(ctx context.Context, enabled bool) error {
 	_, err := c.call(ctx, http.MethodPost, "/config-barrier", struct{ Enabled bool }{enabled})
 	return err
+}
+
+// LinkQuality fetches the latest SLA probe samples reported by the gateway prober.
+func (c *Client) LinkQuality(ctx context.Context) ([]netmodel.LinkQualitySample, error) {
+	var resp struct {
+		Samples []netmodel.LinkQualitySample `json:"Samples"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/link-quality", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Samples, nil
+}
+
+// MeshPublicKey fetches the gateway's local wg-mesh X25519 public key.
+func (c *Client) MeshPublicKey(ctx context.Context) (string, error) {
+	var resp struct {
+		PublicKey string `json:"PublicKey"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/mesh/public-key", nil, &resp); err != nil {
+		return "", err
+	}
+	return resp.PublicKey, nil
 }

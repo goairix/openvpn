@@ -27,11 +27,12 @@ type cmdRunner func(ctx context.Context, name string, args ...string) ([]byte, e
 
 // Runtime owns the gateway's wg-mesh keypair and reconciles wg-mesh peers and cross-gateway routes.
 type Runtime struct {
-	mu      sync.Mutex
-	dir     string
-	keyPath string
-	pubKey  string
-	run     cmdRunner
+	mu            sync.Mutex
+	dir           string
+	keyPath       string
+	pubKey        string
+	run           cmdRunner
+	appliedRoutes map[netip.Prefix]bool
 }
 
 // Open initializes the mesh directory and ensures a persistent 0600 X25519 keypair exists locally.
@@ -46,10 +47,11 @@ func Open(instanceDir string) (*Runtime, error) {
 		return nil, err
 	}
 	return &Runtime{
-		dir:     meshDir,
-		keyPath: keyPath,
-		pubKey:  pub,
-		run:     defaultRun,
+		dir:           meshDir,
+		keyPath:       keyPath,
+		pubKey:        pub,
+		run:           defaultRun,
+		appliedRoutes: make(map[netip.Prefix]bool),
 	}, nil
 }
 
@@ -129,28 +131,34 @@ func (r *Runtime) Register(mux *http.ServeMux) {
 	})
 }
 
-// RenderWGConfig renders a structured wg syncconf snippet for wg-mesh (no shell interpolation).
+// RenderWGConfig renders a structured wg syncconf snippet for wg-mesh (no shell or INI injection).
 func RenderWGConfig(privKey string, policy domain.MeshBackbonePolicy) string {
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
-	fmt.Fprintf(&b, "PrivateKey = %s\n", strings.TrimSpace(privKey))
+	fmt.Fprintf(&b, "PrivateKey = %s\n", sanitizeINIValue(privKey))
 	port := policy.ListenPort
 	if port == 0 {
 		port = 51821
 	}
 	fmt.Fprintf(&b, "ListenPort = %d\n", port)
 	for _, peer := range policy.Peers {
-		if strings.TrimSpace(peer.PublicKey) == "" || len(peer.AllowedIPs) == 0 {
+		pub := sanitizeINIValue(peer.PublicKey)
+		if pub == "" || len(peer.AllowedIPs) == 0 {
 			continue
 		}
 		b.WriteString("\n[Peer]\n")
-		fmt.Fprintf(&b, "PublicKey = %s\n", strings.TrimSpace(peer.PublicKey))
-		if ep := strings.TrimSpace(peer.Endpoint); ep != "" {
+		fmt.Fprintf(&b, "PublicKey = %s\n", pub)
+		if ep := sanitizeINIValue(peer.Endpoint); ep != "" {
 			fmt.Fprintf(&b, "Endpoint = %s\n", ep)
 		}
-		allowed := make([]string, len(peer.AllowedIPs))
-		for i, p := range peer.AllowedIPs {
-			allowed[i] = p.Masked().String()
+		allowed := make([]string, 0, len(peer.AllowedIPs))
+		for _, p := range peer.AllowedIPs {
+			if p.IsValid() {
+				allowed = append(allowed, p.Masked().String())
+			}
+		}
+		if len(allowed) == 0 {
+			continue
 		}
 		fmt.Fprintf(&b, "AllowedIPs = %s\n", strings.Join(allowed, ", "))
 		b.WriteString("PersistentKeepalive = 25\n")
@@ -158,14 +166,45 @@ func RenderWGConfig(privKey string, policy domain.MeshBackbonePolicy) string {
 	return b.String()
 }
 
+func sanitizeINIValue(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return ""
+	}
+	return raw
+}
+
+func writeFileAtomic0600(path string, data []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(tmp)
+		return werr
+	}
+	return os.Rename(tmp, path)
+}
+
 // ApplySnapshot reconciles the wg-mesh interface, peers, and cross-gateway kernel routes.
 func (r *Runtime) ApplySnapshot(ctx context.Context, snap domain.Snapshot) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	confPath := filepath.Join(r.dir, "wg-mesh.conf")
 	if snap.MeshBackbone == nil || !snap.MeshBackbone.Enabled {
-		// Remove wg-mesh if present; ignore errors when interface does not exist.
+		// Remove wg-mesh and rendered private config if present.
 		_, _ = r.run(ctx, "ip", "link", "del", "dev", InterfaceName)
+		_ = os.Remove(confPath)
+		r.appliedRoutes = make(map[netip.Prefix]bool)
 		return nil
 	}
 	pol := *snap.MeshBackbone
@@ -177,12 +216,11 @@ func (r *Runtime) ApplySnapshot(ctx context.Context, snap domain.Snapshot) error
 	if err != nil {
 		return fmt.Errorf("read mesh private key: %w", err)
 	}
-	confPath := filepath.Join(r.dir, "wg-mesh.conf")
-	if err := os.WriteFile(confPath, []byte(RenderWGConfig(string(privBytes), pol)), 0600); err != nil {
+	if err := writeFileAtomic0600(confPath, []byte(RenderWGConfig(string(privBytes), pol))); err != nil {
 		return fmt.Errorf("write mesh config: %w", err)
 	}
 
-	// Ensure link exists, set MTU, IP, syncconf, and bring up.
+	// Ensure link exists, set MTU, idempotently replace IPs, syncconf, and bring up.
 	if _, err := r.run(ctx, "ip", "link", "show", "dev", InterfaceName); err != nil {
 		if _, err := r.run(ctx, "ip", "link", "add", "dev", InterfaceName, "type", "wireguard"); err != nil {
 			return err
@@ -199,13 +237,14 @@ func (r *Runtime) ApplySnapshot(ctx context.Context, snap domain.Snapshot) error
 	if pol.CIDRV4.IsValid() {
 		addrPrefix = netip.PrefixFrom(pol.LocalIP, pol.CIDRV4.Bits()).String()
 	}
-	_, _ = r.run(ctx, "ip", "addr", "flush", "dev", InterfaceName)
-	if _, err := r.run(ctx, "ip", "addr", "add", addrPrefix, "dev", InterfaceName); err != nil {
+	if _, err := r.run(ctx, "ip", "addr", "replace", addrPrefix, "dev", InterfaceName); err != nil {
 		return err
 	}
 	if pol.LocalIPv6.IsValid() && pol.CIDRV6.IsValid() {
 		addr6 := netip.PrefixFrom(pol.LocalIPv6, pol.CIDRV6.Bits()).String()
-		_, _ = r.run(ctx, "ip", "-6", "addr", "add", addr6, "dev", InterfaceName)
+		if _, err := r.run(ctx, "ip", "-6", "addr", "replace", addr6, "dev", InterfaceName); err != nil {
+			return err
+		}
 	}
 	if _, err := r.run(ctx, "wg", "syncconf", InterfaceName, confPath); err != nil {
 		return err
@@ -214,16 +253,36 @@ func (r *Runtime) ApplySnapshot(ctx context.Context, snap domain.Snapshot) error
 		return err
 	}
 
-	// Reconcile cross-gateway routes via wg-mesh peers.
+	// Reconcile cross-gateway routes via wg-mesh peers and prune removed routes.
+	if r.appliedRoutes == nil {
+		r.appliedRoutes = make(map[netip.Prefix]bool)
+	}
+	nextRoutes := make(map[netip.Prefix]bool, len(pol.CrossGatewayRoutes))
 	for _, route := range pol.CrossGatewayRoutes {
 		if !route.Destination.IsValid() || !route.ViaMeshIP.IsValid() {
 			continue
 		}
-		if route.Destination.Addr().Is6() {
-			_, _ = r.run(ctx, "ip", "-6", "route", "replace", route.Destination.Masked().String(), "via", route.ViaMeshIP.String(), "dev", InterfaceName)
+		pfx := route.Destination.Masked()
+		nextRoutes[pfx] = true
+		if pfx.Addr().Is6() {
+			if _, err := r.run(ctx, "ip", "-6", "route", "replace", pfx.String(), "via", route.ViaMeshIP.String(), "dev", InterfaceName); err != nil {
+				return err
+			}
 		} else {
-			_, _ = r.run(ctx, "ip", "route", "replace", route.Destination.Masked().String(), "via", route.ViaMeshIP.String(), "dev", InterfaceName)
+			if _, err := r.run(ctx, "ip", "route", "replace", pfx.String(), "via", route.ViaMeshIP.String(), "dev", InterfaceName); err != nil {
+				return err
+			}
 		}
 	}
+	for old := range r.appliedRoutes {
+		if !nextRoutes[old] {
+			if old.Addr().Is6() {
+				_, _ = r.run(ctx, "ip", "-6", "route", "del", old.String(), "dev", InterfaceName)
+			} else {
+				_, _ = r.run(ctx, "ip", "route", "del", old.String(), "dev", InterfaceName)
+			}
+		}
+	}
+	r.appliedRoutes = nextRoutes
 	return nil
 }

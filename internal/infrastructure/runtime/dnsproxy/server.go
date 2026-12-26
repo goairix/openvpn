@@ -480,13 +480,17 @@ func (s *Server) HandlePacket(ctx context.Context, srcIP netip.Addr, req []byte)
 		resp, _ := BuildResponse(req, q, RCodeServFail, nil, 0)
 		return resp
 	}
-	_, ips, _ := ExtractAnswerIPs(upResp)
+	_, ips, minTTL, _ := ExtractAnswerIPsWithTTL(upResp)
 	s.agg.Record(nowFn(), srcIP, q.Name, qtypeStr, "allow", formatAnswers(ips))
 	s.mu.RLock()
 	hook := s.onAnswer
 	s.mu.RUnlock()
 	if hook != nil && !isPrivate && len(ips) > 0 {
-		hook(ctx, q.Name, ips, 5*time.Minute)
+		ttl := time.Duration(minTTL) * time.Second
+		if ttl <= 0 {
+			ttl = 5 * time.Minute
+		}
+		hook(ctx, q.Name, ips, ttl)
 	}
 	return upResp
 }

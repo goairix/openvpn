@@ -172,7 +172,7 @@ func (h *SDWANHandler) ListFailoverEvents(w http.ResponseWriter, r *http.Request
 	api.WriteJSON(w, http.StatusOK, map[string]any{"Events": items})
 }
 
-func (h *SDWANHandler) TriggerFailover(w http.ResponseWriter, r *http.Request, actorID string) {
+func (h *SDWANHandler) TriggerFailover(w http.ResponseWriter, r *http.Request, actorID string) bool {
 	var req struct {
 		Scope  string `json:"Scope"`
 		FromID string `json:"FromID"`
@@ -181,12 +181,13 @@ func (h *SDWANHandler) TriggerFailover(w http.ResponseWriter, r *http.Request, a
 		Reason string `json:"Reason"`
 	}
 	if !decodeStrictJSON(w, r, &req) {
-		return
+		return false
 	}
 	ev, err := h.svc.RecordFailover(r.Context(), actorID, req.Scope, req.FromID, req.ToID, req.Kind, req.Reason)
 	if err != nil {
 		api.WriteError(w, err)
-		return
+		return false
 	}
 	api.WriteJSON(w, http.StatusOK, ev)
+	return true
 }

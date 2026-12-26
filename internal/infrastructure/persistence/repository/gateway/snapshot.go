@@ -218,7 +218,7 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 		peers := make([]accessmodel.MeshPeerPolicy, len(snap.MeshBackbone.Peers))
 		for i, p := range snap.MeshBackbone.Peers {
 			peers[i] = accessmodel.MeshPeerPolicy{
-				GatewayID: p.GatewayID, PublicKey: p.PublicKey, Endpoint: p.Endpoint,
+				GatewayID: p.GatewayID, PublicKey: p.PublicKey, Endpoint: p.Endpoint, ProbeAddr: p.ProbeAddr,
 				MeshIP: p.MeshIP, MeshIPv6: p.MeshIPv6, AllowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
 			}
 		}
@@ -237,10 +237,14 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 		exits := make([]accessmodel.PBRExitTarget, len(snap.PBR.Exits))
 		for i, e := range snap.PBR.Exits {
 			exits[i] = accessmodel.PBRExitTarget{
-				ID: e.ID, FWMark: e.FWMark, RouteTableID: e.RouteTableID, ViaMeshIP: e.ViaMeshIP,
+				ID: e.ID, SetKey: e.SetKey, FWMark: e.FWMark, RouteTableID: e.RouteTableID,
+				ViaMeshIP: e.ViaMeshIP, ProbeTarget: e.ProbeTarget,
+				SrcV4:         append([]netip.Addr(nil), e.SrcV4...),
+				SrcV6:         append([]netip.Addr(nil), e.SrcV6...),
 				StaticCIDRsV4: append([]netip.Prefix(nil), e.StaticCIDRsV4...),
 				StaticCIDRsV6: append([]netip.Prefix(nil), e.StaticCIDRsV6...),
 				DomainSuffix:  append([]string(nil), e.DomainSuffix...),
+				Direct:        e.Direct,
 				Block:         e.Block,
 			}
 		}
@@ -441,7 +445,7 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 		peers := make([]domain.MeshPeerPolicy, len(snap.MeshBackbone.Peers))
 		for i, p := range snap.MeshBackbone.Peers {
 			peers[i] = domain.MeshPeerPolicy{
-				GatewayID: p.GatewayID, PublicKey: p.PublicKey, Endpoint: p.Endpoint,
+				GatewayID: p.GatewayID, PublicKey: p.PublicKey, Endpoint: p.Endpoint, ProbeAddr: p.ProbeAddr,
 				MeshIP: p.MeshIP, MeshIPv6: p.MeshIPv6, AllowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
 			}
 		}
@@ -460,10 +464,14 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 		exits := make([]domain.PBRExitTarget, len(snap.PBR.Exits))
 		for i, e := range snap.PBR.Exits {
 			exits[i] = domain.PBRExitTarget{
-				ID: e.ID, FWMark: e.FWMark, RouteTableID: e.RouteTableID, ViaMeshIP: e.ViaMeshIP,
+				ID: e.ID, SetKey: e.SetKey, FWMark: e.FWMark, RouteTableID: e.RouteTableID,
+				ViaMeshIP: e.ViaMeshIP, ProbeTarget: e.ProbeTarget,
+				SrcV4:         append([]netip.Addr(nil), e.SrcV4...),
+				SrcV6:         append([]netip.Addr(nil), e.SrcV6...),
 				StaticCIDRsV4: append([]netip.Prefix(nil), e.StaticCIDRsV4...),
 				StaticCIDRsV6: append([]netip.Prefix(nil), e.StaticCIDRsV6...),
 				DomainSuffix:  append([]string(nil), e.DomainSuffix...),
+				Direct:        e.Direct,
 				Block:         e.Block,
 			}
 		}

@@ -248,6 +248,6 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	httpHandler := provider.ProvideHTTPHandler(deps)
 	liveTelemetrySource := modules.ProvideTelemetryCollector(policyCommitter, policySnapshotRepository, gatewayTransport, revocationPlanner, publishCoordinator, runtimeQueryPort, directoryService)
 	server := modules.ProvideManagedProxyServer(apiTokenService, simulateService, edgeTunnelService, networkConfigRepository, hub)
-	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, collector, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, edgeMuxService, edgeTunnelService, hub, managedProxyService, server, sdwanService, metricsToken, metricsListener, owner)
+	adminApp := NewAdminApp(cfg, httpHandler, store, runtimeService, directoryService, cloudDirectoryService, fqdnResolverService, flowLogService, dnsProxyService, anomalyService, backupService, historyMetricsService, historyMetricsHandler, collector, liveTelemetrySource, alertService, syslogService, syslogDispatcher, dispatcher, edgeMuxService, edgeTunnelService, hub, managedProxyService, server, sdwanService, client, metricsToken, metricsListener, owner)
 	return adminApp, nil
 }

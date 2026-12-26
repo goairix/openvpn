@@ -4,6 +4,7 @@ package facade
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -222,24 +223,68 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 			Routes:              routes,
 		}
 	}
+	var meshCIDRV4 netip.Prefix
 	if state.MeshBackbone != nil && state.MeshBackbone.Enabled {
 		c4, _ := netip.ParsePrefix(state.MeshBackbone.CIDRV4)
 		c6, _ := netip.ParsePrefix(state.MeshBackbone.CIDRV6)
+		meshCIDRV4 = c4
 		snapshot.MeshBackbone = &domain.MeshBackbonePolicy{
 			Enabled:    true,
 			ListenPort: state.MeshBackbone.ListenPort,
 			MTU:        state.MeshBackbone.MTU,
 			CIDRV4:     c4,
 			CIDRV6:     c6,
+			LocalIP:    deterministicMeshIPv4(c4, "default"),
+			LocalIPv6:  deterministicMeshIPv6(c6, "default"),
 		}
 	}
-	if pbr := compilePBRPolicy(state); pbr != nil {
+	if pbr := compilePBRPolicy(state, snapshot.Devices, meshCIDRV4); pbr != nil {
 		snapshot.PBR = pbr
 	}
 	return snapshot, err
 }
 
-func compilePBRPolicy(state domain.State) *domain.PBRPolicy {
+func deterministicMeshIPv4(basePrefix netip.Prefix, gatewayID string) netip.Addr {
+	if !basePrefix.IsValid() || !basePrefix.Addr().Is4() {
+		return netip.Addr{}
+	}
+	hostBits := 32 - basePrefix.Bits()
+	if hostBits < 2 {
+		return netip.Addr{}
+	}
+	if gatewayID == "" || gatewayID == "default" {
+		return basePrefix.Masked().Addr().Next()
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(gatewayID))
+	span := uint32(1)<<hostBits - 3
+	if span < 1 {
+		span = 1
+	}
+	offset := 2 + (h.Sum32() % span)
+	b := basePrefix.Masked().Addr().As4()
+	val := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+	val += offset
+	return netip.AddrFrom4([4]byte{byte(val >> 24), byte(val >> 16), byte(val >> 8), byte(val)})
+}
+
+func deterministicMeshIPv6(basePrefix netip.Prefix, gatewayID string) netip.Addr {
+	if !basePrefix.IsValid() || !basePrefix.Addr().Is6() {
+		return netip.Addr{}
+	}
+	if gatewayID == "" || gatewayID == "default" {
+		return basePrefix.Masked().Addr().Next()
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(gatewayID))
+	b := basePrefix.Masked().Addr().As16()
+	id := 2 + (h.Sum32() % 65000)
+	b[14] = byte(id >> 8)
+	b[15] = byte(id)
+	return netip.AddrFrom16(b)
+}
+
+func compilePBRPolicy(state domain.State, snapshotDevices []domain.DevicePolicy, meshCIDRV4 netip.Prefix) *domain.PBRPolicy {
 	if len(state.EgressRules) == 0 {
 		return nil
 	}
@@ -249,42 +294,70 @@ func compilePBRPolicy(state domain.State) *domain.PBRPolicy {
 			exitByID[ep.ID] = ep
 		}
 	}
-	targetsByKey := make(map[string]*domain.PBRExitTarget)
-	var order []string
-	getTarget := func(key string, initFn func() *domain.PBRExitTarget) *domain.PBRExitTarget {
-		if t, ok := targetsByKey[key]; ok {
-			return t
+
+	rules := append([]domain.EgressRouteRule(nil), state.EgressRules...)
+	slices.SortFunc(rules, func(a, b domain.EgressRouteRule) int {
+		if a.Priority != b.Priority {
+			return a.Priority - b.Priority
 		}
-		t := initFn()
-		targetsByKey[key] = t
-		order = append(order, key)
-		return t
-	}
-	for _, rule := range state.EgressRules {
+		return strings.Compare(a.ID, b.ID)
+	})
+
+	exits := make([]domain.PBRExitTarget, 0, len(rules))
+	for idx, rule := range rules {
 		if !rule.Enabled {
 			continue
 		}
-		var target *domain.PBRExitTarget
+		var srcV4, srcV6 []netip.Addr
+		if len(rule.Users) > 0 || len(rule.Departments) > 0 || len(rule.Groups) > 0 {
+			srcV4, srcV6 = resolveRuleDeviceIPs(state, snapshotDevices, rule.Users, rule.Departments, rule.Groups)
+			if len(srcV4) == 0 && len(srcV6) == 0 {
+				continue
+			}
+		}
+
+		var target domain.PBRExitTarget
 		switch rule.Action {
 		case "exit_profile":
 			ep, ok := exitByID[rule.ExitProfileID]
 			if !ok || ep.FWMark == 0 {
 				continue
 			}
-			target = getTarget(ep.ID, func() *domain.PBRExitTarget {
-				return &domain.PBRExitTarget{
-					ID:           ep.ID,
-					FWMark:       ep.FWMark,
-					RouteTableID: ep.RouteTableID,
-				}
-			})
+			var viaMesh netip.Addr
+			if meshCIDRV4.IsValid() && ep.GatewayID != "" && ep.GatewayID != "default" {
+				viaMesh = deterministicMeshIPv4(meshCIDRV4, ep.GatewayID)
+			}
+			target = domain.PBRExitTarget{
+				ID:           ep.ID,
+				SetKey:       fmt.Sprintf("r%d_%x", idx, ep.FWMark),
+				FWMark:       ep.FWMark,
+				RouteTableID: ep.RouteTableID,
+				ViaMeshIP:    viaMesh,
+				ProbeTarget:  ep.ProbeTarget,
+				SrcV4:        srcV4,
+				SrcV6:        srcV6,
+			}
+		case "direct":
+			target = domain.PBRExitTarget{
+				ID:     "__direct__",
+				SetKey: fmt.Sprintf("r%d_direct", idx),
+				Direct: true,
+				SrcV4:  srcV4,
+				SrcV6:  srcV6,
+			}
 		case "block":
-			target = getTarget("__block__", func() *domain.PBRExitTarget {
-				return &domain.PBRExitTarget{ID: "__block__", FWMark: 0x1ff, Block: true}
-			})
+			target = domain.PBRExitTarget{
+				ID:     "__block__",
+				SetKey: fmt.Sprintf("r%d_1ff", idx),
+				FWMark: 0x1ff,
+				Block:  true,
+				SrcV4:  srcV4,
+				SrcV6:  srcV6,
+			}
 		default:
 			continue
 		}
+
 		switch rule.MatchType {
 		case "cidr":
 			for _, raw := range rule.MatchValues {
@@ -298,16 +371,81 @@ func compilePBRPolicy(state domain.State) *domain.PBRPolicy {
 			}
 		case "domain_suffix":
 			target.DomainSuffix = append(target.DomainSuffix, rule.MatchValues...)
+		case "default":
+			target.StaticCIDRsV4 = append(target.StaticCIDRsV4, netip.MustParsePrefix("0.0.0.0/0"))
+			target.StaticCIDRsV6 = append(target.StaticCIDRsV6, netip.MustParsePrefix("::/0"))
+		default:
+			continue
 		}
+		if len(target.StaticCIDRsV4) == 0 && len(target.StaticCIDRsV6) == 0 && len(target.DomainSuffix) == 0 {
+			continue
+		}
+		exits = append(exits, target)
 	}
-	if len(order) == 0 {
+	if len(exits) == 0 {
 		return nil
 	}
-	exits := make([]domain.PBRExitTarget, 0, len(order))
-	for _, k := range order {
-		exits = append(exits, *targetsByKey[k])
-	}
 	return &domain.PBRPolicy{Enabled: true, Exits: exits}
+}
+
+func resolveRuleDeviceIPs(state domain.State, snapshotDevices []domain.DevicePolicy, users, departments, groups []string) ([]netip.Addr, []netip.Addr) {
+	matchedUsers := make(map[string]bool)
+	for _, u := range state.Users {
+		if !u.Enabled {
+			continue
+		}
+		if slices.Contains(users, u.ID) {
+			matchedUsers[u.ID] = true
+			continue
+		}
+		mem := state.Memberships[u.ID]
+		matched := false
+		for _, g := range mem.Groups {
+			if slices.Contains(groups, g) {
+				matched = true
+				break
+			}
+		}
+		if !matched && len(departments) > 0 {
+			for _, dept := range mem.Departments {
+				cur := dept
+				seen := make(map[string]bool)
+				for cur != "" && !seen[cur] {
+					seen[cur] = true
+					if slices.Contains(departments, cur) {
+						matched = true
+						break
+					}
+					cur = state.DepartmentParents[cur]
+				}
+				if matched {
+					break
+				}
+			}
+		}
+		if matched {
+			matchedUsers[u.ID] = true
+		}
+	}
+	v6ByV4 := make(map[netip.Addr]netip.Addr, len(snapshotDevices))
+	for _, dp := range snapshotDevices {
+		if dp.TunnelIP.IsValid() && dp.TunnelIPv6.IsValid() {
+			v6ByV4[dp.TunnelIP] = dp.TunnelIPv6
+		}
+	}
+	var v4, v6 []netip.Addr
+	for _, dev := range state.Devices {
+		if !dev.Enabled || !matchedUsers[dev.UserID] {
+			continue
+		}
+		if dev.TunnelIP.IsValid() && dev.TunnelIP.Is4() {
+			v4 = append(v4, dev.TunnelIP)
+			if ip6, ok := v6ByV4[dev.TunnelIP]; ok {
+				v6 = append(v6, ip6)
+			}
+		}
+	}
+	return v4, v6
 }
 
 func isSafeZTNATargetIP(ip netip.Addr) bool {

@@ -21,6 +21,14 @@ func (r *stubSDWANConfigRepo) ListExitProfiles(_ context.Context) ([]netmodel.Ex
 func (r *stubSDWANConfigRepo) ListEgressRules(_ context.Context) ([]netmodel.EgressRouteRule, error) {
 	return r.rules, nil
 }
+func (r *stubSDWANConfigRepo) UserMatchesSubjects(_ context.Context, userID string, users, departments, groups []string) (bool, error) {
+	for _, u := range users {
+		if u == userID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 func TestSDWANSimulateEgressPrivateBypassAndMatching(t *testing.T) {
 	repo := &stubSDWANConfigRepo{
@@ -67,5 +75,25 @@ func TestSDWANSimulateEgressPrivateBypassAndMatching(t *testing.T) {
 	cn, err := svc.SimulateEgress(context.Background(), "alice", "114.114.114.114")
 	if err != nil || cn.Action != netmodel.PBRActionDirect {
 		t.Fatalf("expected direct for 114.114.114.114, got %+v err=%v", cn, err)
+	}
+
+	// 5. User-scoped rule must NOT match anonymous (userID=="") or other users.
+	repo.rules = append([]netmodel.EgressRouteRule{{
+		ID: "pbr-alice-only", Priority: 5, Name: "Alice Only",
+		Users: []string{"alice"}, MatchType: netmodel.PBRMatchDomainSuffix,
+		MatchValues: []string{"scoped.example.com"}, Action: netmodel.PBRActionExitProfile,
+		ExitProfileID: "exit-sg", Enabled: true,
+	}}, repo.rules...)
+	anon, err := svc.SimulateEgress(context.Background(), "", "api.scoped.example.com")
+	if err != nil || anon.ExitProfile != nil {
+		t.Fatalf("anonymous query must not match user-scoped rule, got %+v err=%v", anon, err)
+	}
+	bob, err := svc.SimulateEgress(context.Background(), "bob", "api.scoped.example.com")
+	if err != nil || bob.ExitProfile != nil {
+		t.Fatalf("bob must not match alice-only rule, got %+v err=%v", bob, err)
+	}
+	alice, err := svc.SimulateEgress(context.Background(), "alice", "api.scoped.example.com")
+	if err != nil || alice.ExitProfile == nil || alice.ExitProfile.ID != "exit-sg" {
+		t.Fatalf("alice expected exit-sg, got %+v err=%v", alice, err)
 	}
 }

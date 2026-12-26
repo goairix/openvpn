@@ -31,7 +31,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wstunnel"
 )
 
-func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig, edgeListen string) error {
+func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSConfig, edgeListen, gatewayID string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	firewall, err := gateway.NewFirewall(gateway.Interfaces{OpenVPN: iface, WireGuard: wireGuardInterface, IPsec: "xfrm-vpn"})
@@ -82,15 +82,18 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 		return err
 	}
 	pbrMgr := pbr.NewManager()
-	prober := linkprobe.NewProber("default")
-	dnsSrv.SetAnswerHook(func(hctx context.Context, qname string, ips []netip.Addr, ttl time.Duration) {
-		pbrMgr.HandleDNSAnswer(hctx, qname, ips, ttl)
+	prober := linkprobe.NewProber(gatewayID)
+	dnsSrv.SetAnswerHook(func(_ context.Context, qname string, ips []netip.Addr, ttl time.Duration) {
+		pbrMgr.EnqueueDNSAnswer(qname, ips, ttl)
 	})
 	firewall.ApplyMesh = func(mctx context.Context, snap gateway.Snapshot) error {
 		prober.UpdateFromSnapshot(snap)
 		return meshRt.ApplySnapshot(mctx, snap)
 	}
-	firewall.ApplyPBR = pbrMgr.ApplySnapshot
+	firewall.ApplyPBR = func(pctx context.Context, snap gateway.Snapshot) error {
+		prober.UpdateFromSnapshot(snap)
+		return pbrMgr.ApplySnapshot(pctx, snap)
+	}
 	var edgeMux *snimux.Mux
 	if strings.TrimSpace(edgeListen) != "" {
 		edgeMux = snimux.New(snimux.Config{}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, nil))
@@ -123,6 +126,7 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 					Enabled:        r.Enabled,
 				}
 			}
+			edgeMux.UpdateConfig(time.Duration(cfg.HandshakeTimeoutSec)*time.Second, cfg.MaxHelloBytes)
 			edgeMux.SetEnabled(true)
 			edgeMux.UpdateRoutes(snimux.CompileTargets(cfg, routes))
 			return nil
@@ -166,6 +170,7 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)
 	go prober.Run(ctx)
+	go pbrMgr.RunWorker(ctx)
 
 	log.Printf("openvpn-gateway ready: socket=%s openvpn_iface=%s wg_iface=%s public_host=%s mtls=%v",
 		socket, iface, wireGuardInterface, publicHost, mtlsCfg.Enabled())

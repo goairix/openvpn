@@ -129,6 +129,7 @@ type MeshPeerPolicy struct {
 	GatewayID  string         `json:",omitempty"`
 	PublicKey  string         `json:",omitempty"`
 	Endpoint   string         `json:",omitempty"`
+	ProbeAddr  string         `json:",omitempty"`
 	MeshIP     netip.Addr     `json:",omitzero"`
 	MeshIPv6   netip.Addr     `json:",omitzero"`
 	AllowedIPs []netip.Prefix `json:",omitempty"`
@@ -156,12 +157,17 @@ type MeshBackbonePolicy struct {
 // PBRExitTarget carries one compiled ExitProfile's fwmark, routing table, static CIDRs, and domain suffixes.
 type PBRExitTarget struct {
 	ID            string         `json:",omitempty"`
+	SetKey        string         `json:",omitempty"`
 	FWMark        uint32         `json:",omitempty"`
 	RouteTableID  int            `json:",omitempty"`
 	ViaMeshIP     netip.Addr     `json:",omitzero"`
+	ProbeTarget   string         `json:",omitempty"`
+	SrcV4         []netip.Addr   `json:",omitempty"`
+	SrcV6         []netip.Addr   `json:",omitempty"`
 	StaticCIDRsV4 []netip.Prefix `json:",omitempty"`
 	StaticCIDRsV6 []netip.Prefix `json:",omitempty"`
 	DomainSuffix  []string       `json:",omitempty"`
+	Direct        bool           `json:",omitempty"`
 	Block         bool           `json:",omitempty"`
 }
 

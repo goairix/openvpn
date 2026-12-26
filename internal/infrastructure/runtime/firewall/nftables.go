@@ -86,18 +86,30 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	pbrActive := snapshot.PBR != nil && snapshot.PBR.Enabled && len(snapshot.PBR.Exits) > 0
 	meshActive := snapshot.MeshBackbone != nil && snapshot.MeshBackbone.Enabled
 	if anyExitV4 || pbrActive || meshActive {
-		rules.WriteString(" set exit_private_v4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 }; }\n")
+		rules.WriteString(" set exit_private_v4 { type ipv4_addr; flags interval; auto-merge; elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }; }\n")
 	}
 	if anyExitV6 || pbrActive || meshActive {
-		rules.WriteString(" set exit_private_v6 { type ipv6_addr; flags interval; auto-merge; elements = { ::1/128, fc00::/7, fe80::/10, ff00::/8 }; }\n")
+		rules.WriteString(" set exit_private_v6 { type ipv6_addr; flags interval; auto-merge; elements = { ::/128, ::1/128, 64:ff9b::/96, fc00::/7, fe80::/10, ff00::/8 }; }\n")
 	}
 	if pbrActive {
+		seenSets := make(map[string]bool, len(snapshot.PBR.Exits))
 		for _, ex := range snapshot.PBR.Exits {
-			if ex.FWMark == 0 {
+			if !ex.Direct && ex.FWMark == 0 {
 				continue
 			}
-			writeTimeoutPrefixSet(&rules, fmt.Sprintf("pbr_v4_%x", ex.FWMark), "ipv4_addr", ex.StaticCIDRsV4)
-			writeTimeoutPrefixSet(&rules, fmt.Sprintf("pbr_v6_%x", ex.FWMark), "ipv6_addr", ex.StaticCIDRsV6)
+			key := pbrSetKey(ex)
+			if seenSets[key] {
+				continue
+			}
+			seenSets[key] = true
+			writeTimeoutPrefixSet(&rules, "pbr_v4_"+key, "ipv4_addr", dedupePrefixes(ex.StaticCIDRsV4))
+			writeTimeoutPrefixSet(&rules, "pbr_v6_"+key, "ipv6_addr", dedupePrefixes(ex.StaticCIDRsV6))
+			if len(ex.SrcV4) > 0 {
+				writeAddrSet(&rules, "pbr_src_v4_"+key, "ipv4_addr", ex.SrcV4)
+			}
+			if len(ex.SrcV6) > 0 {
+				writeAddrSet(&rules, "pbr_src_v6_"+key, "ipv6_addr", ex.SrcV6)
+			}
 		}
 	}
 	for n, d := range snapshot.Devices {
@@ -330,11 +342,31 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		fmt.Fprintf(&rules, " iifname %q %s\n oifname %q drop\n", iface, denyVerdict, iface)
 	}
 	if meshActive {
-		// Default-deny wg-mesh: permit only established return traffic or public egress forwarding across mesh; block unsolicited lateral access.
-		rules.WriteString(" iifname \"wg-mesh\" ct state established,related accept\n")
+		// Default-deny wg-mesh: permit only explicitly routed cross-gateway prefixes or public egress transit;
+		// never rely on blanket ct state established,related accept.
+		for _, xr := range snapshot.MeshBackbone.CrossGatewayRoutes {
+			if !xr.Destination.IsValid() {
+				continue
+			}
+			pfx := xr.Destination.Masked()
+			if pfx.Addr().Is6() {
+				fmt.Fprintf(&rules, " iifname \"wg-mesh\" ip6 daddr %s accept\n", pfx.String())
+				fmt.Fprintf(&rules, " oifname \"wg-mesh\" ip6 daddr %s accept\n", pfx.String())
+				fmt.Fprintf(&rules, " iifname \"wg-mesh\" ct direction reply ct state established ip6 saddr %s accept\n", pfx.String())
+				fmt.Fprintf(&rules, " oifname \"wg-mesh\" ct direction reply ct state established ip6 saddr %s accept\n", pfx.String())
+			} else {
+				fmt.Fprintf(&rules, " iifname \"wg-mesh\" ip daddr %s accept\n", pfx.String())
+				fmt.Fprintf(&rules, " oifname \"wg-mesh\" ip daddr %s accept\n", pfx.String())
+				fmt.Fprintf(&rules, " iifname \"wg-mesh\" ct direction reply ct state established ip saddr %s accept\n", pfx.String())
+				fmt.Fprintf(&rules, " oifname \"wg-mesh\" ct direction reply ct state established ip saddr %s accept\n", pfx.String())
+			}
+		}
 		rules.WriteString(" iifname \"wg-mesh\" ip daddr != @exit_private_v4 accept\n")
+		rules.WriteString(" oifname \"wg-mesh\" ct direction reply ct state established ip saddr != @exit_private_v4 accept\n")
 		rules.WriteString(" iifname \"wg-mesh\" ip6 daddr != @exit_private_v6 accept\n")
+		rules.WriteString(" oifname \"wg-mesh\" ct direction reply ct state established ip6 saddr != @exit_private_v6 accept\n")
 		rules.WriteString(" iifname \"wg-mesh\" drop\n")
+		rules.WriteString(" oifname \"wg-mesh\" drop\n")
 	}
 	rules.WriteString(" }\n")
 	if pbrActive {
@@ -344,15 +376,40 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 		rules.WriteString(" ip6 daddr @exit_private_v6 return\n")
 		for _, iface := range managedNames {
 			for _, ex := range snapshot.PBR.Exits {
-				if ex.FWMark == 0 {
+				if !ex.Direct && ex.FWMark == 0 {
 					continue
 				}
-				if ex.Block {
-					fmt.Fprintf(&rules, " iifname %q ip daddr @pbr_v4_%x drop\n", iface, ex.FWMark)
-					fmt.Fprintf(&rules, " iifname %q ip6 daddr @pbr_v6_%x drop\n", iface, ex.FWMark)
-				} else {
-					fmt.Fprintf(&rules, " iifname %q ip daddr @pbr_v4_%x meta mark set 0x%x\n", iface, ex.FWMark, ex.FWMark)
-					fmt.Fprintf(&rules, " iifname %q ip6 daddr @pbr_v6_%x meta mark set 0x%x\n", iface, ex.FWMark, ex.FWMark)
+				key := pbrSetKey(ex)
+				srcV4Clause := ""
+				srcV6Clause := ""
+				if len(ex.SrcV4) > 0 {
+					srcV4Clause = " ip saddr @pbr_src_v4_" + key
+				}
+				if len(ex.SrcV6) > 0 {
+					srcV6Clause = " ip6 saddr @pbr_src_v6_" + key
+				}
+				switch {
+				case ex.Direct:
+					if len(ex.SrcV6) == 0 || len(ex.SrcV4) > 0 {
+						fmt.Fprintf(&rules, " iifname %q%s ip daddr @pbr_v4_%s return\n", iface, srcV4Clause, key)
+					}
+					if len(ex.SrcV4) == 0 || len(ex.SrcV6) > 0 {
+						fmt.Fprintf(&rules, " iifname %q%s ip6 daddr @pbr_v6_%s return\n", iface, srcV6Clause, key)
+					}
+				case ex.Block:
+					if len(ex.SrcV6) == 0 || len(ex.SrcV4) > 0 {
+						fmt.Fprintf(&rules, " iifname %q%s ip daddr @pbr_v4_%s drop\n", iface, srcV4Clause, key)
+					}
+					if len(ex.SrcV4) == 0 || len(ex.SrcV6) > 0 {
+						fmt.Fprintf(&rules, " iifname %q%s ip6 daddr @pbr_v6_%s drop\n", iface, srcV6Clause, key)
+					}
+				default:
+					if len(ex.SrcV6) == 0 || len(ex.SrcV4) > 0 {
+						fmt.Fprintf(&rules, " iifname %q%s ip daddr @pbr_v4_%s meta mark set 0x%x return\n", iface, srcV4Clause, key, ex.FWMark)
+					}
+					if len(ex.SrcV4) == 0 || len(ex.SrcV6) > 0 {
+						fmt.Fprintf(&rules, " iifname %q%s ip6 daddr @pbr_v6_%s meta mark set 0x%x return\n", iface, srcV6Clause, key, ex.FWMark)
+					}
 				}
 			}
 		}
@@ -498,6 +555,54 @@ func writeTimeoutPrefixSet(b *strings.Builder, name, addrType string, prefixes [
 				b.WriteString(", ")
 			}
 			b.WriteString(p.String())
+		}
+		b.WriteString(" };")
+	}
+	b.WriteString(" }\n")
+}
+
+func pbrSetKey(ex domain.PBRExitTarget) string {
+	if strings.TrimSpace(ex.SetKey) != "" {
+		return strings.TrimSpace(ex.SetKey)
+	}
+	return fmt.Sprintf("%x", ex.FWMark)
+}
+
+func dedupePrefixes(in []netip.Prefix) []netip.Prefix {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[netip.Prefix]bool, len(in))
+	out := make([]netip.Prefix, 0, len(in))
+	for _, p := range in {
+		if !p.IsValid() {
+			continue
+		}
+		m := p.Masked()
+		if !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func writeAddrSet(b *strings.Builder, name, addrType string, addrs []netip.Addr) {
+	fmt.Fprintf(b, " set %s { type %s;", name, addrType)
+	if len(addrs) > 0 {
+		b.WriteString(" elements = { ")
+		seen := make(map[netip.Addr]bool, len(addrs))
+		n := 0
+		for _, a := range addrs {
+			if !a.IsValid() || seen[a] {
+				continue
+			}
+			seen[a] = true
+			if n > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(a.String())
+			n++
 		}
 		b.WriteString(" };")
 	}

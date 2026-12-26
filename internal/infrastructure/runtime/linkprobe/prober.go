@@ -78,23 +78,57 @@ func defaultTCPProbe(ctx context.Context, addr string) (time.Duration, error) {
 	return time.Since(start), nil
 }
 
-// SetTargets replaces the active probe target list atomically.
+// SetTargets replaces the active probe target list atomically and prunes stale history/latest entries.
 func (p *Prober) SetTargets(targets []Target) {
 	p.mu.Lock()
 	p.targets = append([]Target(nil), targets...)
+	keep := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		keep[t.Kind+":"+t.ID] = true
+	}
+	for k := range p.history {
+		if !keep[k] {
+			delete(p.history, k)
+		}
+	}
+	for k := range p.latest {
+		if !keep[k] {
+			delete(p.latest, k)
+		}
+	}
 	p.mu.Unlock()
 }
 
-// UpdateFromSnapshot extracts mesh peer endpoints from a published gateway snapshot.
+// UpdateFromSnapshot extracts TCP-probeable mesh peers (ProbeAddr, never UDP wg-mesh port) and PBR exit targets.
 func (p *Prober) UpdateFromSnapshot(snap domain.Snapshot) {
 	var targets []Target
 	if snap.MeshBackbone != nil && snap.MeshBackbone.Enabled {
 		for _, peer := range snap.MeshBackbone.Peers {
-			if peer.Endpoint != "" {
+			addr := peer.ProbeAddr
+			if addr == "" && peer.Endpoint != "" {
+				// Fallback to TCP/443 on the peer's host rather than dialing the UDP WireGuard port.
+				if host, _, err := net.SplitHostPort(peer.Endpoint); err == nil && host != "" {
+					addr = net.JoinHostPort(host, "443")
+				}
+			}
+			if addr != "" {
 				targets = append(targets, Target{
 					Kind: netmodel.LinkKindMesh,
 					ID:   peer.GatewayID,
-					Addr: peer.Endpoint,
+					Addr: addr,
+				})
+			}
+		}
+	}
+	if snap.PBR != nil && snap.PBR.Enabled {
+		seen := make(map[string]bool)
+		for _, ex := range snap.PBR.Exits {
+			if ex.ID != "" && ex.ProbeTarget != "" && !seen[ex.ID] {
+				seen[ex.ID] = true
+				targets = append(targets, Target{
+					Kind: netmodel.LinkKindExit,
+					ID:   ex.ID,
+					Addr: ex.ProbeTarget,
 				})
 			}
 		}

@@ -25,6 +25,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/egressproxy"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/revtunnel"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
@@ -60,6 +61,7 @@ type AdminApp struct {
 	ManagedProxy          *netapp.ManagedProxyService
 	ManagedProxyServer    *egressproxy.Server
 	SDWAN                 *netapp.SDWANService
+	GatewayClient         *firewall.Client
 	MetricsToken          string
 	MetricsListener       provider.MetricsListener
 	owner                 *provider.Lifetime
@@ -92,6 +94,7 @@ func NewAdminApp(
 	managedProxy *netapp.ManagedProxyService,
 	managedProxySrv *egressproxy.Server,
 	sdwan *netapp.SDWANService,
+	gwClient *firewall.Client,
 	metricsToken provider.MetricsToken,
 	metricsListener provider.MetricsListener,
 	owner *provider.Lifetime,
@@ -122,6 +125,7 @@ func NewAdminApp(
 		ManagedProxy:          managedProxy,
 		ManagedProxyServer:    managedProxySrv,
 		SDWAN:                 sdwan,
+		GatewayClient:         gwClient,
 		MetricsToken:          string(metricsToken),
 		MetricsListener:       metricsListener,
 		owner:                 owner,
@@ -264,6 +268,28 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		})
 	}
 
+	slaDone := make(chan struct{})
+	go func() {
+		defer close(slaDone)
+		if a.SDWAN != nil {
+			var pollFn func(context.Context) ([]netmodel.LinkQualitySample, error)
+			if a.GatewayClient != nil {
+				pollFn = a.GatewayClient.LinkQuality
+			}
+			var onSwitch func(context.Context)
+			if a.Runtime != nil {
+				onSwitch = func(sctx context.Context) {
+					_ = a.Runtime.Reconcile(sctx)
+				}
+			}
+			var purgeLogs func(context.Context, time.Time) error
+			if a.Store != nil {
+				purgeLogs = a.Store.PurgeEdgeAccessLogs
+			}
+			a.SDWAN.RunSLALoop(runCtx, pollFn, onSwitch, purgeLogs)
+		}
+	}()
+
 	// Strict shutdown order: cancel ctx -> wait reconcile, directorySync, obsLoop, metricsServer, notifier.
 	// Caller's defer app.Close() then closes the database after all workers have exited.
 	defer func() {
@@ -281,6 +307,7 @@ func (a *AdminApp) Run(ctx context.Context) error {
 		<-backupDone
 		<-obsDone
 		<-hostMetricsDone
+		<-slaDone
 		<-metricsDone
 		a.Notifier.Wait()
 		if a.SyslogDispatcher != nil {

@@ -56,9 +56,11 @@ type Firewall struct {
 	// ApplyMesh reconciles the gateway wg-mesh encrypted backbone interface and cross-gateway routes.
 	ApplyMesh func(context.Context, Snapshot) error
 	// ApplyPBR reconciles Linux policy routing rules/tables and DNS-to-nftables dynamic set injection.
-	ApplyPBR   func(context.Context, Snapshot) error
-	mu         sync.Mutex
-	interfaces Interfaces
+	ApplyPBR            func(context.Context, Snapshot) error
+	mu                  sync.Mutex
+	interfaces          Interfaces
+	appliedHooksVersion uint64
+	appliedHooksDigest  string
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -162,7 +164,8 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 			return current, err
 		}
 	}
-	if exists && current.Version == desired.Version && !current.Blocked && !current.ConfigPaused && !prepared {
+	if exists && current.Version == desired.Version && !current.Blocked && !current.ConfigPaused && !prepared &&
+		f.appliedHooksVersion == desired.Version && f.appliedHooksDigest == desired.Digest {
 		return f.withRuntime(ctx, current), nil
 	}
 	if _, err := runNFT(ctx, batch, "-f", "-"); err != nil {
@@ -198,6 +201,10 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	}
 	if err == nil && f.ApplyPBR != nil {
 		err = f.ApplyPBR(ctx, snapshot)
+	}
+	if err == nil {
+		f.appliedHooksVersion = desired.Version
+		f.appliedHooksDigest = desired.Digest
 	}
 	return f.withRuntime(ctx, actual), err
 }

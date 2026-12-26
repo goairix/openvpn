@@ -677,6 +677,7 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 				GatewayID:  p.GatewayID,
 				PublicKey:  p.PublicKey,
 				Endpoint:   p.Endpoint,
+				ProbeAddr:  p.ProbeAddr,
 				MeshIP:     p.MeshIP,
 				MeshIPv6:   p.MeshIPv6,
 				AllowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
@@ -703,12 +704,17 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 		for i, e := range snap.PBR.Exits {
 			exits[i] = domain.PBRExitTarget{
 				ID:            e.ID,
+				SetKey:        e.SetKey,
 				FWMark:        e.FWMark,
 				RouteTableID:  e.RouteTableID,
 				ViaMeshIP:     e.ViaMeshIP,
+				ProbeTarget:   e.ProbeTarget,
+				SrcV4:         append([]netip.Addr(nil), e.SrcV4...),
+				SrcV6:         append([]netip.Addr(nil), e.SrcV6...),
 				StaticCIDRsV4: append([]netip.Prefix(nil), e.StaticCIDRsV4...),
 				StaticCIDRsV6: append([]netip.Prefix(nil), e.StaticCIDRsV6...),
 				DomainSuffix:  append([]string(nil), e.DomainSuffix...),
+				Direct:        e.Direct,
 				Block:         e.Block,
 			}
 		}

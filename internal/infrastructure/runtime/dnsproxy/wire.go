@@ -149,8 +149,15 @@ func BuildHeaderError(req []byte, rcode uint8) []byte {
 
 // ExtractAnswerIPs parses an upstream RFC 1035 response and extracts its RCODE and all A/AAAA answer IPs.
 func ExtractAnswerIPs(resp []byte) (uint8, []netip.Addr, error) {
+	rcode, ips, _, err := ExtractAnswerIPsWithTTL(resp)
+	return rcode, ips, err
+}
+
+// ExtractAnswerIPsWithTTL parses an upstream RFC 1035 response and extracts its RCODE, A/AAAA answer IPs,
+// and the minimum RR TTL in seconds across those records (0 if none present).
+func ExtractAnswerIPsWithTTL(resp []byte) (uint8, []netip.Addr, uint32, error) {
 	if len(resp) < 12 || len(resp) > MaxUDPPacketSize {
-		return 0, nil, ErrTruncatedPacket
+		return 0, nil, 0, ErrTruncatedPacket
 	}
 	flags := binary.BigEndian.Uint16(resp[2:4])
 	rcode := uint8(flags & 0x0F)
@@ -160,42 +167,53 @@ func ExtractAnswerIPs(resp []byte) (uint8, []netip.Addr, error) {
 	for i := 0; i < qdCount; i++ {
 		_, next, err := decodeName(resp, off)
 		if err != nil {
-			return rcode, nil, err
+			return rcode, nil, 0, err
 		}
 		if next+4 > len(resp) {
-			return rcode, nil, ErrTruncatedPacket
+			return rcode, nil, 0, ErrTruncatedPacket
 		}
 		off = next + 4
 	}
 	ips := make([]netip.Addr, 0, anCount)
+	var minTTL uint32
+	hasTTL := false
 	for i := 0; i < anCount; i++ {
 		_, next, err := decodeName(resp, off)
 		if err != nil {
-			return rcode, ips, err
+			return rcode, ips, minTTL, err
 		}
 		if next+10 > len(resp) {
-			return rcode, ips, ErrTruncatedPacket
+			return rcode, ips, minTTL, ErrTruncatedPacket
 		}
 		rrType := binary.BigEndian.Uint16(resp[next : next+2])
+		rrTTL := binary.BigEndian.Uint32(resp[next+4 : next+8])
 		rdLen := int(binary.BigEndian.Uint16(resp[next+8 : next+10]))
 		rStart := next + 10
 		rEnd := rStart + rdLen
 		if rEnd > len(resp) {
-			return rcode, ips, ErrTruncatedPacket
+			return rcode, ips, minTTL, ErrTruncatedPacket
 		}
 		switch {
 		case rrType == QTypeA && rdLen == 4:
 			var b [4]byte
 			copy(b[:], resp[rStart:rEnd])
 			ips = append(ips, netip.AddrFrom4(b))
+			if !hasTTL || rrTTL < minTTL {
+				minTTL = rrTTL
+				hasTTL = true
+			}
 		case rrType == QTypeAAAA && rdLen == 16:
 			var b [16]byte
 			copy(b[:], resp[rStart:rEnd])
 			ips = append(ips, netip.AddrFrom16(b))
+			if !hasTTL || rrTTL < minTTL {
+				minTTL = rrTTL
+				hasTTL = true
+			}
 		}
 		off = rEnd
 	}
-	return rcode, ips, nil
+	return rcode, ips, minTTL, nil
 }
 
 // QTypeName returns the human-readable DNS RR type mnemonic.

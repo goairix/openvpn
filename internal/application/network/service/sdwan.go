@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"net/netip"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	neterr "github.com/goairix/openvpn/internal/domain/network/errors"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepo "github.com/goairix/openvpn/internal/domain/network/repository"
+	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
 	sharederr "github.com/goairix/openvpn/internal/domain/shared/errors"
 	sharedport "github.com/goairix/openvpn/internal/domain/shared/port"
 )
@@ -144,7 +146,6 @@ func (s *SDWANService) Topology(ctx context.Context) (MeshTopologyView, error) {
 	}
 
 	nodes := make([]MeshTopologyNode, 0, len(gateways))
-	addrCursor := basePrefix.Masked().Addr().Next()
 	for _, gw := range gateways {
 		if !gw.Enabled {
 			continue
@@ -154,11 +155,10 @@ func (s *SDWANService) Topology(ctx context.Context) (MeshTopologyView, error) {
 			Name:       gw.Name,
 			Region:     regionByGroup[gw.GroupID],
 			PublicHost: gw.PublicHost,
-			MeshIP:     addrCursor.String(),
+			MeshIP:     deterministicGatewayMeshIPv4(basePrefix, gw.ID).String(),
 			Role:       gw.Role,
 			Status:     gw.Status,
 		})
-		addrCursor = addrCursor.Next()
 	}
 
 	// Overlay latest link_quality_samples onto pairwise mesh links.
@@ -234,6 +234,25 @@ func (s *SDWANService) SaveExitProfile(ctx context.Context, actorID string, ep n
 		if err != nil {
 			return err
 		}
+		if ep.FallbackID != "" {
+			foundFallback := false
+			for _, other := range existing {
+				if other.ID == ep.FallbackID {
+					foundFallback = true
+					break
+				}
+			}
+			if !foundFallback {
+				return sharederr.ErrNotFound.WithMessage("备用出口节点不存在: " + ep.FallbackID)
+			}
+		}
+		if ep.TargetType == netmodel.ExitTargetSiteEgress && s.sites != nil {
+			if _, ok, err := s.sites.FindSite(txCtx, ep.SiteID); err != nil {
+				return err
+			} else if !ok {
+				return sharederr.ErrNotFound.WithMessage("目标接入节点不存在: " + ep.SiteID)
+			}
+		}
 		var prev *netmodel.ExitProfile
 		for i := range existing {
 			if existing[i].ID == ep.ID && ep.ID != "" {
@@ -302,6 +321,18 @@ func (s *SDWANService) DeleteExitProfile(ctx context.Context, actorID, id string
 			if r.ExitProfileID == id {
 				return sharederr.ErrConflict.WithMessage("该出口节点正被分流规则引用，请先修改或删除对应规则")
 			}
+		}
+		exits, err := s.configs.ListExitProfiles(txCtx)
+		if err != nil {
+			return err
+		}
+		for _, other := range exits {
+			if other.ID != id && other.FallbackID == id {
+				return sharederr.ErrConflict.WithMessage("该出口节点正被其他出口作为备用出口引用 (" + other.Name + ")")
+			}
+		}
+		if proxyCfg, err := s.configs.ReadManagedProxy(txCtx); err == nil && proxyCfg.DefaultExitProfileID == id {
+			return sharederr.ErrConflict.WithMessage("该出口节点正被托管代理作为默认出口引用")
 		}
 		return s.configs.DeleteExitProfile(txCtx, id)
 	})
@@ -425,8 +456,14 @@ func (s *SDWANService) SimulateEgress(ctx context.Context, userID, rawTarget str
 		if !r.Enabled {
 			continue
 		}
-		if userID != "" && len(r.Users) > 0 && !slices.Contains(r.Users, userID) {
-			continue
+		if len(r.Users) > 0 || len(r.Departments) > 0 || len(r.Groups) > 0 {
+			if userID == "" {
+				continue
+			}
+			matchedSubject, err := s.configs.UserMatchesSubjects(ctx, userID, r.Users, r.Departments, r.Groups)
+			if err != nil || !matchedSubject {
+				continue
+			}
 		}
 		matched := false
 		switch r.MatchType {
@@ -537,7 +574,8 @@ func (s *SDWANService) ListFailoverEvents(ctx context.Context, limit int) ([]net
 	return s.sdwan.ListFailoverEvents(ctx, limit)
 }
 
-// RecordFailover persists a manual or automatic route failover audit event.
+// RecordFailover switches active exit routes (for exit_profile scope) inside a policy transaction
+// and persists the manual or automatic route failover audit event.
 func (s *SDWANService) RecordFailover(ctx context.Context, actorID, scope, fromID, toID, kind, reason string) (netmodel.LinkFailoverEvent, error) {
 	scope = strings.TrimSpace(scope)
 	fromID = strings.TrimSpace(fromID)
@@ -545,9 +583,60 @@ func (s *SDWANService) RecordFailover(ctx context.Context, actorID, scope, fromI
 	if scope == "" || fromID == "" || toID == "" {
 		return netmodel.LinkFailoverEvent{}, sharederr.ErrValidation.WithMessage("切路范围、原节点与目标节点均不能为空")
 	}
+	if fromID == toID {
+		return netmodel.LinkFailoverEvent{}, sharederr.ErrValidation.WithMessage("原节点与目标节点不能相同")
+	}
 	if kind == "" {
 		kind = "manual"
 	}
+
+	if s.uow != nil {
+		action := fmt.Sprintf("sdwan.failover scope=%s %s->%s kind=%s", scope, fromID, toID, kind)
+		err := s.uow.WithinPolicyTx(ctx, actorID, action, func(txCtx context.Context) error {
+			if actorID != "system:sla" {
+				allowed, err := s.configs.CanManageModule(txCtx, actorID, "vpn")
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					return neterr.ErrForbidden
+				}
+			}
+			if scope == "exit_profile" || scope == "exit" {
+				exits, err := s.configs.ListExitProfiles(txCtx)
+				if err != nil {
+					return err
+				}
+				foundTarget := false
+				for _, ep := range exits {
+					if ep.ID == toID && ep.Enabled {
+						foundTarget = true
+						break
+					}
+				}
+				if !foundTarget {
+					return sharederr.ErrNotFound.WithMessage("目标出口节点不存在或未启用: " + toID)
+				}
+				rules, err := s.configs.ListEgressRules(txCtx)
+				if err != nil {
+					return err
+				}
+				for _, r := range rules {
+					if r.Enabled && r.Action == netmodel.PBRActionExitProfile && r.ExitProfileID == fromID {
+						r.ExitProfileID = toID
+						if err := s.configs.SaveEgressRule(txCtx, r); err != nil {
+							return err
+						}
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return netmodel.LinkFailoverEvent{}, wrapNetworkTxError(err)
+		}
+	}
+
 	ev := netmodel.LinkFailoverEvent{
 		CreatedAt: s.now(),
 		Scope:     scope,
@@ -562,6 +651,128 @@ func (s *SDWANService) RecordFailover(ctx context.Context, actorID, scope, fromI
 			return netmodel.LinkFailoverEvent{}, err
 		}
 	}
-	_ = s.configs.RecordAudit(ctx, actorID, fmt.Sprintf("sdwan.failover scope=%s %s->%s kind=%s", scope, fromID, toID, kind))
 	return ev, nil
+}
+
+// RunSLALoop polls gateway link quality samples, evaluates hysteresis failover/failback for exits
+// with FallbackID, publishes updated snapshots on switch, and runs periodic retention purges.
+func (s *SDWANService) RunSLALoop(
+	ctx context.Context,
+	pollLinkQuality func(context.Context) ([]netmodel.LinkQualitySample, error),
+	onSwitch func(context.Context),
+	purgeEdgeLogs func(context.Context, time.Time) error,
+) {
+	eval := netsvc.NewSLAFailoverEvaluator()
+	states := make(map[string]netsvc.FailoverState)
+	lastPurge := time.Time{}
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			policy, err := s.configs.ReadSLAPolicy(ctx)
+			if err != nil {
+				continue
+			}
+			now := s.now()
+			// Periodic telemetry & edge access log retention cleanup.
+			if now.Sub(lastPurge) >= 6*time.Hour {
+				days := policy.RetentionDays
+				if days <= 0 {
+					days = 7
+				}
+				cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
+				if s.sdwan != nil {
+					_ = s.sdwan.PurgeLinkQualitySamples(ctx, cutoff)
+				}
+				if purgeEdgeLogs != nil {
+					_ = purgeEdgeLogs(ctx, cutoff)
+				}
+				lastPurge = now
+			}
+			if !policy.Enabled || pollLinkQuality == nil {
+				continue
+			}
+			samples, err := pollLinkQuality(ctx)
+			if err != nil || len(samples) == 0 {
+				continue
+			}
+			if s.sdwan != nil {
+				_ = s.sdwan.InsertLinkQualitySamples(ctx, samples)
+			}
+
+			exits, err := s.configs.ListExitProfiles(ctx)
+			if err != nil || len(exits) == 0 {
+				continue
+			}
+			sampleByExit := make(map[string]netmodel.LinkQualitySample, len(samples))
+			for _, sm := range samples {
+				if sm.TargetKind == netmodel.LinkKindExit {
+					sampleByExit[sm.TargetID] = sm
+				}
+			}
+			switchedAny := false
+			for _, ep := range exits {
+				if !ep.Enabled || ep.FallbackID == "" {
+					continue
+				}
+				primSample, ok := sampleByExit[ep.ID]
+				if !ok {
+					continue
+				}
+				primary := netsvc.LinkMetric{
+					ID:        ep.ID,
+					Reachable: primSample.Reachable,
+					RTTMs:     primSample.RTTMs,
+					LossPct:   primSample.LossPct,
+				}
+				standby := netsvc.LinkMetric{ID: ep.FallbackID, Reachable: true}
+				if fbSample, ok := sampleByExit[ep.FallbackID]; ok {
+					standby.Reachable = fbSample.Reachable
+					standby.RTTMs = fbSample.RTTMs
+					standby.LossPct = fbSample.LossPct
+				}
+				st := states[ep.ID]
+				dec, nextSt := eval.Evaluate(st, primary, standby, policy, now)
+				states[ep.ID] = nextSt
+				if !dec.Switch {
+					continue
+				}
+				if _, err := s.RecordFailover(ctx, "system:sla", "exit_profile", dec.FromID, dec.ToID, dec.Kind, dec.Reason); err == nil {
+					switchedAny = true
+				}
+			}
+			if switchedAny && onSwitch != nil {
+				onSwitch(ctx)
+			}
+		}
+	}
+}
+
+func deterministicGatewayMeshIPv4(basePrefix netip.Prefix, gatewayID string) netip.Addr {
+	if !basePrefix.IsValid() || !basePrefix.Addr().Is4() {
+		return netip.Addr{}
+	}
+	hostBits := 32 - basePrefix.Bits()
+	if hostBits < 2 {
+		return netip.Addr{}
+	}
+	if gatewayID == "" || gatewayID == "default" {
+		return basePrefix.Masked().Addr().Next()
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(gatewayID))
+	span := uint32(1)<<hostBits - 3
+	if span < 1 {
+		span = 1
+	}
+	offset := 2 + (h.Sum32() % span)
+	b := basePrefix.Masked().Addr().As4()
+	val := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+	val += offset
+	return netip.AddrFrom4([4]byte{byte(val >> 24), byte(val >> 16), byte(val >> 8), byte(val)})
 }
