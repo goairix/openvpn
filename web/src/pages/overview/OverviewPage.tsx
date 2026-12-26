@@ -141,7 +141,7 @@ export function OverviewPage({ page }: { page: PageInfo }) {
               </div>
               <div className="overview-hero-meta">
                 {Host.UptimeSeconds > 0 && (
-                  <span>系统已运行 {formatDuration(Host.UptimeSeconds)}</span>
+                  <span>主机已运行 {formatDuration(Host.UptimeSeconds)}</span>
                 )}
                 {Host.Timezone && <span>{Host.Timezone}</span>}
                 <span className="overview-live-indicator">
@@ -158,7 +158,7 @@ export function OverviewPage({ page }: { page: PageInfo }) {
               <strong>{versionText}</strong>
             </div>
             <div className="overview-hero-kpi">
-              <small>已运行</small>
+              <small>服务已运行</small>
               <strong>{formatDuration(Process.UptimeSeconds)}</strong>
             </div>
             <div className="overview-hero-kpi">
