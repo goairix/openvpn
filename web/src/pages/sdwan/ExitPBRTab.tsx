@@ -44,6 +44,7 @@ export function ExitPBRTab({ onChanged }: { onChanged?: () => void }) {
   const [exitModalOpen, setExitModalOpen] = useState(false)
   const [editingExit, setEditingExit] = useState<ExitProfile | null>(null)
   const [exitForm] = Form.useForm()
+  const exitTargetType = Form.useWatch('TargetType', exitForm)
 
   const [ruleModalOpen, setRuleModalOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<EgressRouteRule | null>(null)
@@ -181,12 +182,15 @@ export function ExitPBRTab({ onChanged }: { onChanged?: () => void }) {
         ID: editingRule?.ID || '',
         Name: v.Name,
         Priority: Number(v.Priority || 20),
+        Users: editingRule?.Users || [],
+        Departments: editingRule?.Departments || [],
+        Groups: editingRule?.Groups || [],
         MatchType: v.MatchType,
         MatchValues: v.MatchType === 'default' ? [] : values,
         Action: v.Action,
         ExitProfileID: v.Action === 'exit_profile' ? v.ExitProfileID : '',
         Enabled: Boolean(v.Enabled),
-        Description: v.Description || '',
+        Description: v.Description ?? editingRule?.Description ?? '',
       }
       setSaving(true)
       if (editingRule) {
@@ -427,6 +431,15 @@ export function ExitPBRTab({ onChanged }: { onChanged?: () => void }) {
               </Form.Item>
             </Col>
           </Row>
+          {exitTargetType === 'site_egress' && (
+            <Form.Item
+              name="SiteID"
+              label="目标接入节点 SiteID"
+              rules={[{ required: true, message: '站点出口类型必须填写目标接入节点 SiteID' }]}
+            >
+              <Input placeholder="如：site-hk-01" />
+            </Form.Item>
+          )}
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="Priority" label="优先级">
@@ -434,11 +447,23 @@ export function ExitPBRTab({ onChanged }: { onChanged?: () => void }) {
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item name="ProbeTarget" label="健康探测目标（host:port，可选）">
-                <Input placeholder="1.1.1.1:443" />
+              <Form.Item name="FallbackID" label="备用容灾出口（可选）">
+                <Select
+                  allowClear
+                  placeholder="主出口 SLA 退化时自动切换至备用出口"
+                  options={exits
+                    .filter((e) => e.ID !== editingExit?.ID)
+                    .map((e) => ({
+                      label: `${e.Name} (${e.GatewayID})`,
+                      value: e.ID,
+                    }))}
+                />
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item name="ProbeTarget" label="健康探测目标（host:port，可选）">
+            <Input placeholder="1.1.1.1:443" />
+          </Form.Item>
           <Form.Item name="Description" label="备注说明">
             <Input placeholder="如：供调用海外 SaaS 或固定白名单 API" />
           </Form.Item>
@@ -533,6 +558,9 @@ export function ExitPBRTab({ onChanged }: { onChanged?: () => void }) {
               />
             </Form.Item>
           )}
+          <Form.Item name="Description" label="备注说明">
+            <Input placeholder="可选：记录该分流规则的业务用途" />
+          </Form.Item>
           <Form.Item name="Enabled" label="启用规则" valuePropName="checked">
             <Switch />
           </Form.Item>

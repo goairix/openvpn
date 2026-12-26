@@ -149,7 +149,7 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
         AllowedCIDRs: allowedCIDRs,
         MaxConnections: Number(values.MaxConnections || 0),
         Enabled: Boolean(values.Enabled),
-        Description: values.Description || '',
+        Description: values.Description ?? editing?.Description ?? '',
       }
       setSaving(true)
       if (editing) {

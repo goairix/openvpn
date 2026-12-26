@@ -74,17 +74,17 @@ export function ManagedProxyTab() {
         r.json(),
       )) as ManagedProxyConfig
       setCfg(cfgRes)
-      await loadLogs(logActionFilter)
     } catch (e) {
       setErr(errorMessage(e, '加载托管代理配置失败'))
     } finally {
       setLoading(false)
     }
-  }, [loadLogs, logActionFilter, request])
+  }, [request])
 
   useEffect(() => {
     void load()
-  }, [load])
+    void loadLogs('')
+  }, [load, loadLogs])
 
   const save = async () => {
     setSaving(true)

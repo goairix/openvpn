@@ -28,7 +28,9 @@ export function PersonalEdgeCard({ refreshKey = 0 }: { refreshKey?: number }) {
     }
   }, [request, refreshKey])
 
-  const hasProxy = Boolean(proxy && (proxy.HTTPEnabled || proxy.SOCKS5Enabled))
+  const hasProxy = Boolean(
+    proxy && proxy.AllowPersonalToken && (proxy.HTTPEnabled || proxy.SOCKS5Enabled),
+  )
   if (tunnels.length === 0 && !hasProxy) {
     return null
   }
@@ -56,7 +58,9 @@ export function PersonalEdgeCard({ refreshKey = 0 }: { refreshKey?: number }) {
           </div>
           <Space orientation="vertical" size="small" style={{ width: '100%' }}>
             {tunnels.map((t) => {
-              const fullCmd = t.ForwardCommand ? `${t.ForwardCommand} -server ${origin}` : ''
+              const fullCmd = t.ForwardCommand
+                ? `openvpn-sync forward -server ${origin} -listen 127.0.0.1:18080 ${t.ID}`
+                : ''
               return (
                 <div
                   key={t.ID}

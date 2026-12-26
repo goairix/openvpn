@@ -206,10 +206,13 @@ func BuildOpenAPIDocument() map[string]any {
 				"put": op("Edge", "Update and hot-reload managed HTTP CONNECT / SOCKS5 proxy", "vpn", map[string]any{"type": "object"}, "Updated proxy config"),
 			},
 			"/api/edge/access-logs": map[string]any{
-				"get": op("Edge", "Query edge reverse tunnel and managed proxy access audit logs", "sessions or audit", nil, "Edge access logs"),
+				"get": op("Edge", "Query edge reverse tunnel and managed proxy access audit logs", "vpn or sessions or audit", nil, "Edge access logs"),
 			},
 			"/api/me/tunnels": map[string]any{
 				"get": op("Personal Sync", "List current user authorized L4/L7 reverse tunnel services", "personal_sync or session", nil, "Authorized tunnel list"),
+			},
+			"/api/me/tunnels/{id}/forward": map[string]any{
+				"get": op("Personal Sync", "Open zero-trust L4 reverse tunnel WebSocket stream for a personal CLI forward", "personal_sync or session", nil, "WebSocket 101 binary stream"),
 			},
 			"/api/me/proxy": map[string]any{
 				"get": op("Personal Sync", "Read managed HTTP/SOCKS5 proxy endpoints for personal CLI usage", "personal_sync or session", nil, "Personal proxy info"),

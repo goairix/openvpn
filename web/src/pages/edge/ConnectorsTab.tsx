@@ -197,12 +197,16 @@ export function ConnectorsTab() {
         AccessMode: v.AccessMode,
         ResourceID: v.AccessMode === 'zero_trust' ? v.ResourceID : '',
         PublicHost: v.Protocol === 'http' || v.Protocol === 'https' ? v.PublicHost || '' : '',
-        AllowedSourceCIDRs: v.AccessMode === 'public' ? cidrs : [],
+        ListenPort: editingSvc?.ListenPort || 0,
+        AllowedSourceCIDRs:
+          v.AccessMode === 'public' ? cidrs : editingSvc?.AllowedSourceCIDRs || [],
         RateLimitRPS: v.AccessMode === 'public' ? Number(v.RateLimitRPS || 0) : 0,
+        RateLimitBurst: v.AccessMode === 'public' ? editingSvc?.RateLimitBurst || 0 : 0,
         MaxConnections: Number(v.MaxConnections || 0),
-        ExpiresAt: v.AccessMode === 'public' && v.ExpiresAt ? v.ExpiresAt : undefined,
+        ExpiresAt: v.AccessMode === 'public' && v.ExpiresAt ? v.ExpiresAt : editingSvc?.ExpiresAt,
+        ExitProfileID: editingSvc?.ExitProfileID || '',
         Enabled: Boolean(v.Enabled),
-        Description: v.Description || '',
+        Description: v.Description ?? editingSvc?.Description ?? '',
       }
       setBusy(true)
       if (editingSvc) {
@@ -444,7 +448,7 @@ export function ConnectorsTab() {
                     ? s.PublicHost
                       ? `https://${s.PublicHost}`
                       : '未绑定域名'
-                    : `openvpn-sync forward ${s.ID} -listen 127.0.0.1:18080 -server ${origin}`
+                    : `openvpn-sync forward -server ${origin} -listen 127.0.0.1:18080 ${s.ID}`
                 return (
                   <Space>
                     <Typography.Text code ellipsis style={{ maxWidth: 260 }}>

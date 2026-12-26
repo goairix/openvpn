@@ -172,7 +172,7 @@ export function LinkSLATab() {
               max={80}
               style={{ width: '100%' }}
               value={policy.FailbackMarginPct}
-              onChange={(v) => setPolicy((p) => ({ ...p, FailbackMarginPct: Number(v || 20) }))}
+              onChange={(v) => setPolicy((p) => ({ ...p, FailbackMarginPct: Number(v ?? 20) }))}
             />
           </Col>
         </Row>
