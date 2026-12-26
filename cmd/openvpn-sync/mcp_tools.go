@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -48,9 +49,9 @@ func buildMCPTools() []mcpToolDef {
 		},
 		{
 			Name:        "vpn_list_sessions",
-			Description: "List active OpenVPN sessions and live WireGuard peer handshakes/traffic. Optional 'user' substring filters by username, display name, or user ID.",
+			Description: "List active OpenVPN sessions and live WireGuard peer handshakes/traffic. Optional 'user' substring filters by username, display name, user ID, device name, or tunnel IP.",
 			InputSchema: objectSchema(map[string]any{
-				"user": map[string]any{"type": "string", "description": "Optional case-insensitive substring filter on username, display name, or user ID"},
+				"user": map[string]any{"type": "string", "description": "Optional case-insensitive substring filter on username, display name, user ID, or tunnel IP"},
 			}, nil),
 			Annotations: ro,
 			Handler:     mcpListSessions,
@@ -72,7 +73,7 @@ func buildMCPTools() []mcpToolDef {
 			Name:        "vpn_diagnose_access",
 			Description: "Composite root-cause triage for 'why cannot user X reach target_ip:port?'. Resolves the user, simulates firewall policy, inspects active OpenVPN/WireGuard sessions, checks recent flow logs, and verifies gateway/site health.",
 			InputSchema: objectSchema(map[string]any{
-				"user_query": map[string]any{"type": "string", "description": "User ID, username, display name, or email"},
+				"user_query": map[string]any{"type": "string", "description": "User ID, username, or display name"},
 				"target_ip":  map[string]any{"type": "string", "description": "Target internal IPv4/IPv6 address"},
 				"protocol":   map[string]any{"type": "string", "enum": []string{"tcp", "udp", "icmp", ""}, "description": "Protocol (default tcp)"},
 				"port":       map[string]any{"type": "integer", "description": "Destination port"},
@@ -131,8 +132,10 @@ func buildMCPTools() []mcpToolDef {
 				"actor":     map[string]any{"type": "string", "description": "Filter by actor ID (e.g. local:admin or sa:tok-...)"},
 				"action":    map[string]any{"type": "string", "description": "Filter by action prefix"},
 				"q":         map[string]any{"type": "string", "description": "Full-text keyword filter"},
+				"from":      map[string]any{"type": "string", "description": "Optional RFC3339 start timestamp"},
+				"to":        map[string]any{"type": "string", "description": "Optional RFC3339 end timestamp"},
 				"page":      map[string]any{"type": "integer", "description": "Page number (default 1)"},
-				"page_size": map[string]any{"type": "integer", "description": "Items per page (default 20, max 200)"},
+				"page_size": map[string]any{"type": "integer", "description": "Items per page (default 20, max 100)"},
 			}, nil),
 			Annotations: ro,
 			Handler:     mcpQueryAudit,
@@ -146,7 +149,7 @@ func buildMCPTools() []mcpToolDef {
 		},
 		{
 			Name:        "vpn_list_resources",
-			Description: "List configured internal resources, resource groups, ZTNA web apps, and active grants (clipped to token RBAC). Optional 'query' filters by name, IP/CIDR, or domain.",
+			Description: "List configured internal resources, resource groups, ZTNA web apps, and active grants (clipped to token RBAC). Optional 'query' filters by name, IP/CIDR, domain, or ZTNA app.",
 			InputSchema: objectSchema(map[string]any{
 				"query": map[string]any{"type": "string", "description": "Optional case-insensitive filter on resource name, IP/CIDR, domain, or ZTNA app"},
 			}, nil),
@@ -155,7 +158,7 @@ func buildMCPTools() []mcpToolDef {
 		},
 		{
 			Name:        "vpn_security_posture_report",
-			Description: "Run a comprehensive security & health patrol across gateway diagnostics, certificate expiry, open security anomalies, site/HA health, FQDN resolutions, and pending JIT access requests.",
+			Description: "Run a comprehensive security & health patrol across gateway diagnostics, certificate expiry, open security anomalies, site/HA health, and pending JIT access requests.",
 			InputSchema: objectSchema(nil, nil),
 			Annotations: ro,
 			Handler:     mcpSecurityPostureReport,
@@ -163,7 +166,7 @@ func buildMCPTools() []mcpToolDef {
 		// Controlled write tools — only exposed when --allow-write is passed AND permitted by server-side token RBAC.
 		{
 			Name:        "vpn_resolve_anomaly",
-			Description: "Resolve or mark an anomaly as false_positive, optionally lifting auto-isolation. Requires --allow-write and a non-ReadOnly token with sessions or accounts permission.",
+			Description: "Resolve or mark an anomaly as false_positive, optionally lifting auto-isolation. Requires -allow-write and a non-ReadOnly token with sessions or accounts permission.",
 			InputSchema: objectSchema(map[string]any{
 				"id":        map[string]any{"type": "string", "description": "Anomaly ID"},
 				"status":    map[string]any{"type": "string", "enum": []string{"resolved", "false_positive"}, "description": "Target resolution status"},
@@ -176,7 +179,7 @@ func buildMCPTools() []mcpToolDef {
 		},
 		{
 			Name:        "vpn_refresh_fqdn",
-			Description: "Trigger immediate DNS refresh for FQDN-based resources and republish gateway firewall rules if IPs changed. Requires --allow-write and a non-ReadOnly token with resources permission.",
+			Description: "Trigger immediate DNS refresh for FQDN-based resources and republish gateway firewall rules if IPs changed. Requires -allow-write and a non-ReadOnly token with resources permission.",
 			InputSchema: objectSchema(nil, nil),
 			Annotations: rw,
 			Write:       true,
@@ -188,7 +191,7 @@ func buildMCPTools() []mcpToolDef {
 		},
 		{
 			Name:        "vpn_decide_access_request",
-			Description: "Approve or reject a pending JIT access request after human approval. Requires --allow-write and a non-ReadOnly token with resources permission.",
+			Description: "Approve or reject a pending JIT access request after human approval. Requires -allow-write and a non-ReadOnly token with resources permission.",
 			InputSchema: objectSchema(map[string]any{
 				"id":      map[string]any{"type": "string", "description": "Access request ID"},
 				"approve": map[string]any{"type": "boolean", "description": "true to approve, false to reject"},
@@ -257,24 +260,52 @@ func argBool(args map[string]any, key string) (bool, bool) {
 	return b, ok
 }
 
+type openVPNSessionsEnvelope struct {
+	Available   bool             `json:"Available"`
+	ObservedAt  string           `json:"ObservedAt"`
+	Sessions    []map[string]any `json:"Sessions"`
+	OnlineUsers int              `json:"OnlineUsers"`
+}
+
+type wireGuardPeersEnvelope struct {
+	Available bool             `json:"Available"`
+	Peers     []map[string]any `json:"Peers"`
+}
+
+type sitesStatusEnvelope struct {
+	Available bool             `json:"Available"`
+	Sites     []map[string]any `json:"Sites"`
+}
+
 func mcpListSessions(ctx context.Context, c *apiClient, args map[string]any) (any, error) {
-	filter := strings.ToLower(argString(args, "user"))
+	return fetchFilteredSessions(ctx, c, []string{argString(args, "user")})
+}
+
+func fetchFilteredSessions(ctx context.Context, c *apiClient, needles []string) (map[string]any, error) {
+	cleanNeedles := make([]string, 0, len(needles))
+	for _, n := range needles {
+		if s := strings.ToLower(strings.TrimSpace(n)); s != "" {
+			cleanNeedles = append(cleanNeedles, s)
+		}
+	}
 	result := map[string]any{}
 
-	var ovpnSessions []map[string]any
-	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions", nil, &ovpnSessions); err != nil {
+	var ovpnResp openVPNSessionsEnvelope
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions", nil, &ovpnResp); err != nil {
 		result["openvpn_error"] = err.Error()
 	} else {
-		filtered := filterMapSlice(ovpnSessions, filter)
+		filtered := filterMapSliceAny(ovpnResp.Sessions, cleanNeedles)
+		result["openvpn_available"] = ovpnResp.Available
 		result["openvpn_sessions"] = filtered
 		result["openvpn_count"] = len(filtered)
 	}
 
-	var wgPeers []map[string]any
-	if err := c.doJSON(ctx, http.MethodGet, "/api/wireguard/peers", nil, &wgPeers); err != nil {
+	var wgResp wireGuardPeersEnvelope
+	if err := c.doJSON(ctx, http.MethodGet, "/api/wireguard/peers", nil, &wgResp); err != nil {
 		result["wireguard_error"] = err.Error()
 	} else {
-		filtered := filterMapSlice(wgPeers, filter)
+		filtered := filterMapSliceAny(wgResp.Peers, cleanNeedles)
+		result["wireguard_available"] = wgResp.Available
 		result["wireguard_peers"] = filtered
 		result["wireguard_count"] = len(filtered)
 	}
@@ -286,17 +317,34 @@ func mcpListSessions(ctx context.Context, c *apiClient, args map[string]any) (an
 	return result, nil
 }
 
-func filterMapSlice(items []map[string]any, needle string) []map[string]any {
-	if needle == "" {
+func filterMapSliceAny(items []map[string]any, needles []string) []map[string]any {
+	if len(needles) == 0 {
+		if items == nil {
+			return []map[string]any{}
+		}
 		return items
 	}
 	out := make([]map[string]any, 0, len(items))
 	for _, item := range items {
-		for _, k := range []string{"UserID", "Username", "DisplayName", "CommonName", "VirtualIP", "TunnelIP"} {
-			if raw, ok := item[k]; ok && strings.Contains(strings.ToLower(fmt.Sprint(raw)), needle) {
-				out = append(out, item)
+		matched := false
+		for _, k := range []string{"UserID", "Username", "DisplayName", "Name", "CommonName", "DeviceName", "SiteID", "TunnelIP", "VirtualIP"} {
+			raw, ok := item[k]
+			if !ok || raw == nil {
+				continue
+			}
+			val := strings.ToLower(fmt.Sprint(raw))
+			for _, needle := range needles {
+				if strings.Contains(val, needle) {
+					matched = true
+					break
+				}
+			}
+			if matched {
 				break
 			}
+		}
+		if matched {
+			out = append(out, item)
 		}
 	}
 	return out
@@ -339,36 +387,37 @@ func mcpDiagnoseAccess(ctx context.Context, c *apiClient, args map[string]any) (
 		"target": map[string]any{"ip": targetIP, "protocol": proto, "port": port},
 	}
 
-	// 1. Resolve user from /api/state if available.
+	// 1. Resolve user from GET /api/state (nested under "Data.Users").
+	// Enabled is a pointer because tokens with ModuleResources (without ModuleAccounts) omit Enabled.
 	resolvedUserID := userQuery
-	var stateDoc struct {
-		Users []struct {
-			ID             string `json:"ID"`
-			Username       string `json:"Username"`
-			DisplayName    string `json:"DisplayName"`
-			Email          string `json:"Email"`
-			Enabled        bool   `json:"Enabled"`
-			Deleted        bool   `json:"Deleted"`
-			SourceDisabled bool   `json:"SourceDisabled"`
-		} `json:"Users"`
-		Resources []struct {
-			ID        string   `json:"ID"`
-			Name      string   `json:"Name"`
-			SiteID    string   `json:"SiteID"`
-			Addresses []string `json:"Addresses"`
-		} `json:"Resources"`
+	resolvedUsername := ""
+	var stateEnv struct {
+		Data struct {
+			Users []struct {
+				ID             string `json:"ID"`
+				Username       string `json:"Username"`
+				DisplayName    string `json:"DisplayName"`
+				Enabled        *bool  `json:"Enabled,omitempty"`
+				Deleted        bool   `json:"Deleted,omitempty"`
+				SourceDisabled bool   `json:"SourceDisabled,omitempty"`
+			} `json:"Users"`
+		} `json:"Data"`
 	}
-	if err := c.doJSON(ctx, http.MethodGet, "/api/state", nil, &stateDoc); err == nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/state", nil, &stateEnv); err == nil {
 		q := strings.ToLower(userQuery)
-		for _, u := range stateDoc.Users {
+		for _, u := range stateEnv.Data.Users {
 			if strings.EqualFold(u.ID, userQuery) ||
 				strings.EqualFold(u.Username, userQuery) ||
-				strings.EqualFold(u.Email, userQuery) ||
-				strings.Contains(strings.ToLower(u.DisplayName), q) {
+				(u.DisplayName != "" && strings.Contains(strings.ToLower(u.DisplayName), q)) {
 				resolvedUserID = u.ID
+				resolvedUsername = u.Username
 				dossier["user"] = u
-				if !u.Enabled || u.Deleted || u.SourceDisabled {
-					findings = append(findings, fmt.Sprintf("账号 %s (%s) 当前处于停用/删除状态 (enabled=%v deleted=%v sourceDisabled=%v)", u.Username, u.ID, u.Enabled, u.Deleted, u.SourceDisabled))
+				if (u.Enabled != nil && !*u.Enabled) || u.Deleted || u.SourceDisabled {
+					enabledVal := true
+					if u.Enabled != nil {
+						enabledVal = *u.Enabled
+					}
+					findings = append(findings, fmt.Sprintf("账号 %s (%s) 当前处于停用/删除状态 (enabled=%v deleted=%v sourceDisabled=%v)", u.Username, u.ID, enabledVal, u.Deleted, u.SourceDisabled))
 				}
 				break
 			}
@@ -398,18 +447,20 @@ func mcpDiagnoseAccess(ctx context.Context, c *apiClient, args map[string]any) (
 		}
 	}
 
-	// 3. Active VPN session check.
-	sessions, sessErr := mcpListSessions(ctx, c, map[string]any{"user": resolvedUserID})
+	// 3. Active VPN session check (match both UserID and Username so WireGuard peers also match).
+	sessionNeedles := []string{resolvedUserID}
+	if resolvedUsername != "" {
+		sessionNeedles = append(sessionNeedles, resolvedUsername)
+	}
+	sessions, sessErr := fetchFilteredSessions(ctx, c, sessionNeedles)
 	if sessErr != nil {
 		dossier["sessions_error"] = sessErr.Error()
 	} else {
 		dossier["sessions"] = sessions
-		if sm, ok := sessions.(map[string]any); ok {
-			ovpnCnt, _ := sm["openvpn_count"].(int)
-			wgCnt, _ := sm["wireguard_count"].(int)
-			if ovpnCnt == 0 && wgCnt == 0 {
-				findings = append(findings, "未发现该用户的活跃 OpenVPN 或 WireGuard 在线连接（若使用 WireGuard 请检查客户端握手与路由同步）")
-			}
+		ovpnCnt, _ := sessions["openvpn_count"].(int)
+		wgCnt, _ := sessions["wireguard_count"].(int)
+		if ovpnCnt == 0 && wgCnt == 0 {
+			findings = append(findings, "未发现该用户的活跃 OpenVPN 或 WireGuard 在线连接（若使用 WireGuard 请检查客户端握手与路由同步）")
 		}
 	}
 
@@ -431,7 +482,7 @@ func mcpDiagnoseAccess(ctx context.Context, c *apiClient, args map[string]any) (
 	if err := c.doJSON(ctx, http.MethodGet, "/api/diagnostics", nil, &diag); err == nil {
 		dossier["gateway_diagnostics"] = diag
 	}
-	var sites any
+	var sites sitesStatusEnvelope
 	if err := c.doJSON(ctx, http.MethodGet, "/api/sites", nil, &sites); err == nil {
 		dossier["sites"] = sites
 	}
@@ -486,8 +537,10 @@ func mcpQueryAudit(ctx context.Context, c *apiClient, args map[string]any) (any,
 	addQueryIfSet(q, "actor", argString(args, "actor"))
 	addQueryIfSet(q, "action", argString(args, "action"))
 	addQueryIfSet(q, "q", argString(args, "q"))
+	addQueryIfSet(q, "from", argString(args, "from"))
+	addQueryIfSet(q, "to", argString(args, "to"))
 	q.Set("page", strconv.Itoa(max(1, argInt(args, "page", 1))))
-	q.Set("pageSize", strconv.Itoa(clampInt(argInt(args, "page_size", 20), 1, 200)))
+	q.Set("pageSize", strconv.Itoa(clampInt(argInt(args, "page_size", 20), 1, 100)))
 	var out any
 	err := c.doJSON(ctx, http.MethodGet, "/api/audit?"+q.Encode(), nil, &out)
 	return out, err
@@ -495,11 +548,13 @@ func mcpQueryAudit(ctx context.Context, c *apiClient, args map[string]any) (any,
 
 func mcpListSites(ctx context.Context, c *apiClient, _ map[string]any) (any, error) {
 	out := map[string]any{}
-	var sites any
+	var sites sitesStatusEnvelope
 	if err := c.doJSON(ctx, http.MethodGet, "/api/sites", nil, &sites); err != nil {
 		return nil, err
 	}
-	out["sites"] = sites
+	out["available"] = sites.Available
+	out["sites"] = sites.Sites
+	out["sites_count"] = len(sites.Sites)
 	var ha any
 	if err := c.doJSON(ctx, http.MethodGet, "/api/sites/ha", nil, &ha); err == nil {
 		out["ha_status"] = ha
@@ -509,30 +564,114 @@ func mcpListSites(ctx context.Context, c *apiClient, _ map[string]any) (any, err
 
 func mcpListResources(ctx context.Context, c *apiClient, args map[string]any) (any, error) {
 	query := strings.ToLower(argString(args, "query"))
-	var stateDoc map[string]any
-	if err := c.doJSON(ctx, http.MethodGet, "/api/state", nil, &stateDoc); err != nil {
+	var stateEnv struct {
+		Data struct {
+			Resources               map[string][]string `json:"Resources"`
+			ResourceNames           map[string]string   `json:"ResourceNames"`
+			ResourceDomains         map[string][]string `json:"ResourceDomains"`
+			ResourcePorts           map[string]any      `json:"ResourcePorts"`
+			ResourceMetadata        map[string]any      `json:"ResourceMetadata"`
+			ResourceSites           map[string]string   `json:"ResourceSites"`
+			SiteNames               map[string]string   `json:"SiteNames"`
+			ResourceAccessAddresses map[string][]string `json:"ResourceAccessAddresses"`
+			ResourceGroups          map[string]any      `json:"ResourceGroups"`
+			Grants                  []any               `json:"Grants"`
+		} `json:"Data"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/state", nil, &stateEnv); err != nil {
 		return nil, err
 	}
-	out := map[string]any{}
-	for _, key := range []string{"Resources", "ResourceGroups", "Grants", "ZTNAApps"} {
-		raw, ok := stateDoc[key]
-		if !ok {
-			continue
-		}
-		if query == "" {
-			out[key] = raw
-			continue
-		}
-		if items, ok := raw.([]any); ok {
-			matched := make([]any, 0, len(items))
-			for _, item := range items {
-				if strings.Contains(strings.ToLower(fmt.Sprint(item)), query) {
-					matched = append(matched, item)
-				}
-			}
-			out[key] = matched
+
+	// Assemble structured resource list from the backend's map-based state representation.
+	ids := make([]string, 0, len(stateEnv.Data.Resources))
+	for id := range stateEnv.Data.Resources {
+		ids = append(ids, id)
+	}
+	for id := range stateEnv.Data.ResourceDomains {
+		if _, exists := stateEnv.Data.Resources[id]; !exists {
+			ids = append(ids, id)
 		}
 	}
+	sort.Strings(ids)
+
+	resources := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		item := map[string]any{
+			"ID":        id,
+			"Name":      stateEnv.Data.ResourceNames[id],
+			"Addresses": stateEnv.Data.Resources[id],
+		}
+		if siteID := stateEnv.Data.ResourceSites[id]; siteID != "" {
+			item["SiteID"] = siteID
+			if siteName := stateEnv.Data.SiteNames[siteID]; siteName != "" {
+				item["SiteName"] = siteName
+			}
+		}
+		if accessAddrs := stateEnv.Data.ResourceAccessAddresses[id]; len(accessAddrs) > 0 {
+			item["AccessAddresses"] = accessAddrs
+		}
+		if domains := stateEnv.Data.ResourceDomains[id]; len(domains) > 0 {
+			item["Domains"] = domains
+		}
+		if ports, ok := stateEnv.Data.ResourcePorts[id]; ok && ports != nil {
+			item["Ports"] = ports
+		}
+		if meta, ok := stateEnv.Data.ResourceMetadata[id]; ok && meta != nil {
+			item["Metadata"] = meta
+		}
+		if query == "" || strings.Contains(strings.ToLower(fmt.Sprint(item)), query) {
+			resources = append(resources, item)
+		}
+	}
+
+	out := map[string]any{
+		"Resources": resources,
+	}
+
+	if len(stateEnv.Data.ResourceGroups) > 0 {
+		if query == "" {
+			out["ResourceGroups"] = stateEnv.Data.ResourceGroups
+		} else {
+			matched := map[string]any{}
+			for gid, grp := range stateEnv.Data.ResourceGroups {
+				if strings.Contains(strings.ToLower(gid+" "+fmt.Sprint(grp)), query) {
+					matched[gid] = grp
+				}
+			}
+			out["ResourceGroups"] = matched
+		}
+	}
+
+	if len(stateEnv.Data.Grants) > 0 {
+		if query == "" {
+			out["Grants"] = stateEnv.Data.Grants
+		} else {
+			matched := make([]any, 0)
+			for _, g := range stateEnv.Data.Grants {
+				if strings.Contains(strings.ToLower(fmt.Sprint(g)), query) {
+					matched = append(matched, g)
+				}
+			}
+			out["Grants"] = matched
+		}
+	}
+
+	// ZTNA web apps are served by dedicated GET /api/ztna/apps (requires ModuleResources).
+	var ztnaApps []any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/ztna/apps", nil, &ztnaApps); err == nil {
+		if query == "" {
+			out["ZTNAApps"] = ztnaApps
+		} else {
+			matched := make([]any, 0)
+			for _, app := range ztnaApps {
+				if strings.Contains(strings.ToLower(fmt.Sprint(app)), query) {
+					matched = append(matched, app)
+				}
+			}
+			out["ZTNAApps"] = matched
+		}
+	}
+
 	return out, nil
 }
 
@@ -604,12 +743,28 @@ func mcpSecurityPostureReport(ctx context.Context, c *apiClient, _ map[string]an
 		}
 	}
 
-	var sites []map[string]any
-	if err := c.doJSON(ctx, http.MethodGet, "/api/sites", nil, &sites); err != nil {
+	var sitesEnv sitesStatusEnvelope
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sites", nil, &sitesEnv); err != nil {
 		skipped = append(skipped, "sites: "+err.Error())
 	} else {
-		report["sites_count"] = len(sites)
-		report["sites"] = sites
+		report["sites_available"] = sitesEnv.Available
+		report["sites_count"] = len(sitesEnv.Sites)
+		report["sites"] = sitesEnv.Sites
+		for _, site := range sitesEnv.Sites {
+			enabled, _ := site["Enabled"].(bool)
+			deleted, _ := site["Deleted"].(bool)
+			avail, _ := site["Available"].(bool)
+			online, _ := site["Online"].(bool)
+			if enabled && !deleted && avail && !online {
+				escalate("warning")
+				alerts = append(alerts, fmt.Sprintf("接入节点 %v (%v) 当前离线", site["Name"], site["ID"]))
+			}
+		}
+	}
+
+	var sitesHA any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sites/ha", nil, &sitesHA); err == nil {
+		report["sites_ha"] = sitesHA
 	}
 
 	var requests struct {
