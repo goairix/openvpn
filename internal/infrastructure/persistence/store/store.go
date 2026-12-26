@@ -48,6 +48,9 @@ var dnsProxyAndNetworkSchema string
 //go:embed migrations/011_edge_mux_tunnel_proxy.sql
 var edgeMuxTunnelProxySchema string
 
+//go:embed migrations/012_sdwan_backbone_and_pbr.sql
+var sdwanBackboneAndPBRSchema string
+
 var sqliteMigrations = []string{
 	initialSchema,
 	auditAndMFASchema,
@@ -59,6 +62,7 @@ var sqliteMigrations = []string{
 	webauthnPasskeysSchema,
 	dnsProxyAndNetworkSchema,
 	edgeMuxTunnelProxySchema,
+	sdwanBackboneAndPBRSchema,
 }
 
 // AuditHook receives committed audit records for real-time downstream forwarding (e.g., Syslog).
