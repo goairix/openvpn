@@ -937,3 +937,135 @@ export type SystemOverview = {
   CanPublish: boolean
   Policy?: OverviewPolicySummary
 }
+
+export type SNIMuxConfig = {
+  Enabled: boolean
+  DeployMode: 'unified' | 'edge_gateway'
+  HandshakeTimeoutSec: number
+  MaxHelloBytes: number
+  LocalWSTunnelAddr?: string
+  LocalOpenVPNAddr?: string
+}
+
+export type TLSPassthroughRoute = {
+  ID: string
+  Name: string
+  SNIHost: string
+  TargetKind: 'direct' | 'connector' | 'local_wstunnel' | 'local_openvpn'
+  TargetAddr?: string
+  ConnectorID?: string
+  AllowedCIDRs?: string[]
+  MaxConnections?: number
+  Enabled: boolean
+  Description?: string
+}
+
+export type SNIMuxTestResult = {
+  SNIHost: string
+  MuxEnabled: boolean
+  Matched: boolean
+  Route?: TLSPassthroughRoute
+  FallbackAction: string
+}
+
+export type EdgeTunnelPolicy = {
+  AllowPublicTunnels: boolean
+  PortRangeStart: number
+  PortRangeEnd: number
+}
+
+export type EdgeConnector = {
+  ID: string
+  Name: string
+  GatewayID: string
+  TokenPrefix: string
+  Enabled: boolean
+  Description?: string
+  LastRemoteIP?: string
+  LastVersion?: string
+  LastSeenAt?: string
+  CreatedAt: string
+  UpdatedAt: string
+  Online: boolean
+  RTTMs: number
+  ActiveStreams: number
+}
+
+export type IssuedEdgeConnector = {
+  Connector: EdgeConnector
+  Token: string
+}
+
+export type TunnelService = {
+  ID: string
+  Name: string
+  ConnectorID: string
+  Protocol: 'http' | 'https' | 'tcp' | 'udp'
+  LocalTarget: string
+  AccessMode: 'zero_trust' | 'public'
+  ResourceID?: string
+  PublicHost?: string
+  ListenPort?: number
+  AllowedSourceCIDRs?: string[]
+  RateLimitRPS?: number
+  RateLimitBurst?: number
+  MaxConnections?: number
+  ExpiresAt?: string
+  ExitProfileID?: string
+  Enabled: boolean
+  Description?: string
+  CreatedAt?: string
+  UpdatedAt?: string
+}
+
+export type ManagedProxyConfig = {
+  HTTPEnabled: boolean
+  HTTPListenAddr: string
+  SOCKS5Enabled: boolean
+  SOCKS5ListenAddr: string
+  AllowPersonalToken: boolean
+  AllowServiceToken: boolean
+  MaxConnsPerUser: number
+  IdleTimeoutSec: number
+  DefaultExitProfileID?: string
+}
+
+export type EdgeAccessLog = {
+  ID: number
+  GatewayID: string
+  CreatedAt: string
+  Kind: string
+  Actor: string
+  SourceIP: string
+  Protocol: string
+  Target: string
+  Action: 'allow' | 'deny' | string
+  Reason?: string
+  BytesIn: number
+  BytesOut: number
+}
+
+export type PersonalTunnelService = {
+  ID: string
+  Name: string
+  Protocol: string
+  ResourceID?: string
+  ResourceName?: string
+  PublicHost?: string
+  LaunchURL?: string
+  ForwardCommand?: string
+  ConnectorOnline: boolean
+  StepUpRequired: boolean
+  StepUpActive: boolean
+  Description?: string
+}
+
+export type PersonalProxyInfo = {
+  HTTPEnabled: boolean
+  HTTPListenAddr?: string
+  SOCKS5Enabled: boolean
+  SOCKS5ListenAddr?: string
+  AllowPersonalToken: boolean
+  MaxConnsPerUser: number
+  HasExitAccess: boolean
+}

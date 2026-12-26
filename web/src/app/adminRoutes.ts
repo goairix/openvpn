@@ -41,6 +41,7 @@ const WireGuardPage = lazy(() =>
 const AccessNodesPage = lazy(() =>
   import('@/pages/accessNodes/AccessNodesPage').then((m) => ({ default: m.AccessNodesPage })),
 )
+const EdgePage = lazy(() => import('@/pages/edge/EdgePage').then((m) => ({ default: m.EdgePage })))
 const SecurityPage = lazy(() =>
   import('@/pages/security/SecurityPage').then((m) => ({ default: m.SecurityPage })),
 )
@@ -53,6 +54,7 @@ export type AdminRoute = PageInfo & {
   legacyPath?: string
   externalHref?: string
   module?: Module
+  anyModules?: Module[]
   superAdminOnly?: boolean
   requiresAnyModule?: boolean
   placement?: 'top' | 'group' | 'bottom'
@@ -156,6 +158,16 @@ export const adminRoutes: AdminRoute[] = [
     Page: AccessNodesPage,
   },
   {
+    path: 'edge',
+    anyModules: ['vpn', 'sites'],
+    title: '边缘入口与穿透',
+    group: '网络配置',
+    description:
+      '统一管理 443 TLS SNI 多路复用、纯出站反向穿透连接器（L7/L4）与零信任 HTTP/SOCKS5 托管代理。',
+    icon: 'route',
+    Page: EdgePage,
+  },
+  {
     path: 'directory',
     module: 'directory',
     title: '身份集成',
@@ -206,6 +218,7 @@ export function visibleRoutes(user: ManagementUser) {
   return adminRoutes.filter((route) => {
     if (route.superAdminOnly) return user.SuperAdmin
     if (route.requiresAnyModule) return user.SuperAdmin || Boolean(user.Modules?.length)
+    if (route.anyModules?.length) return route.anyModules.some((m) => can(user, m))
     return !route.module || can(user, route.module)
   })
 }
