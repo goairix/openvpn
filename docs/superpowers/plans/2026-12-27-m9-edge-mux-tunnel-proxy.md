@@ -48,29 +48,29 @@
   - `type DialerFunc func(ctx context.Context, target RouteTarget) (net.Conn, error)`
   - `type Mux struct` with `New(cfg Config, fallback FallbackHandler, dialer DialerFunc) *Mux`, `UpdateRoutes(routes []RouteTarget)`, `Match(sni string) (RouteTarget, bool)`, `Serve(ctx context.Context, ln net.Listener) error`
 
-- [ ] **Step 1: Write the failing unit tests in `internal/infrastructure/pkg/snimux/mux_test.go`**
+- [x] **Step 1: Write the failing unit tests in `internal/infrastructure/pkg/snimux/mux_test.go`**
 
 覆盖：
 - `TestParseClientHelloFragmented`：将真实 `tls.Client` 产生的 `ClientHello` 拆成 3 次短写入，断言精确提取 `ServerName` 与 `ALPN`，且 `raw` 字节完整等于原始握手包。
 - `TestMuxRoutesPassthroughAndFallback`：在同一监听端口上同时测试：① 命中 `TLSPassthroughRoute` 时零解密透传至后端自签名 TLS server 并完成完整双向通信；② 未命中 SNI 时透明回退至 `fallback` HTTPS listener（通过 `peekedConn` 完整保留首包）；③ 来源 CIDR 不匹配或超 `MaxConnections` 时拒绝连接。
 - `TestMuxSlowlorisAndNonTLS`：验证客户端建连后不发数据在 `HandshakeTimeout`（测试设为 100ms）内被干净断开无泄漏；验证非 TLS 明文流量不崩溃且按默认回退/拒绝策略处理。
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `go test -race ./internal/infrastructure/pkg/snimux/...`
 Expected: FAIL (package/symbols undefined)
 
-- [ ] **Step 3: Implement `clienthello.go` and `mux.go`**
+- [x] **Step 3: Implement `clienthello.go` and `mux.go`**
 
 - `clienthello.go`：按 RFC 5246/8446 解析 TLS Record Header（`0x16` Handshake）与 Handshake Type `0x01`（ClientHello），严格遵守 `maxBytes`（默认 16384）防止内存放大，跳过 SessionID / CipherSuites / CompressionMethods 后遍历 Extensions 提取 `0x0000`（SNI）与 `0x0010`（ALPN）。
 - `mux.go`：实现 `peekedConn`、原子快照路由表 `UpdateRoutes`、源 IP CIDR 检查、每路由原子并发计数器、`io.Copy` 双向全双工透传与优雅关闭；使用 `net.Pipe`/channel listener 适配标准 `http.Server.Serve(fallbackLn)`。
 
-- [ ] **Step 4: Run tests and race detector**
+- [x] **Step 4: Run tests and race detector**
 
 Run: `go test -race -v ./internal/infrastructure/pkg/snimux/...`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add internal/infrastructure/pkg/snimux/
@@ -102,17 +102,17 @@ git commit -m "feat(snimux): add pure-Go TLS SNI transparent multiplexer"
   - API：`GET/PUT /api/edge/sni-mux`、`GET/POST/PUT/DELETE /api/edge/sni-routes`、`POST /api/edge/sni-mux/test`（归属 `ModuleVPN`）
   - 迁移 `011_edge_mux_tunnel_proxy.sql` 建表：`edge_connectors`、`tunnel_services`、`edge_access_logs`（双库契约一致）
 
-- [ ] **Step 1: Write failing domain validation, legacy digest, and migration tests**
+- [x] **Step 1: Write failing domain validation, legacy digest, and migration tests**
 
 - `internal/domain/network/model/edge_mux_test.go`：验证合法 SNI 域名、拒绝通配符/IP/端口/环回/云元数据目标（`169.254.169.254`）、拒绝非法 `TargetKind` 和非法 CIDR。
 - 在 `internal/infrastructure/persistence/store/governance_migrations_test.go` 追加测试 `TestMigration011EdgeTablesIdempotent`：验证 `011` 迁移在 SQLite 上建表并二次打开幂等。
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `go test ./internal/domain/network/... ./internal/infrastructure/persistence/store/...`
 Expected: FAIL
 
-- [ ] **Step 3: Implement domain, migrations `011`, service, handler, DI, and unified/edge 443 listener hooks**
+- [x] **Step 3: Implement domain, migrations `011`, service, handler, DI, and unified/edge 443 listener hooks**
 
 - 在 `011_edge_mux_tunnel_proxy.sql`（SQLite 与 Postgres 双份）创建 `edge_connectors`、`tunnel_services`、`edge_access_logs` 表与索引。
 - 实现 `EdgeMuxService`（事务内写审计并校验 `ModuleVPN`）与 `EdgeMuxHandler`（含只读 `POST /api/edge/sni-mux/test` 试算端点）。
@@ -120,12 +120,12 @@ Expected: FAIL
 - `openvpn-admin` 支持 `-enable-sni-mux` 将 `snimux.Mux` 挂在主 HTTPS 监听之前并实时热更新路由；`openvpn-gateway` 支持可选 `-listen-edge-addr`（如 `:443`）从已应用快照热更新边缘 SNI 路由。
 - 运行 `make wire` 更新 `internal/di/wire_gen.go`。
 
-- [ ] **Step 4: Run full affected test suite & architecture guard**
+- [x] **Step 4: Run full affected test suite & architecture guard**
 
 Run: `gofmt -w . && make wire && go test -race ./internal/domain/... ./internal/application/network/... ./internal/infrastructure/persistence/store/... ./internal/infrastructure/server/http/... ./internal/interfaces/http/... ./internal/...`
 Expected: PASS（含 `TestDDDLayerBoundaries` 与 `TestLegacySnapshotDigest`）
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add internal/ cmd/
@@ -150,7 +150,7 @@ git commit -m "feat(edge): add M9-P1 443 SNI mux domain, API, migration 011, and
   - `type Hub struct` with `NewHub() *Hub`, `RegisterConn(connectorID string, wsConn net.Conn, meta ConnectorMeta) (*Session, error)`, `SyncTargets(connectorID string, targets []TargetSpec) error`, `Dial(ctx context.Context, connectorID, serviceID, protocol string) (net.Conn, error)`, `Disconnect(connectorID string)`, `Status(connectorID string) (ConnectorRuntimeStatus, bool)`
   - `type Agent struct` with `NewAgent(cfg AgentConfig) *Agent`, `Run(ctx context.Context) error`
 
-- [ ] **Step 1: Write failing tests in `revtunnel_test.go`**
+- [x] **Step 1: Write failing tests in `revtunnel_test.go`**
 
 覆盖：
 - `TestRevTunnelTCPMultiplexing`：单条 WebSocket 连接上并发打开 16 条 TCP 流全双工收发与半关闭，验证零串流、零竞态。
@@ -158,22 +158,22 @@ git commit -m "feat(edge): add M9-P1 443 SNI mux domain, API, migration 011, and
 - `TestAgentLocalAllowlistBlocksUnlistedTarget`（Review Focus #2）：Hub 发送未在 `ConfigSync` 清单内的 `service_id` 或环回/元数据地址时，Agent 必须在本地拒绝返回错误帧，绝不发起本地拨号。
 - `TestRevTunnelHeartbeatAndReconnect`：断开底层连接后验证 Agent 按退避自动重连并恢复 `Hub.Dial` 可用性，验证超 `MaxStreams` 限流拒绝。
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `go test -race ./internal/infrastructure/runtime/revtunnel/...`
 Expected: FAIL
 
-- [ ] **Step 3: Implement `frame.go`, `mux.go`, `hub.go`, `agent.go`**
+- [x] **Step 3: Implement `frame.go`, `mux.go`, `hub.go`, `agent.go`**
 
 - 定义紧凑二进制帧头（`type(1B) + flags(1B) + streamID(4B) + length(4B)`），支持 `StreamOpen`、`StreamOpenAck`、`StreamData`、`StreamClose`、`Ping`、`Pong`、`ConfigSync`。
 - 每条流设独立有界缓冲队列与写背压防止慢消费者拖垮整条连接；`Agent` 在 `handleStreamOpen` 中严格用 `serviceID` 查本地 `ConfigSync` 允许表并校验目标地址（禁止环回除外显式允许的 `127.0.0.1` 仅当管理员显式配置该服务且禁止云元数据 `169.254.169.254`）。
 
-- [ ] **Step 4: Run tests with `-race`**
+- [x] **Step 4: Run tests with `-race`**
 
 Run: `go test -race -v ./internal/infrastructure/runtime/revtunnel/...`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add internal/infrastructure/runtime/revtunnel/
@@ -214,31 +214,31 @@ git commit -m "feat(revtunnel): add pure-Go outbound WebSocket stream multiplexe
     - `GET /api/me/tunnels/{id}/forward`（零信任实时鉴权 + WebSocket L4 穿透桥接）
   - CLI：`openvpn-sync connector` 与 `openvpn-sync forward <service-id> --listen 127.0.0.1:<port>`
 
-- [ ] **Step 1: Write failing tests for connector auth, public kill-switch, rate limit, expiry, and L4 forward**
+- [x] **Step 1: Write failing tests for connector auth, public kill-switch, rate limit, expiry, and L4 forward**
 
 - `edge_tunnel_test.go`：验证 `TunnelService.NormalizeAndValidate()`、`public` 模式必须受全局开关约束与有效 CIDR/端口范围检查、`zero_trust` 模式必须绑定 `ResourceID`。
 - `internal/interfaces/http/handler/network/edge_tunnel_test.go`（Review Focus #3）：
   - `TestPublicTunnelGlobalKillSwitchAndExpiry`：验证 `AllowPublicTunnels=false` 时已启用的 `public` 服务立即返回 `403`，`zero_trust` 服务仍正常放行；验证过期的 `ExpiresAt` 服务被拒；验证来源 IP 不在 `AllowedSourceCIDRs` 返回 `403`，超出 `RateLimitRPS` 返回 `429`。
   - `TestL4ForwardZeroTrustEnforcement`：验证授权用户通过 `/api/me/tunnels/{id}/forward` 可连通连接器内网目标，未授权用户或撤权后连接被拒绝。
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `go test ./internal/domain/network/... ./internal/infrastructure/persistence/store/... ./internal/interfaces/http/handler/network/...`
 Expected: FAIL
 
-- [ ] **Step 3: Implement store, service, handlers, ZTNA connector dialer, L4 controlled listener, and CLI subcommands**
+- [x] **Step 3: Implement store, service, handlers, ZTNA connector dialer, L4 controlled listener, and CLI subcommands**
 
 - 在 `store/edge_tunnels.go` 实现 SQLite/Postgres 兼容的 `edge_connectors`、`tunnel_services`、`edge_access_logs` 读写（`TokenHash` 使用 SHA-256 哈希，签发令牌仅返回一次）。
 - 在 `ZTNAHandler` 扩展 `DialContext`：当应用为 `connector` 上游时通过 `revtunnel.Hub.Dial` 建连；当服务为 `public` 模式且全局开关开启时，依次校验 `ExpiresAt`、`AllowedSourceCIDRs`、每 IP 令牌桶限流与并发数上限并记录审计。
 - 在 `cmd/openvpn-sync/connector.go` 实现 `connector` 子命令（`-server`、`-token-file`、`-insecure`），在 `forward.go` 实现 `forward` 子命令（本地监听 TCP/UDP 经 HTTPS WSS 穿透至授权 `service-id`）。
 - 运行 `make wire` 更新 DI。
 
-- [ ] **Step 4: Run tests and build CLI**
+- [x] **Step 4: Run tests and build CLI**
 
 Run: `make wire && go test -race ./internal/domain/network/... ./internal/application/network/... ./internal/infrastructure/persistence/store/... ./internal/interfaces/http/... ./cmd/openvpn-sync/... && go build ./cmd/openvpn-sync`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add internal/ cmd/
@@ -266,30 +266,30 @@ git commit -m "feat(edge): add M9-P2 outbound reverse tunnel connectors, L7/L4 s
   - `egressproxy.Authorizer` 接口：`Authorize(ctx, cred, host, port) (Decision, error)`
   - API（归属 `ModuleVPN` / `ModuleAudit`）：`GET/PUT /api/edge/proxy/config`、`GET /api/edge/proxy/logs`、`GET /api/me/proxy`
 
-- [ ] **Step 1: Write failing tests in `egressproxy_test.go`**
+- [x] **Step 1: Write failing tests in `egressproxy_test.go`**
 
 覆盖：
 - `TestHTTPConnectAndSOCKS5AuthorizedFlows`：验证 HTTP `CONNECT`（`Proxy-Authorization: Basic`）与 SOCKS5（RFC 1928/1929 账号+令牌）在命中授权资源或公网 ExitNode 时正常转发，未认证返回 `407` / SOCKS5 鉴权失败。
 - `TestManagedProxyBlocksPrivateEscapeAndSSRF`（Review Focus #2 & #4）：用户具备 `ExitNode` 权限但无该内网资源授权时，请求 `10.99.0.1:6379`、`192.168.1.1:80`、`100.64.0.1:443`、`169.254.169.254:80` 或解析至私网地址的域名，必须全部拒绝（HTTP `403` / SOCKS5 `0x02`）且不触发真实后端建连，并写入 `deny` 审计日志。
 - `TestManagedProxyConnectorDialAndConcurrencyLimit`：验证命中绑定连接器的目标时经 `revtunnel.Hub.Dial` 透明连通；验证超出 `MaxConnsPerUser` 被拒绝。
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `go test -race ./internal/infrastructure/runtime/egressproxy/...`
 Expected: FAIL
 
-- [ ] **Step 3: Implement `egressproxy`, `ManagedProxyService`, handlers, and DI lifecycle**
+- [x] **Step 3: Implement `egressproxy`, `ManagedProxyService`, handlers, and DI lifecycle**
 
 - 拨号前统一执行 DNS 解析 + 真实 IP 校验（`safeDialContext` 阻断 DNS Rebinding 与 SSRF）；对 `Resource` 授权目标走内网/连接器拨号，对公网目标且具 `ExitNode` 权限的用户严格排除 RFC 1918 / CGNAT / Loopback / Link-Local / ULA 后放行。
 - 通过 `internal/di/` 生命周期托管代理监听器的动态启停与优雅关闭，每次建连汇总写入 `edge_access_logs`。
 - 运行 `make wire`。
 
-- [ ] **Step 4: Run tests and architecture guard**
+- [x] **Step 4: Run tests and architecture guard**
 
 Run: `make wire && go test -race ./internal/infrastructure/runtime/egressproxy/... ./internal/application/network/... ./internal/interfaces/http/... ./internal/...`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add internal/
@@ -313,27 +313,27 @@ git commit -m "feat(edge): add M9-P3 zero-trust managed HTTP CONNECT and SOCKS5 
 - Consumes: Task 2 / Task 4 / Task 5 的 `/api/edge/*` 与 `/api/me/tunnels`、`/api/me/proxy` 接口
 - Produces: 管理端「边缘入口与穿透」三标签页完整 CRUD、试算、签发命令弹窗与个人门户入口
 
-- [ ] **Step 1: Add TypeScript types in `web/src/api/types.ts`**
+- [x] **Step 1: Add TypeScript types in `web/src/api/types.ts`**
 
 定义 `SNIMuxConfig`、`TLSPassthroughRoute`、`EdgeConnector`、`TunnelService`、`ManagedProxyConfig`、`EdgeAccessLog` 与个人门户脱敏视图类型。
 
-- [ ] **Step 2: Implement `EdgePage.tsx` and the three tabs (`SNIMuxTab`, `ConnectorsTab`, `ManagedProxyTab`)**
+- [x] **Step 2: Implement `EdgePage.tsx` and the three tabs (`SNIMuxTab`, `ConnectorsTab`, `ManagedProxyTab`)**
 
 按已评审原型实现：
 - `SNIMuxTab`：总开关、部署形态切换、SNI 试算、路由增删改弹窗；
 - `ConnectorsTab`：全局 `AllowPublicTunnels` 安全总开关警告条、连接器注册/签发启动命令/令牌轮换、L7/L4 穿透服务筛选与发布弹窗（动态切换 `zero_trust` / `public` 表单项）；
 - `ManagedProxyTab`：HTTP/SOCKS5 开关与参数配置、实时代理访问审计表。
 
-- [ ] **Step 3: Wire route into `adminRoutes.ts` and update `PersonalPortal.tsx`**
+- [x] **Step 3: Wire route into `adminRoutes.ts` and update `PersonalPortal.tsx`**
 
 仅对持有 `ModuleVPN` 或 `ModuleSites` 权限的管理员展示对应 Tab（严格遵循前端按后端权限裁剪约定）。
 
-- [ ] **Step 4: Run frontend format, lint, and production build**
+- [x] **Step 4: Run frontend format, lint, and production build**
 
 Run: `npm --prefix web run format:check && npm --prefix web run lint && npm --prefix web run build`
 Expected: PASS with zero TypeScript/ESLint errors
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/
@@ -354,18 +354,18 @@ git commit -m "feat(web): add M9 edge mux, reverse connector, and managed proxy 
 - Consumes: Task 2 / Task 4 / Task 5 API 端点
 - Produces: 完整 OpenAPI 3.1.0 契约、只读 MCP 巡检工具、更新后的部署与使用文档
 
-- [ ] **Step 1: Add failing MCP tool test & OpenAPI coverage assertion**
+- [x] **Step 1: Add failing MCP tool test & OpenAPI coverage assertion**
 
 在 `cmd/openvpn-sync/mcp_test.go` 增加 `TestMCPListEdgeConnectors`；在 `openapi_test.go` 校验新增 `/api/edge/*` 路径均已注册。
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
 Run: `go test ./cmd/openvpn-sync/... ./internal/interfaces/http/handler/state/...`
 Expected: FAIL
 
-- [ ] **Step 3: Implement OpenAPI definitions, `vpn_list_edge_connectors` MCP tool, and docs**
+- [x] **Step 3: Implement OpenAPI definitions, `vpn_list_edge_connectors` MCP tool, and docs**
 
-- [ ] **Step 4: Run full project verification gate**
+- [x] **Step 4: Run full project verification gate**
 
 Run:
 ```bash
@@ -377,7 +377,7 @@ npm --prefix web run format:check && npm --prefix web run lint && npm --prefix w
 ```
 Expected: 全部 0 错误通过（含 `TestDDDLayerBoundaries`、`TestLegacySnapshotDigest` 与 `011` 迁移测试）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add internal/ cmd/ web/ docs/ skills/

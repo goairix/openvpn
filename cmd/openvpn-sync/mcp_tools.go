@@ -148,6 +148,13 @@ func buildMCPTools() []mcpToolDef {
 			Handler:     mcpListSites,
 		},
 		{
+			Name:        "vpn_list_edge_connectors",
+			Description: "List outbound port-443 reverse tunnel connectors, live online/RTT/stream status, published L7/L4 tunnel services, and SNI multiplexer status.",
+			InputSchema: objectSchema(nil, nil),
+			Annotations: ro,
+			Handler:     mcpListEdgeConnectors,
+		},
+		{
 			Name:        "vpn_list_resources",
 			Description: "List configured internal resources, resource groups, ZTNA web apps, and active grants (clipped to token RBAC). Optional 'query' filters by name, IP/CIDR, domain, or ZTNA app.",
 			InputSchema: objectSchema(map[string]any{
@@ -819,6 +826,27 @@ func mcpDecideAccessRequest(ctx context.Context, c *apiClient, args map[string]a
 	var out any
 	err := c.doJSON(ctx, http.MethodPost, "/api/access-requests/"+url.PathEscape(id)+"/decide", body, &out)
 	return out, err
+}
+
+func mcpListEdgeConnectors(ctx context.Context, c *apiClient, _ map[string]any) (any, error) {
+	out := map[string]any{}
+	var conns any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/edge/connectors", nil, &conns); err == nil {
+		out["connectors"] = conns
+	} else {
+		out["connectors_error"] = err.Error()
+	}
+	var svcs any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/edge/tunnel-services", nil, &svcs); err == nil {
+		out["tunnel_services"] = svcs
+	} else {
+		out["tunnel_services_error"] = err.Error()
+	}
+	var sni any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/edge/sni-mux", nil, &sni); err == nil {
+		out["sni_mux"] = sni
+	}
+	return out, nil
 }
 
 func addQueryIfSet(q url.Values, k, v string) {

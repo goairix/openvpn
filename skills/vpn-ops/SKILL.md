@@ -93,6 +93,7 @@ When helping an admin review pending JIT access requests:
 | Firewall packet allow/drop check | `vpn_query_flow_logs` |
 | Private DNS Split-Horizon check | `vpn_query_dns_logs` |
 | Site Connector / HA failover check | `vpn_list_sites` |
+| Edge Reverse Connectors / SNI Mux check | `vpn_list_edge_connectors` |
 | Resource / ZTNA / Grant lookup | `vpn_list_resources` |
 | Security anomalies & audit trail | `vpn_list_anomalies`, `vpn_query_audit` |
 | Human-approved controlled writes (`--allow-write`) | `vpn_resolve_anomaly`, `vpn_refresh_fqdn`, `vpn_decide_access_request` |

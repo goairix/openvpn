@@ -115,6 +115,19 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	mux.HandleFunc("/api/access-requests", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"Total": 1, "Items": []map[string]any{{"ID": "req-1"}}})
 	})
+	mux.HandleFunc("/api/edge/connectors", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Connectors": []map[string]any{{"ID": "conn-sz", "Name": "Shenzhen Edge", "Online": true, "RTTMs": 18}},
+		})
+	})
+	mux.HandleFunc("/api/edge/tunnel-services", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Services": []map[string]any{{"ID": "svc-grafana", "Name": "Grafana", "Protocol": "https"}},
+		})
+	})
+	mux.HandleFunc("/api/edge/sni-mux", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Enabled": true, "DeployMode": "unified"})
+	})
 	var resolvedCalled bool
 	mux.HandleFunc("/api/anomalies/anom-1/resolve", func(w http.ResponseWriter, r *http.Request) {
 		resolvedCalled = true
@@ -136,6 +149,7 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vpn_list_resources","arguments":{"query":"pve"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vpn_resolve_anomaly","arguments":{"id":"anom-1","status":"resolved"}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vpn_list_edge_connectors","arguments":{}}}`,
 	}, "\n") + "\n"
 
 	var stdout, stderr bytes.Buffer
@@ -144,8 +158,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 7 {
-		t.Fatalf("expected 7 JSON-RPC responses (notifications produce no reply), got %d:\n%s", len(lines), stdout.String())
+	if len(lines) != 8 {
+		t.Fatalf("expected 8 JSON-RPC responses (notifications produce no reply), got %d:\n%s", len(lines), stdout.String())
 	}
 
 	extractText := func(line string) string {
@@ -171,8 +185,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	var listResp jsonRPCResponse
 	_ = json.Unmarshal([]byte(lines[1]), &listResp)
 	tools := listResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) != 12 {
-		t.Fatalf("expected 12 read-only tools, got %d", len(tools))
+	if len(tools) != 13 {
+		t.Fatalf("expected 13 read-only tools, got %d", len(tools))
 	}
 	for _, rawTool := range tools {
 		name := rawTool.(map[string]any)["name"].(string)
@@ -208,10 +222,16 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 		t.Fatalf("write tool should be blocked in read-only mode: resp=%s resolvedCalled=%v", lines[5], resolvedCalled)
 	}
 
-	// 7. Enable allowWrite=true and verify vpn_resolve_anomaly is exposed & works.
+	// 7. vpn_list_edge_connectors returns connector & service status.
+	edgeText := extractText(lines[7])
+	if !strings.Contains(edgeText, "conn-sz") || !strings.Contains(edgeText, "svc-grafana") {
+		t.Fatalf("vpn_list_edge_connectors output missing expected connector/service: %s", edgeText)
+	}
+
+	// 8. Enable allowWrite=true and verify vpn_resolve_anomaly is exposed & works.
 	rwSrv := newMCPServer(client, true)
-	if len(rwSrv.tools) != 15 {
-		t.Fatalf("expected 15 tools when allowWrite=true, got %d", len(rwSrv.tools))
+	if len(rwSrv.tools) != 16 {
+		t.Fatalf("expected 16 tools when allowWrite=true, got %d", len(rwSrv.tools))
 	}
 	rwResp, replied := rwSrv.handleRequest(context.Background(), jsonRPCRequest{
 		JSONRPC: "2.0",

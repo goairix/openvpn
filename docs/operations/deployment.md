@@ -705,6 +705,20 @@ SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`010` 自动升级表�
   - 建议配置 `/etc/strongswan.d/z-openvpn-management.conf` 关闭 strongSwan 自动装路由（`charon { install_routes = no }`），由网关统一管理 `xfrm-vpn` 路由与 `nftables` 授权规则。
   - 在 **「VPN 配置 → 原生 IPsec / IKEv2」** 启用并发布后，用户可在个人门户导出 Apple `.mobileconfig` 或 Windows PowerShell 配置脚本。
 
+### 13.7 统一网络边缘入口：443 SNI 复用、反向穿透连接器与托管代理（M9）
+
+- **443 TLS SNI 透明多路复用**：
+  - 单机 / Docker 统一入口：为 `openvpn-admin` 增加 `-enable-sni-mux` 参数，并在 **「网络配置 → 边缘入口与穿透 → 443 SNI 多路复用」** 选择「单机统一 443」并配置透传路由（支持直连内网 L4 TLS、反向连接器透传及本机 WSTunnel/OpenVPN TCP 回环转发）。
+  - 多网关独立边缘入口：为远程 `openvpn-gateway serve` 增加 `-edge-listen 0.0.0.0:443`（或环境变量 `GW_EDGE_LISTEN`），在控制台切换至「多网关边缘 443」即可随策略快照同步 SNI 路由。
+- **纯出站 443 反向穿透连接器（无公网 IP 接入）**：
+  - 在 **「边缘入口与穿透 → 反向穿透连接器」** 注册连接器并保存一次性 `gax_cn_*` 令牌，在无公网 IP 主机运行：
+    ```bash
+    openvpn-sync connector -server https://vpn.example.com -token-file /etc/openvpn-sync/conn.token
+    ```
+  - 支持发布 L7 HTTP(S) 与 L4 TCP/UDP 服务，提供 **零信任鉴权**（绑定受管资源，L4 通过 `openvpn-sync forward <service-id> -listen 127.0.0.1:15432` 访问）与 **受控公开**（受超级管理员全局开关 `AllowPublicTunnels`、来源 CIDR 白名单、每 IP 限流与自动过期时间保护）双模式；连接器本地强制校验控制面下发的目标白名单。
+- **托管零信任代理（HTTP CONNECT / SOCKS5）**：
+  - 在 **「边缘入口与穿透 → 托管代理」** 按需启用 HTTP CONNECT 与 SOCKS5（RFC 1928/1929），使用个人同步令牌（`gax_me_*`）或服务令牌（`gax_sa_*`）认证。所有连接先单次 DNS 解析并校验防重绑定，严禁借公网出口逃逸至未授权 RFC 1918 / CGNAT / 云元数据地址，访问记录统一写入 `edge_access_logs`（迁移 `011`）。
+
 ## 远端内网接入
 
 公网网关不必与目标资源处于同一 LAN。通过专用接入节点连接远端网络，资源选择关联节点后继续按用户授权。OpenVPN 节点的安装、服务启动、路由、回退及验收见[Windows Server 接入节点](site-windows-server.md)。站点发布会重启单个 OpenVPN 实例，安排维护窗口。备份网关完整状态目录时必须包含 `sites.json` 和存在时的 `sites.pending`；故障恢复不得删除暂停标记来强行开放转发。

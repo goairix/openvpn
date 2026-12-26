@@ -27,7 +27,12 @@ func TestOpenAPISpecValidJSONAndRequiredPaths(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing paths object")
 	}
-	for _, want := range []string{"/api/resources", "/api/grants", "/api/policy/simulate", "/api/me", "/api/me/devices"} {
+	for _, want := range []string{
+		"/api/resources", "/api/grants", "/api/policy/simulate", "/api/me", "/api/me/devices",
+		"/api/edge/sni-mux", "/api/edge/sni-routes", "/api/edge/connectors",
+		"/api/edge/tunnel-services", "/api/edge/proxy/config", "/api/edge/access-logs",
+		"/api/me/tunnels", "/api/me/proxy",
+	} {
 		if _, exists := paths[want]; !exists {
 			t.Fatalf("OpenAPI spec missing path %s", want)
 		}

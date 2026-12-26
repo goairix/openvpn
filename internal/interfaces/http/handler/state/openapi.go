@@ -164,6 +164,56 @@ func BuildOpenAPIDocument() map[string]any {
 			"/api/me/wireguard/profile": map[string]any{
 				"post": op("Personal Sync", "Download/refresh WireGuard profile with latest AllowedIPs", "personal_sync or session", nil, "WireGuard .conf profile"),
 			},
+			"/api/edge/sni-mux": map[string]any{
+				"get": op("Edge", "Read port-443 TLS SNI multiplexer configuration", "vpn", nil, "SNI mux configuration"),
+				"put": op("Edge", "Update port-443 TLS SNI multiplexer configuration", "vpn", map[string]any{"type": "object"}, "Updated & published"),
+			},
+			"/api/edge/sni-mux/test": map[string]any{
+				"post": op("Edge", "Simulate SNI hostname routing on port 443", "vpn", map[string]any{"type": "object"}, "SNI match decision"),
+			},
+			"/api/edge/sni-routes": map[string]any{
+				"get":  op("Edge", "List L4 TLS SNI passthrough routes", "vpn", nil, "SNI route list"),
+				"post": op("Edge", "Create L4 TLS SNI passthrough route", "vpn", map[string]any{"type": "object"}, "Created & published"),
+			},
+			"/api/edge/sni-routes/{id}": map[string]any{
+				"put":    op("Edge", "Update L4 TLS SNI passthrough route", "vpn", map[string]any{"type": "object"}, "Updated & published"),
+				"delete": op("Edge", "Delete L4 TLS SNI passthrough route", "vpn", nil, "Deleted & published"),
+			},
+			"/api/edge/tunnels/policy": map[string]any{
+				"get": op("Edge", "Read global outbound reverse tunnel safety policy", "superadmin", nil, "Edge tunnel policy"),
+				"put": op("Edge", "Update global AllowPublicTunnels kill-switch and port range", "superadmin", map[string]any{"type": "object"}, "Policy updated"),
+			},
+			"/api/edge/connectors": map[string]any{
+				"get":  op("Edge", "List outbound reverse tunnel connectors with live hub status", "sites", nil, "Connector list"),
+				"post": op("Edge", "Register new outbound connector and issue one-time gax_cn_* token", "sites", map[string]any{"type": "object"}, "Issued connector"),
+			},
+			"/api/edge/connectors/{id}": map[string]any{
+				"delete": op("Edge", "Delete outbound connector and disconnect live session", "sites", nil, "Deleted"),
+			},
+			"/api/edge/connectors/{id}/rotate": map[string]any{
+				"post": op("Edge", "Rotate connector token and disconnect stale session", "sites", nil, "Rotated connector token"),
+			},
+			"/api/edge/tunnel-services": map[string]any{
+				"get":  op("Edge", "List published L7/L4 reverse tunnel services", "sites", nil, "Tunnel service list"),
+				"post": op("Edge", "Publish L7/L4 reverse tunnel service and sync connector allowlist", "sites", map[string]any{"type": "object"}, "Published service"),
+			},
+			"/api/edge/tunnel-services/{id}": map[string]any{
+				"put":    op("Edge", "Update reverse tunnel service and sync connector allowlist", "sites", map[string]any{"type": "object"}, "Updated service"),
+				"delete": op("Edge", "Delete reverse tunnel service and revoke connector allowlist target", "sites", nil, "Deleted"),
+			},
+			"/api/edge/proxy/config": map[string]any{
+				"get": op("Edge", "Read zero-trust managed HTTP CONNECT / SOCKS5 proxy configuration", "vpn", nil, "Managed proxy config"),
+				"put": op("Edge", "Update and hot-reload managed HTTP CONNECT / SOCKS5 proxy", "vpn", map[string]any{"type": "object"}, "Updated proxy config"),
+			},
+			"/api/edge/access-logs": map[string]any{
+				"get": op("Edge", "Query edge reverse tunnel and managed proxy access audit logs", "sessions or audit", nil, "Edge access logs"),
+			},
+			"/api/me/tunnels": map[string]any{
+				"get": op("Personal Sync", "List current user authorized L4/L7 reverse tunnel services", "personal_sync or session", nil, "Authorized tunnel list"),
+			},
+			"/api/me/proxy": map[string]any{
+				"get": op("Personal Sync", "Read managed HTTP/SOCKS5 proxy endpoints for personal CLI usage", "personal_sync or session", nil, "Personal proxy info"),
+			},
 		},
 	}
 }
