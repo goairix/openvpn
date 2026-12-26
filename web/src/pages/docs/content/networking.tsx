@@ -443,18 +443,24 @@ export const dnsZtnaArticle: WikiArticle = {
   navTitle: '私有 DNS 与 ZTNA',
   title: '网关私有 DNS 代理与无客户端 ZTNA（含对端应用完整配置）',
   summary:
-    '彻底讲清楚 ZTNA 应用添加后「对端内网 Web 应用怎么配」（StripPrefix 选型、Grafana/GitLab/Jenkins/Proxmox/自研后端读取 X-ZTNA-User 实操与 Docker 网络可达前提），以及私有 DNS 代理在客户端如何生效。',
+    '彻底讲清楚 ZTNA 应用的独立子域名与子路径两种模式选型、对端应用配置、免费 Let’s Encrypt 泛域名 TLS 证书（acme.sh + DNS-01）部署与自动续签，以及网关私有 DNS 代理配置。',
   audience: '管理员 / 应用运维 / 安全工程师',
-  readMinutes: 11,
+  readMinutes: 13,
   keywords: [
     'ZTNA 对端配置',
     'StripPrefix',
     'X-ZTNA-User',
     'X-ZTNA-User-ID',
+    'PublicHost',
+    '独立子域名',
+    '子路径重写',
+    'Let’s Encrypt',
+    'acme.sh',
+    '泛域名证书',
     'Grafana',
     'GitLab',
     'Proxmox',
-    'Jenkins',
+    'Next.js',
     'WebSocket',
     '私有 DNS',
     'dig',
@@ -462,14 +468,23 @@ export const dnsZtnaArticle: WikiArticle = {
   headings: [
     { id: 'ztna-flow', title: '1. ZTNA 工作原理与网络可达前提', level: 2 },
     { id: 'ztna-admin-add', title: '2. 管理端添加 ZTNA 应用（关键字段详解）', level: 2 },
-    { id: 'ztna-downstream', title: '3. 核心：对端（上游内网应用）到底怎么配置？', level: 2 },
     {
-      id: 'ztna-examples',
-      title: '4. 常见内网应用对端配置实战（Grafana / GitLab / Jenkins / Proxmox / 自研）',
+      id: 'ztna-downstream',
+      title: '3. 核心：对端应用与访问模式选型（独立子域名 vs 子路径）',
       level: 2,
     },
-    { id: 'dns-proxy-e2e', title: '5. 网关私有 DNS 代理：管理端 + 客户端完整配置与验收', level: 2 },
-    { id: 'fqdn-ops', title: '6. 动态 FQDN 域名资源与优雅保留期', level: 2 },
+    {
+      id: 'ztna-examples',
+      title: '4. 常见内网应用对端配置实战（Grafana / GitLab / Proxmox / Next.js / 自研）',
+      level: 2,
+    },
+    {
+      id: 'ztna-wildcard-tls',
+      title: '5. 免费 Let’s Encrypt 泛域名 TLS 证书部署与自动续签（acme.sh）',
+      level: 2,
+    },
+    { id: 'dns-proxy-e2e', title: '6. 网关私有 DNS 代理：管理端 + 客户端完整配置与验收', level: 2 },
+    { id: 'fqdn-ops', title: '7. 动态 FQDN 域名资源与优雅保留期', level: 2 },
   ],
   render: () => (
     <>
@@ -539,12 +554,22 @@ export const dnsZtnaArticle: WikiArticle = {
             [
               '内部后端地址',
               '如 http://10.10.30.15:3000 或 https://10.10.20.10:8006',
-              '必须是 openvpn-admin 可直达的 IP/域名，不能填 127.0.0.1',
+              '必须是 openvpn-admin 可直达的 IP/域名，不能填 127.0.0.1；单机同宿主机部署时网关会自动在 nftables vpn_output/vpn_input 下发最小权限放行规则（精确到目标 /32 与 TCP 端口）',
+            ],
+            [
+              '独立子域名（PublicHost，可选）',
+              '纯域名（如 pve.vpn.example.com），开启后从门户点击将通过 60 秒一次性 SSO 票据自动跳转并从根路径 / 原生透传',
+              '强烈推荐用于 Proxmox VE、Next.js（如 VyManager）、群晖 DSM、ESXi 等复杂前端应用；配合第 5 节免费 Let’s Encrypt 泛域名证书即可零告警使用',
             ],
             [
               '剥离路径前缀（StripPrefix）',
-              '开启：把 /ztna/<id>/foo 改写为 /foo 发给后端；关闭：把完整路径 /ztna/<id>/foo 原样发给后端',
+              '开启：把 /ztna/<id>/foo 改写为 /foo 发给后端；关闭：把完整路径 /ztna/<id>/foo 原样发给后端（仅子路径模式生效）',
               '核心开关！见下一节详细判断规则',
+            ],
+            [
+              '子路径资源自动重写',
+              '未配独立子域名且开启 StripPrefix 时，自动重写 HTML/CSS/Link 预加载头/Cookie 路径，并注入 fetch/XHR/WebSocket/History 运行时 shim',
+              '默认开启；无泛域名证书时即可直接打开 Proxmox VE 等写死根路径的应用',
             ],
             [
               '允许 WebSocket',
@@ -565,36 +590,50 @@ export const dnsZtnaArticle: WikiArticle = {
         />
       </WikiSection>
 
-      <WikiSection id="ztna-downstream" title="3. 核心：对端（上游内网应用）到底怎么配置？">
+      <WikiSection
+        id="ztna-downstream"
+        title="3. 核心：对端应用与访问模式选型（独立子域名 vs 子路径）"
+      >
         <p>
-          添加完 ZTNA 应用后，
+          平台同时支持
           <strong>
-            90% 的「打开白屏 / 静态资源 404 /
-            登录后跳错地址」问题，本质上都是「子路径前缀（Sub-path）」没有与{' '}
-            <WikiCode>StripPrefix</WikiCode> 配合好
+            独立子域名（<WikiCode>PublicHost</WikiCode>）
           </strong>
-          。按对端应用的特性分两种情况处理：
+          与
+          <strong>
+            单域名子路径（<WikiCode>/ztna/&lt;id&gt;/</WikiCode>）
+          </strong>
+          两种发布方式。按对端应用特点分三种情况选型：
         </p>
         <WikiTable
-          columns={['对端应用类型', 'StripPrefix 怎么设', '对端应用需要做什么配置', '原因解析']}
+          columns={['对端应用类型', '推荐模式与参数', '对端应用需要做什么配置', '原因解析']}
           rows={[
             [
               <>
-                <strong>类型 A：支持自定义子路径（Sub-path / Base URL）的应用</strong>
-                （Grafana、GitLab、Jenkins、Gitea、Portainer、Prometheus 等）
+                <strong>类型 A：任意复杂现代前端 / 强依赖根路径的应用</strong>
+                （Proxmox VE + noVNC、Next.js / VyManager、群晖 DSM、ESXi、OpenWrt、Portainer 等）
               </>,
-              <strong>关闭（false）</strong>,
-              '在对端配置 Base URL / Prefix 为 /ztna/<app-id>（见下节具体示例）',
-              '后端自己生成的 HTML、CSS、JS、API 请求路径全部自动带上 /ztna/<app-id>/...，零 404，体验最完美',
+              <strong>独立子域名（填 PublicHost，如 pve.vpn.example.com）</strong>,
+              '对端零改动！只需配 *.vpn.example.com 泛解析 + 第 5 节免费 Let’s Encrypt 泛域名证书',
+              '请求直接从根路径 / 原生透传（含 WebSocket 与 SPA 路由），经一次性 SSO 票据建立子域隔离会话，100% 兼容且零前端改写风险',
             ],
             [
               <>
-                <strong>类型 B：只认根路径 / 的应用</strong>
-                （部分老管理后台、内部 API 文档、纯相对路径前端、Proxmox/路由器界面等）
+                <strong>类型 B：原生支持自定义子路径（Base URL）的应用</strong>
+                （Grafana、GitLab、Jenkins、Gitea、Prometheus、自研 Vite 应用）
               </>,
-              <strong>开启（true）</strong>,
-              '对端若全用相对路径（./app.js）则零改动直接可用；若 HTML 写死了绝对路径（如 /static/app.js），需在对端前挂一层轻量 Nginx 用 sub_filter 改写路径，或优先改走 VPN 隧道访问',
-              '开启 StripPrefix 后网关会自动把后端 302 Location: /login 改写为 /ztna/<id>/login，但不会篡改 HTML 正文里写死的绝对 JS/CSS URL',
+              <strong>单域名子路径 + StripPrefix = 关闭</strong>,
+              '在对端配置 Base URL / Prefix 为 /ztna/<app-id>（见下节具体示例）',
+              '后端自己生成的 HTML、CSS、JS、API 请求路径全部自动带上 /ztna/<app-id>/...，无需泛域名证书也零 404',
+            ],
+            [
+              <>
+                <strong>类型 C：暂不配泛域名证书，但需临时发布根路径应用</strong>
+                （PVE、普通管理后台、内部 API 文档等）
+              </>,
+              <strong>单域名子路径 + StripPrefix = 开启 + 子路径资源自动重写 = 开启</strong>,
+              '对端零改动；直接访问 /ztna/<id>/',
+              '网关自动重写 HTML/CSS/Link 预加载头/Cookie 并注入 fetch/XHR/WebSocket shim；注意未编译 basePath 的 Next.js App Router 登录后路由仍建议优先切至类型 A 独立子域名',
             ],
           ]}
         />
@@ -615,7 +654,7 @@ export const dnsZtnaArticle: WikiArticle = {
 
       <WikiSection
         id="ztna-examples"
-        title="4. 常见内网应用对端配置实战（Grafana / GitLab / Jenkins / Proxmox / 自研）"
+        title="4. 常见内网应用对端配置实战（Grafana / GitLab / Proxmox / Next.js / 自研）"
       >
         <WikiCodeBlock
           title="示例 1：Grafana（子路径 /ztna/grafana-prod + 信任 X-ZTNA-User 自动单点登录）"
@@ -667,18 +706,160 @@ server {
     }
 }`}
         />
-        <WikiCallout tone="tip" title="Proxmox VE（:8006）等强依赖根路径应用怎么办？">
+        <WikiCallout tone="tip" title="Proxmox VE（:8006）与 Next.js（如 VyManager）最佳实践">
           <p>
-            Proxmox VE、ESXi、部分硬件 BMC 界面内部写死了根路径 <WikiCode>/api2/json</WikiCode> 与{' '}
-            <WikiCode>/pve2/...</WikiCode> 且不支持子路径配置——这类应用若经{' '}
-            <WikiCode>/ztna/&lt;id&gt;/</WikiCode> 访问会出现静态资源 404，属于上游应用自身限制；
-            <strong>最佳实践是给运维人员通过 WireGuard / OpenVPN 隧道直接访问其内网 IP:8006</strong>
-            ，而把支持子路径或相对路径的 Web/看板/文档系统放到 ZTNA 无客户端发布。
+            Proxmox VE、Next.js App Router（VyManager）、ESXi、群晖 DSM 等复杂前端应用，强烈建议按
+            <strong>下一节</strong>申请一张免费的 Let’s Encrypt 泛域名证书（包含{' '}
+            <WikiCode>vpn.example.com</WikiCode> + <WikiCode>*.vpn.example.com</WikiCode>），再在
+            ZTNA 应用中填写独立子域名（如 <WikiCode>pve.vpn.example.com</WikiCode>、
+            <WikiCode>vyos.vpn.example.com</WikiCode>），即可原生完整支持全部页面、API 与 noVNC
+            控制台，彻底告别子路径改写限制。
           </p>
         </WikiCallout>
       </WikiSection>
 
-      <WikiSection id="dns-proxy-e2e" title="5. 网关私有 DNS 代理：管理端 + 客户端完整配置与验收">
+      <WikiSection
+        id="ztna-wildcard-tls"
+        title="5. 免费 Let’s Encrypt 泛域名 TLS 证书部署与自动续签（acme.sh）"
+      >
+        <p>
+          商业泛域名证书价格昂贵，但 <strong>Let’s Encrypt</strong>{' '}
+          是全球主流浏览器与操作系统（Chrome / Safari / Edge / Firefox / macOS / Windows / iOS /
+          Android）<strong>原生内置信任</strong>的正规公共 CA，完全免费（0 元）、
+          <strong>浏览器零告警</strong>。配合 <WikiCode>acme.sh</WikiCode> 与 DNS API
+          验证，可一次性签发同时覆盖主域名和所有 ZTNA 独立子域名的 SAN 证书，并每 60 天全自动续签。
+        </p>
+        <WikiCallout tone="warning" title="必看：通配符证书默认不包含裸域本身！">
+          <p>
+            按 TLS 规范，<WikiCode>*.vpn.example.com</WikiCode> 只匹配单层子域名（如{' '}
+            <WikiCode>pve.vpn.example.com</WikiCode>、<WikiCode>vyos.vpn.example.com</WikiCode>），
+            <strong>不匹配</strong> <WikiCode>vpn.example.com</WikiCode> 本身，也不匹配多层子域（如{' '}
+            <WikiCode>a.b.vpn.example.com</WikiCode>）。因此签发时务必同时传入{' '}
+            <WikiCode>-d vpn.example.com -d &apos;*.vpn.example.com&apos;</WikiCode>，让一张证书的
+            SAN 同时覆盖门户主域名和全部 ZTNA 子域名。
+          </p>
+        </WikiCallout>
+
+        <ol>
+          <li>
+            <strong>在 DNS 控制台添加泛解析并准备最小权限 API 密钥</strong>：
+            <ul>
+              <li>
+                添加 <WikiCode>A</WikiCode> 记录：主机记录 <WikiCode>*.vpn</WikiCode> → 云端网关公网
+                IP（确保 <WikiCode>vpn.example.com</WikiCode> 也指向同一 IP）。
+              </li>
+              <li>
+                <strong>阿里云 DNS</strong>：在「访问控制 RAM」新建子账号（勾选 OpenAPI 调用），
+                <strong>仅授予</strong> <WikiCode>AliyunDNSFullAccess</WikiCode> 策略，获取{' '}
+                <WikiCode>AccessKey ID</WikiCode> 与 <WikiCode>AccessKey Secret</WikiCode>
+                （切勿直接使用主账号密钥）。
+              </li>
+              <li>
+                <strong>腾讯云 DNSPod / Cloudflare</strong>：同理创建仅具 DNS 编辑权限的 Token
+                （DNSPod <WikiCode>DP_Id</WikiCode> / <WikiCode>DP_Key</WikiCode> 或 Cloudflare{' '}
+                <WikiCode>CF_Token</WikiCode>）。
+              </li>
+            </ul>
+          </li>
+          <li>
+            <strong>在云端网关主机安装 acme.sh 并切换默认 CA 为 Let’s Encrypt</strong>
+            （国内服务器推荐使用 Gitee 镜像，避免拉取超时）：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="安装 acme.sh 并设置 Let's Encrypt 为默认 CA"
+          lang="bash"
+          code={`git clone --depth 1 https://gitee.com/neilpang/acme.sh.git /tmp/acme.sh
+cd /tmp/acme.sh
+./acme.sh --install -m your-email@example.com
+rm -rf /tmp/acme.sh
+
+# acme.sh v3 默认 CA 为 ZeroSSL，显式切换为 Let's Encrypt 更稳定
+~/.acme.sh/acme.sh --set-default-ca --server letsencrypt`}
+        />
+
+        <ol start={3}>
+          <li>
+            <strong>通过 DNS-01 自动签发主域名 + 泛域名证书</strong>
+            （无需占用 80 端口，签发完成后 <WikiCode>acme.sh</WikiCode> 会自动将 DNS 密钥保存至{' '}
+            <WikiCode>/root/.acme.sh/account.conf</WikiCode> 供后续自动续签）：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="签发同时包含 vpn.example.com 与 *.vpn.example.com 的免费证书"
+          lang="bash"
+          code={`# 先备份原证书
+cp -a /etc/openvpn-management/admin.crt /etc/openvpn-management/admin.crt.bak 2>/dev/null || true
+cp -a /etc/openvpn-management/admin.key /etc/openvpn-management/admin.key.bak 2>/dev/null || true
+
+# ── 方式 A：阿里云 DNS（dns_ali）──
+export Ali_Key="你的RAM子账号AccessKeyID"
+export Ali_Secret="你的RAM子账号AccessKeySecret"
+~/.acme.sh/acme.sh --issue --dns dns_ali -d vpn.example.com -d '*.vpn.example.com'
+
+# ── 方式 B：腾讯云 DNSPod（dns_dp）──
+# export DP_Id="你的DNSPod_ID"
+# export DP_Key="你的DNSPod_Token"
+# ~/.acme.sh/acme.sh --issue --dns dns_dp -d vpn.example.com -d '*.vpn.example.com'
+
+# ── 方式 C：Cloudflare（dns_cf）──
+# export CF_Token="你的Cloudflare_Zone_DNS_Edit_Token"
+# ~/.acme.sh/acme.sh --issue --dns dns_cf -d vpn.example.com -d '*.vpn.example.com'`}
+        />
+
+        <ol start={4}>
+          <li>
+            <strong>安装证书并配置自动续签后的权限修复与重载</strong>： 由于{' '}
+            <WikiCode>openvpn-admin</WikiCode> 以非特权用户 <WikiCode>openvpn-admin</WikiCode>{' '}
+            运行，务必在 <WikiCode>--reloadcmd</WikiCode> 中修正文件属主与权限（
+            <WikiCode>0644</WikiCode> / <WikiCode>0640</WikiCode>
+            ），且仅重启 <WikiCode>openvpn-admin</WikiCode> 不会中断正在连接的 WireGuard / OpenVPN
+            隧道：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="Linux systemd 部署：安装 ECC 证书并绑定自动续签"
+          lang="bash"
+          code={`~/.acme.sh/acme.sh --install-cert -d vpn.example.com --ecc \\
+  --key-file       /etc/openvpn-management/admin.key \\
+  --fullchain-file /etc/openvpn-management/admin.crt \\
+  --reloadcmd      "chown root:openvpn-admin /etc/openvpn-management/admin.crt /etc/openvpn-management/admin.key && chmod 644 /etc/openvpn-management/admin.crt && chmod 640 /etc/openvpn-management/admin.key && systemctl restart openvpn-admin"
+
+# Docker 部署则将目标路径指向宿主机挂载的 ./certs/admin.crt 与 ./certs/admin.key，
+# 权限设为 10001:10001（0644/0640），openvpn-admin 会自动热重载证书文件。`}
+        />
+
+        <ol start={5}>
+          <li>
+            <strong>验收证书链与自动续签任务</strong>：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="核验 SAN、颁发者、文件权限与 crontab 自动续签"
+          lang="bash"
+          code={`# 1. 确认 SAN 同时包含主域名与泛域名，颁发者为 Let's Encrypt
+openssl x509 -in /etc/openvpn-management/admin.crt -noout -issuer -dates -ext subjectAltName
+# 期望输出包含：DNS:*.vpn.example.com, DNS:vpn.example.com
+
+# 2. 确认文件属主与服务状态
+ls -la /etc/openvpn-management/admin.crt /etc/openvpn-management/admin.key
+systemctl is-active openvpn-admin
+
+# 3. 确认定时续签任务已写入 crontab（每 60 天自动续签）
+crontab -l | grep acme.sh`}
+        />
+
+        <WikiCallout tone="info" title="换完证书后 Chrome 仍显示红色「不安全」？">
+          <p>
+            如果在换泛域名证书前，你曾在该子域名上点击过 Chrome 的「高级 → 继续前往（不安全）」，
+            Chrome 会把该域名的“已跳过不安全警告”状态缓存在当前浏览器会话中。
+            <strong>完全退出 Chrome 并重新打开</strong>
+            （或先用无痕窗口验证），即可立即恢复正常受信任的 HTTPS 状态。
+          </p>
+        </WikiCallout>
+      </WikiSection>
+
+      <WikiSection id="dns-proxy-e2e" title="6. 网关私有 DNS 代理：管理端 + 客户端完整配置与验收">
         <p>
           开启「私有 DNS 代理」后，网关只是在隧道接口的 <WikiCode>:53</WikiCode> 端口启动了 DNS
           服务——<strong>必须同步把客户端 DNS 指向网关隧道 IP，客户端查询才会命中代理</strong>：
@@ -725,7 +906,7 @@ dig @10.68.0.1 prod-db.corp.internal | grep status:
         />
       </WikiSection>
 
-      <WikiSection id="fqdn-ops" title="6. 动态 FQDN 域名资源与优雅保留期">
+      <WikiSection id="fqdn-ops" title="7. 动态 FQDN 域名资源与优雅保留期">
         <p>
           在「资源授权 → 资源管理」编辑资源时可直接填写完整内网域名（最多 16
           个/资源），点击顶部「域名解析设置」可调整刷新间隔（默认 60 秒）、优雅保留期（默认 300

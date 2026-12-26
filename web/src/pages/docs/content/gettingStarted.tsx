@@ -364,11 +364,22 @@ sysctl -p /etc/sysctl.d/90-openvpn-management.conf
 systemctl daemon-reload
 systemctl enable --now openvpn-gateway.service openvpn-admin.service openvpn-managed.service`}
         />
-        <WikiCallout tone="tip" title="非特权账号监听 443 与证书热重载">
+        <WikiCallout tone="tip" title="非特权账号监听 443、免费泛域名证书与热重载">
           <p>
             为 <WikiCode>openvpn-admin.service</WikiCode> 添加 systemd drop-in 设置{' '}
             <WikiCode>AmbientCapabilities=CAP_NET_BIND_SERVICE</WikiCode> 即可让非特权账号直接监听
-            443 端口；同时原生部署支持 HTTPS 证书文件变更自动热重载，续签证书无需重启服务。
+            443 端口；原生部署支持 HTTPS 证书文件变更自动热重载。若计划使用 ZTNA 独立子域名模式，
+            可免费通过 Let’s Encrypt + <WikiCode>acme.sh</WikiCode> 签发含主域与泛域名的自动续签证书
+            ——完整步骤见{' '}
+            <button
+              type="button"
+              className="wiki-inline-code"
+              style={{ cursor: 'pointer' }}
+              onClick={() => onNavigate('dns-ztna')}
+            >
+              私有 DNS 与 ZTNA（第 5 节）→
+            </button>
+            。
           </p>
         </WikiCallout>
       </WikiSection>
