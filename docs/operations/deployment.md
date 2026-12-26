@@ -57,7 +57,9 @@ curl -fSLO "https://github.com/goairix/openvpn/releases/download/${TAG}/SHA256SU
 grep " ${PACKAGE}$" SHA256SUMS.txt | sha256sum -c -
 ```
 
-校验通过后可直接跳至第 3 节安装。若只需要在个人电脑（macOS / Windows / Linux）安装客户端同步与 AI MCP 工具 `openvpn-sync`，请直接下载对应的 `openvpn-sync-${TAG}-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}`（见 [AI 运维治理指南](ai-governance.md)）。
+校验通过后可直接跳至第 3 节安装。此外，GitHub Releases 还会同步发布两类轻量专用包：
+- **独立边缘网关包**（仅部署 `openvpn-gateway`，适用于多网关集群中的远程 TLS 1.3 mTLS 网关节点）：`goairix-openvpn-gateway-${TAG}-linux-{amd64,arm64}.tar.gz`（安装步骤见 [3.5 节](#35-仅安装独立边缘网关节点只部署-openvpn-gateway不装-admin)）；
+- **独立客户端 CLI / AI MCP 包**（个人电脑使用）：`openvpn-sync-${TAG}-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}`（见 [AI 运维治理指南](ai-governance.md)）。
 
 ### 2.2 从源码自行编译：构建工具
 
@@ -237,6 +239,74 @@ sysctl -p /etc/sysctl.d/90-openvpn-management.conf
 公网地址只填写域名或 IPv4，不带协议、路径和端口。实际客户端连接地址也可通过 VPN配置页设置。公网 DNS、端口映射、云安全组需与其一致。
 
 本系统维护自己的 nftables 表。不要将 `nft flush ruleset`、清空防火墙或手工放行隧道作为故障修复方法。若已有 UFW、firewalld、Docker 或其他 nftables 管理器，必须检查规则叠加与重载顺序，避免重载覆盖本系统表；业务转发链也必须允许已经通过本系统授权的流量。不要对 VPN 转发路径启用绕过逐包检查的 flowtable/offload。
+
+### 3.5 仅安装独立边缘网关节点（只部署 `openvpn-gateway`，不装 `admin`）
+
+在**多网关集群**部署中，只需保留 1 台主控机运行 `openvpn-admin`；其余地域或主备边缘网关节点**无需安装 `openvpn-admin`、数据库或 Web 前端**，直接下载轻量级纯网关包 `goairix-openvpn-gateway-<tag>-linux-{amd64,arm64}.tar.gz` 即可。
+
+1. **在主控端登记网关并导出 mTLS 证书包**：
+   登录主控机管理端，进入 **「集群与灾备 → 多网关集群」**，新增远程边缘网关（填写该节点控制地址如 `https://<边缘网关IP>:9443`）并点击 **「签发/下载 mTLS 部署包」**，获取 `ca.crt`、`server.crt`、`server.key`。
+
+2. **在边缘网关 Linux 主机安装运行依赖并下载纯网关包**：
+   ```bash
+   set -euo pipefail
+   apt-get update
+   apt-get install -y openvpn nftables iproute2 wireguard-tools openssl ca-certificates curl
+   # 如该节点需要启用原生 IPsec / IKEv2，再追加安装 strongSwan：
+   # apt-get install -y strongswan-swanctl strongswan-charon libstrongswan-standard-plugins libcharon-extra-plugins
+
+   TAG=v1.2.0
+   ARCH=amd64   # ARM64 改为 arm64
+   PKG="goairix-openvpn-gateway-${TAG}-linux-${ARCH}"
+
+   curl -fSLO "https://github.com/goairix/openvpn/releases/download/${TAG}/${PKG}.tar.gz"
+   curl -fSLO "https://github.com/goairix/openvpn/releases/download/${TAG}/SHA256SUMS.txt"
+   grep " ${PKG}.tar.gz$" SHA256SUMS.txt | sha256sum -c -
+
+   install -d -m 0755 /opt/openvpn-management/releases
+   tar -xzf "${PKG}.tar.gz" -C /opt/openvpn-management/releases
+   GW_DIR="/opt/openvpn-management/releases/${PKG}"
+   (cd "${GW_DIR}" && sha256sum -c SHA256SUMS)
+
+   # 仅需创建 openvpn-admin 系统组供 systemd 单元目录属组使用
+   getent group openvpn-admin >/dev/null || groupadd --system openvpn-admin
+   install -m 0755 "${GW_DIR}/bin/openvpn-gateway" /usr/local/bin/openvpn-gateway
+   install -m 0644 "${GW_DIR}/systemd/openvpn-gateway.service" /etc/systemd/system/
+   install -m 0644 "${GW_DIR}/systemd/openvpn-managed.service" /etc/systemd/system/
+   openvpn-gateway version
+   ```
+
+3. **部署 mTLS 证书、写入 `gateway.env` 并启动纯网关服务**：
+   ```bash
+   install -d -m 0750 /etc/openvpn-management /etc/openvpn-management/mtls
+   install -m 0644 /安全暂存目录/ca.crt     /etc/openvpn-management/mtls/ca.crt
+   install -m 0644 /安全暂存目录/server.crt /etc/openvpn-management/mtls/server.crt
+   install -m 0600 /安全暂存目录/server.key /etc/openvpn-management/mtls/server.key
+
+   cat > /etc/openvpn-management/gateway.env <<'ENV'
+   OPENVPN_PUBLIC_HOST=gw-edge-1.example.com
+   GW_MTLS_LISTEN=0.0.0.0:9443
+   GW_MTLS_CA=/etc/openvpn-management/mtls/ca.crt
+   GW_MTLS_CERT=/etc/openvpn-management/mtls/server.crt
+   GW_MTLS_KEY=/etc/openvpn-management/mtls/server.key
+   GW_MTLS_CLIENT_CN=openvpn-admin
+   ENV
+   chmod 0640 /etc/openvpn-management/gateway.env
+
+   cat > /etc/sysctl.d/90-openvpn-management.conf <<'SYSCTL'
+   net.ipv4.ip_forward=1
+   # net.ipv6.conf.all.forwarding=1
+   SYSCTL
+   sysctl -p /etc/sysctl.d/90-openvpn-management.conf
+
+   systemctl daemon-reload
+   systemctl enable --now openvpn-gateway.service openvpn-managed.service
+   systemctl status openvpn-gateway.service --no-pager
+   ```
+
+4. **防火墙与验收**：
+   - 在边缘节点云安全组中，**`TCP 9443` 仅对主控机 `openvpn-admin` 的公网/内网 IP 放行**，对外按需放行 VPN 数据端口（如 `UDP 1194` / `UDP 51820` / `UDP 500,4500`）。
+   - 回到主控端「集群与灾备 → 多网关集群」点击 **「测试连通性」** 与 **「发布策略」**，确认该节点状态变为在线且策略版本一致。
 
 ## 4. 数据库选择
 

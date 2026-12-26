@@ -388,6 +388,45 @@ systemctl daemon-reload
 systemctl enable --now openvpn-gateway.service openvpn-admin.service openvpn-managed.service
 openvpn-admin version && openvpn-gateway version`}
         />
+        <WikiCodeBlock
+          title="场景 B：多网关集群仅安装独立边缘网关（只装 openvpn-gateway，免装控制面与 Web）"
+          lang="bash"
+          code={`# 1. 下载纯网关发布包（仅含 openvpn-gateway 与 gateway/managed 两个 systemd unit）
+TAG=v1.2.0
+ARCH=amd64
+PKG="goairix-openvpn-gateway-\${TAG}-linux-\${ARCH}"
+curl -fSLO "https://github.com/goairix/openvpn/releases/download/\${TAG}/\${PKG}.tar.gz"
+curl -fSLO "https://github.com/goairix/openvpn/releases/download/\${TAG}/SHA256SUMS.txt"
+grep " \${PKG}.tar.gz$" SHA256SUMS.txt | sha256sum -c -
+install -d -m 0755 /opt/openvpn-management/releases
+tar -xzf "\${PKG}.tar.gz" -C /opt/openvpn-management/releases
+
+# 2. 安装二进制与单元（仅需 openvpn-admin 系统组，无需安装 openvpn-admin 二进制与数据库）
+GW_DIR="/opt/openvpn-management/releases/\${PKG}"
+(cd "\${GW_DIR}" && sha256sum -c SHA256SUMS)
+getent group openvpn-admin >/dev/null || groupadd --system openvpn-admin
+install -m 0755 "\${GW_DIR}/bin/openvpn-gateway" /usr/local/bin/openvpn-gateway
+install -m 0644 "\${GW_DIR}/systemd/openvpn-gateway.service" /etc/systemd/system/
+install -m 0644 "\${GW_DIR}/systemd/openvpn-managed.service" /etc/systemd/system/
+
+# 3. 放入主控端签发的 mTLS 证书（ca.crt / server.crt / server.key -> /etc/openvpn-management/mtls/）并写入 gateway.env
+install -d -m 0750 /etc/openvpn-management /etc/openvpn-management/mtls
+cat > /etc/openvpn-management/gateway.env <<'EOF'
+OPENVPN_PUBLIC_HOST=gw-edge-1.example.com
+GW_MTLS_LISTEN=0.0.0.0:9443
+GW_MTLS_CA=/etc/openvpn-management/mtls/ca.crt
+GW_MTLS_CERT=/etc/openvpn-management/mtls/server.crt
+GW_MTLS_KEY=/etc/openvpn-management/mtls/server.key
+GW_MTLS_CLIENT_CN=openvpn-admin
+EOF
+chmod 0640 /etc/openvpn-management/gateway.env
+
+# 4. 开启转发并仅启动网关相关服务（安全组 TCP 9443 仅放行主控机 IP）
+sysctl -w net.ipv4.ip_forward=1
+systemctl daemon-reload
+systemctl enable --now openvpn-gateway.service openvpn-managed.service
+openvpn-gateway version`}
+        />
         <WikiCallout tone="tip" title="非特权账号监听 443、免费泛域名证书与热重载">
           <p>
             为 <WikiCode>openvpn-admin.service</WikiCode> 添加 systemd drop-in 设置{' '}

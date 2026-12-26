@@ -144,7 +144,11 @@ docker compose ps
 
 ### 方式二：Linux 二进制 / systemd 部署
 
-直接从 [GitHub Releases](https://github.com/goairix/openvpn/releases) 下载对应架构的预编译服务端完整包 `goairix-openvpn-<tag>-linux-{amd64,arm64}.tar.gz`（已包含 `openvpn-admin`、`openvpn-gateway`、`openvpn-sync`、Web 前端产物与 systemd 单元，免装 Go/Node.js），并校验 `SHA256SUMS.txt` 后按 [编译、部署与日常运维手册](docs/operations/deployment.md) 安装启用。个人电脑使用客户端同步与 AI MCP 时，直接下载独立包 `openvpn-sync-<tag>-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}` 即可。
+直接从 [GitHub Releases](https://github.com/goairix/openvpn/releases) 下载对应预编译包，核对 `SHA256SUMS.txt` 后按 [编译、部署与日常运维手册](docs/operations/deployment.md) 安装启用（免装 Go/Node.js）：
+
+- **单机完整服务端包**：`goairix-openvpn-<tag>-linux-{amd64,arm64}.tar.gz`（含 `openvpn-admin`、`openvpn-gateway`、`openvpn-sync`、Web 前端产物与全部 systemd 单元）
+- **独立边缘网关包（仅 `openvpn-gateway`）**：`goairix-openvpn-gateway-<tag>-linux-{amd64,arm64}.tar.gz`（专用于多网关集群中的远程 TLS 1.3 mTLS 网关节点，无需部署控制面与 Web）
+- **跨平台客户端 / AI MCP 包**：`openvpn-sync-<tag>-{darwin,linux,windows}-{amd64,arm64}.{tar.gz,zip}`（含 `skills/vpn-ops/SKILL.md`）
 
 ---
 
