@@ -56,11 +56,12 @@ func runConnectorCmd(ctx context.Context, args []string, stdout, stderr io.Write
 }
 
 func httpToWSURL(base string) string {
+	lower := strings.ToLower(base)
 	switch {
-	case strings.HasPrefix(base, "https://"):
-		return "wss://" + strings.TrimPrefix(base, "https://")
-	case strings.HasPrefix(base, "http://"):
-		return "ws://" + strings.TrimPrefix(base, "http://")
+	case strings.HasPrefix(lower, "https://"):
+		return "wss://" + base[len("https://"):]
+	case strings.HasPrefix(lower, "http://"):
+		return "ws://" + base[len("http://"):]
 	default:
 		return base
 	}

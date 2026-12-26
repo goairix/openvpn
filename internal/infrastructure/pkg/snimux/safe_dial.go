@@ -104,10 +104,14 @@ func CompileTargets(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPassthroughR
 			continue
 		}
 		cidrs := make([]netip.Prefix, 0, len(r.AllowedCIDRs))
+		denyAll := false
 		for _, raw := range r.AllowedCIDRs {
-			if p, err := netip.ParsePrefix(raw); err == nil {
+			if p, err := netip.ParsePrefix(strings.TrimSpace(raw)); err == nil {
 				cidrs = append(cidrs, p)
 			}
+		}
+		if len(r.AllowedCIDRs) > 0 && len(cidrs) == 0 {
+			denyAll = true
 		}
 		out = append(out, RouteTarget{
 			ID:             r.ID,
@@ -117,6 +121,7 @@ func CompileTargets(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPassthroughR
 			TargetAddr:     targetAddr,
 			ConnectorID:    r.ConnectorID,
 			AllowedCIDRs:   cidrs,
+			DenyAll:        denyAll,
 			MaxConnections: r.MaxConnections,
 			Enabled:        true,
 		})

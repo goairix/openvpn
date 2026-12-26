@@ -195,6 +195,10 @@ func DialWebSocket(ctx context.Context, rawURL string, headers http.Header, tlsC
 	if reqPath == "" {
 		reqPath = "/"
 	}
+	if hasHeaderCRLF(reqPath) || hasHeaderCRLF(u.Host) {
+		_ = conn.Close()
+		return nil, nil, errors.New("revtunnel: invalid characters in request URL")
+	}
 
 	var reqBuf strings.Builder
 	fmt.Fprintf(&reqBuf, "GET %s HTTP/1.1\r\n", reqPath)
@@ -204,7 +208,15 @@ func DialWebSocket(ctx context.Context, rawURL string, headers http.Header, tlsC
 	fmt.Fprintf(&reqBuf, "Sec-WebSocket-Key: %s\r\n", clientKey)
 	reqBuf.WriteString("Sec-WebSocket-Version: 13\r\n")
 	for k, vals := range headers {
+		if hasHeaderCRLF(k) {
+			_ = conn.Close()
+			return nil, nil, fmt.Errorf("revtunnel: invalid header name %q", k)
+		}
 		for _, v := range vals {
+			if hasHeaderCRLF(v) {
+				_ = conn.Close()
+				return nil, nil, fmt.Errorf("revtunnel: invalid header value for %q", k)
+			}
 			fmt.Fprintf(&reqBuf, "%s: %s\r\n", k, v)
 		}
 	}
@@ -237,4 +249,8 @@ func DialWebSocket(ctx context.Context, rawURL string, headers http.Header, tlsC
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return conn, br, nil
+}
+
+func hasHeaderCRLF(s string) bool {
+	return strings.ContainsAny(s, "\r\n\x00")
 }

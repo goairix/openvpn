@@ -105,15 +105,23 @@ func (a *Agent) runOnce(ctx context.Context) error {
 		return err
 	}
 
+	sessCtx, cancelSess := context.WithCancel(ctx)
+	defer cancelSess()
+
 	sess := NewMuxSession(conn, br, MuxOptions{
 		IsClient:         true,
 		MaxStreams:       DefaultMaxStreams,
 		PingInterval:     a.cfg.PingInterval,
 		HeartbeatTimeout: a.cfg.HeartbeatTimeout,
 		OnConfigSync:     a.updateAllowlist,
-		OnIncomingStream: a.handleStream,
+		OnIncomingStream: func(stream *Stream, serviceID, protocol string) error {
+			return a.handleStream(sessCtx, stream, serviceID, protocol)
+		},
 	})
-	defer func() { _ = sess.Close() }()
+	defer func() {
+		cancelSess()
+		_ = sess.Close()
+	}()
 
 	select {
 	case <-ctx.Done():
@@ -141,7 +149,7 @@ func (a *Agent) updateAllowlist(specs []TargetSpec) {
 	a.mu.Unlock()
 }
 
-func (a *Agent) handleStream(stream *Stream, serviceID, protocol string) error {
+func (a *Agent) handleStream(ctx context.Context, stream *Stream, serviceID, protocol string) error {
 	a.mu.RLock()
 	spec, allowed := a.allowlist[serviceID]
 	a.mu.RUnlock()
@@ -152,14 +160,17 @@ func (a *Agent) handleStream(stream *Stream, serviceID, protocol string) error {
 		return fmt.Errorf("target blocked by local safety policy: %w", err)
 	}
 
-	proto := strings.ToLower(strings.TrimSpace(protocol))
-	if proto == "" {
-		proto = strings.ToLower(strings.TrimSpace(spec.Protocol))
+	specProto := strings.ToLower(strings.TrimSpace(spec.Protocol))
+	reqProto := strings.ToLower(strings.TrimSpace(protocol))
+	if specProto != "" && reqProto != "" {
+		if (specProto == "udp") != (reqProto == "udp") {
+			return fmt.Errorf("protocol %q not permitted for service %q (expected %s)", reqProto, serviceID, specProto)
+		}
 	}
-	if proto == "udp" {
-		return a.serveUDPStream(stream, spec.TargetAddr)
+	if specProto == "udp" {
+		return a.serveUDPStream(ctx, stream, spec.TargetAddr)
 	}
-	return a.serveTCPStream(stream, spec.TargetAddr)
+	return a.serveTCPStream(ctx, stream, spec.TargetAddr)
 }
 
 func (a *Agent) dialSafe(ctx context.Context, network, targetAddr string) (net.Conn, error) {
@@ -193,8 +204,8 @@ func (a *Agent) dialSafe(ctx context.Context, network, targetAddr string) (net.C
 	return nil, lastErr
 }
 
-func (a *Agent) serveTCPStream(stream *Stream, targetAddr string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.DialTimeout)
+func (a *Agent) serveTCPStream(parentCtx context.Context, stream *Stream, targetAddr string) error {
+	ctx, cancel := context.WithTimeout(parentCtx, a.cfg.DialTimeout)
 	targetConn, err := a.dialSafe(ctx, "tcp", targetAddr)
 	cancel()
 	if err != nil {
@@ -222,8 +233,8 @@ func (a *Agent) serveTCPStream(stream *Stream, targetAddr string) error {
 	return nil
 }
 
-func (a *Agent) serveUDPStream(stream *Stream, targetAddr string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.DialTimeout)
+func (a *Agent) serveUDPStream(parentCtx context.Context, stream *Stream, targetAddr string) error {
+	ctx, cancel := context.WithTimeout(parentCtx, a.cfg.DialTimeout)
 	targetConn, err := a.dialSafe(ctx, "udp", targetAddr)
 	cancel()
 	if err != nil {
@@ -244,7 +255,7 @@ func (a *Agent) serveUDPStream(stream *Stream, targetAddr string) error {
 				return
 			}
 			if n > 0 {
-				if _, werr := stream.Write(buf[:n]); werr != nil {
+				if _, werr := stream.WriteDatagram(buf[:n]); werr != nil {
 					return
 				}
 			}
@@ -253,7 +264,7 @@ func (a *Agent) serveUDPStream(stream *Stream, targetAddr string) error {
 
 	buf := make([]byte, MaxUDPDatagramBytes)
 	for {
-		n, err := stream.Read(buf)
+		n, err := stream.ReadDatagram(buf)
 		if err != nil {
 			break
 		}

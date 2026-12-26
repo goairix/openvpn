@@ -286,3 +286,38 @@ func TestRevTunnelHeartbeatAndReconnect(t *testing.T) {
 	_ = conn.Close()
 	cancel()
 }
+
+func TestRevTunnelNoPanicAfterEOFAndCRLFRejected(t *testing.T) {
+	// 1. CRLF header injection must be rejected before writing request.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			_ = c.Close()
+		}
+	}()
+	h := http.Header{}
+	h.Set("Authorization", "Bearer tok\r\nX-Injected: evil")
+	if _, _, err := DialWebSocket(context.Background(), "ws://"+ln.Addr().String()+"/ws", h, nil); err == nil {
+		t.Fatal("expected CRLF header injection to be rejected")
+	}
+
+	// 2. Pushing data after remote EOF or concurrent forceClose must never panic.
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	sess := NewMuxSession(c1, nil, MuxOptions{IsClient: false})
+	defer sess.Close()
+	st := newStream(sess, 42)
+	st.markRemoteEOF()
+	if !st.pushData([]byte("late-data-after-eof")) {
+		t.Fatal("pushData after EOF should be silently ignored, not fail")
+	}
+	st.forceClose()
+	if !st.pushData([]byte("late-data-after-close")) {
+		t.Fatal("pushData after close should be silently ignored")
+	}
+}

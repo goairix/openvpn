@@ -74,7 +74,7 @@ func ParseClientHello(r io.Reader, maxBytes int) (ClientHelloInfo, []byte, error
 	}
 
 	recLen := int(binary.BigEndian.Uint16(hdr[3:5]))
-	if recLen <= 0 || 5+recLen > maxBytes {
+	if recLen <= 0 || recLen > maxBytes {
 		return ClientHelloInfo{IsTLS: true}, append([]byte(nil), hdr...), ErrHelloTooLarge
 	}
 

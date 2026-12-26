@@ -72,6 +72,11 @@ func (h *Hub) RegisterConn(
 	}
 
 	if err := sess.SendConfigSync(targets); err != nil {
+		h.mu.Lock()
+		if cur, ok := h.entries[connectorID]; ok && cur.session == sess {
+			delete(h.entries, connectorID)
+		}
+		h.mu.Unlock()
 		_ = sess.Close()
 		return nil, err
 	}

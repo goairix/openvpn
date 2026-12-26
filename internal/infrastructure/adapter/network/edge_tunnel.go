@@ -106,7 +106,7 @@ func (a *RevTunnelHubAdapter) BridgeForwardStream(
 ) (bytesIn, bytesOut int64, err error) {
 	upstream, err := dialUpstream(r.Context())
 	if err != nil {
-		http.Error(w, "connector upstream unavailable: "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "connector upstream unavailable", http.StatusBadGateway)
 		return 0, 0, err
 	}
 	wsConn, br, err := revtunnel.UpgradeServer(w, r)
@@ -116,6 +116,12 @@ func (a *RevTunnelHubAdapter) BridgeForwardStream(
 	}
 	defer wsConn.Close()
 	defer upstream.Close()
+
+	stop := context.AfterFunc(r.Context(), func() {
+		_ = wsConn.Close()
+		_ = upstream.Close()
+	})
+	defer stop()
 
 	var inCount, outCount atomic.Int64
 	var wsWriteMu sync.Mutex
@@ -134,6 +140,8 @@ func (a *RevTunnelHubAdapter) BridgeForwardStream(
 				werr := wstunnel.WriteFrame(wsConn, 0x2, buf[:n], false)
 				wsWriteMu.Unlock()
 				if werr != nil {
+					_ = wsConn.Close()
+					_ = upstream.Close()
 					return
 				}
 			}
@@ -153,6 +161,7 @@ func (a *RevTunnelHubAdapter) BridgeForwardStream(
 			op, payload, rerr := wstunnel.ReadFrame(br, true)
 			if rerr != nil {
 				_ = upstream.Close()
+				_ = wsConn.Close()
 				return
 			}
 			switch op {
@@ -171,6 +180,8 @@ func (a *RevTunnelHubAdapter) BridgeForwardStream(
 				if len(payload) > 0 {
 					inCount.Add(int64(len(payload)))
 					if _, werr := upstream.Write(payload); werr != nil {
+						_ = upstream.Close()
+						_ = wsConn.Close()
 						return
 					}
 				}

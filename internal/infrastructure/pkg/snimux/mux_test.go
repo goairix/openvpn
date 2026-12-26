@@ -389,3 +389,63 @@ func TestMuxSlowlorisAndNonTLS(t *testing.T) {
 		t.Fatal("expected oversized ClientHello connection to be closed")
 	}
 }
+
+func TestMuxGracefulShutdownWithActivePassthrough(t *testing.T) {
+	// Backend that holds connection open indefinitely.
+	backendLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen backend: %v", err)
+	}
+	defer backendLn.Close()
+	go func() {
+		for {
+			c, err := backendLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = io.Copy(io.Discard, conn)
+			}(c)
+		}
+	}()
+
+	muxLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mux: %v", err)
+	}
+	defer muxLn.Close()
+
+	m := New(Config{HandshakeTimeout: time.Second, MaxHelloBytes: DefaultMaxHelloBytes}, nil)
+	m.UpdateRoutes([]RouteTarget{{
+		ID:         "hold",
+		SNIHost:    "hold.example.com",
+		TargetAddr: backendLn.Addr().String(),
+		Enabled:    true,
+	}})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- m.Serve(ctx, muxLn) }()
+
+	clientConn, err := net.Dial("tcp", muxLn.Addr().String())
+	if err != nil {
+		t.Fatalf("dial mux: %v", err)
+	}
+	defer clientConn.Close()
+	hello := captureClientHello(t, "hold.example.com", nil)
+	if _, err := clientConn.Write(hello); err != nil {
+		t.Fatalf("write hello: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	cancel()
+	select {
+	case err := <-serveDone:
+		if err != nil {
+			t.Fatalf("Serve returned error on cancel: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Mux.Serve deadlocked on shutdown with active passthrough connection")
+	}
+}

@@ -18,10 +18,11 @@ import (
 
 const (
 	DefaultMaxStreams      = 256
-	streamReadQueueDepth   = 64
+	maxStreamBufferBytes   = 4 * 1024 * 1024 // 4 MiB per-stream receive cap to avoid HOL blocking
 	defaultOpenStreamWait  = 10 * time.Second
 	defaultPingInterval    = 15 * time.Second
 	defaultHeartbeatExpiry = 45 * time.Second
+	defaultWriteTimeout    = 15 * time.Second
 )
 
 var (
@@ -139,13 +140,28 @@ func (s *MuxSession) Close() error {
 }
 
 func (s *MuxSession) sendFrame(f Frame) error {
+	return s.sendFrameDeadline(f, time.Time{})
+}
+
+func (s *MuxSession) sendFrameDeadline(f Frame, dl time.Time) error {
 	raw, err := encodeFrame(f)
 	if err != nil {
 		return err
 	}
+	if !dl.IsZero() && !time.Now().Before(dl) {
+		return timeoutError{}
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	return wstunnel.WriteFrame(s.conn, wsOpcodeBinary, raw, s.opts.IsClient)
+
+	writeDL := time.Now().Add(defaultWriteTimeout)
+	if !dl.IsZero() && dl.Before(writeDL) {
+		writeDL = dl
+	}
+	_ = s.conn.SetWriteDeadline(writeDL)
+	err = wstunnel.WriteFrame(s.conn, wsOpcodeBinary, raw, s.opts.IsClient)
+	_ = s.conn.SetWriteDeadline(time.Time{})
+	return err
 }
 
 // SendConfigSync pushes the authorized TargetSpec allowlist to the connected agent.
@@ -298,7 +314,15 @@ func (s *MuxSession) dispatch(f Frame) {
 		st := s.streams[f.StreamID]
 		s.mu.Unlock()
 		if st != nil {
-			st.pushData(f.Payload)
+			if !st.pushData(f.Payload) {
+				// Per-stream receive buffer exceeded: reset only this stalled stream
+				// so one slow consumer cannot stall the entire MuxSession.
+				s.removeStream(f.StreamID)
+				st.forceClose()
+				go func(id uint32) {
+					_ = s.sendFrame(Frame{Type: FrameStreamClose, Flags: FlagRST, StreamID: id})
+				}(f.StreamID)
+			}
 		}
 	case FrameStreamClose:
 		s.mu.Lock()
@@ -325,11 +349,20 @@ func (s *MuxSession) handleIncomingOpen(f Frame) {
 		s.sendOpenAck(f.StreamID, false, "inbound streams disabled")
 		return
 	}
+	if f.StreamID == 0 {
+		s.sendOpenAck(f.StreamID, false, "invalid stream id")
+		return
+	}
 	st := newStream(s, f.StreamID)
 	s.mu.Lock()
 	if s.closed || len(s.streams) >= s.opts.MaxStreams {
 		s.mu.Unlock()
 		s.sendOpenAck(f.StreamID, false, "stream capacity exceeded")
+		return
+	}
+	if _, exists := s.streams[f.StreamID]; exists {
+		s.mu.Unlock()
+		s.sendOpenAck(f.StreamID, false, "duplicate stream id")
 		return
 	}
 	s.streams[f.StreamID] = st
@@ -377,24 +410,33 @@ type Stream struct {
 	session *MuxSession
 	id      uint32
 
-	readCh   chan []byte
-	readBuf  []byte
+	notifyCh chan struct{}
 	closedCh chan struct{}
 
-	mu         sync.Mutex
-	remoteEOF  bool
-	writeEOF   bool
-	closed     bool
-	readDeadl  time.Time
-	writeDeadl time.Time
+	mu          sync.Mutex
+	queue       [][]byte
+	queuedBytes int
+	readBuf     []byte
+	remoteEOF   bool
+	writeEOF    bool
+	closed      bool
+	readDeadl   time.Time
+	writeDeadl  time.Time
 }
 
 func newStream(sess *MuxSession, id uint32) *Stream {
 	return &Stream{
 		session:  sess,
 		id:       id,
-		readCh:   make(chan []byte, streamReadQueueDepth),
+		notifyCh: make(chan struct{}, 1),
 		closedCh: make(chan struct{}),
+	}
+}
+
+func (st *Stream) signalReadable() {
+	select {
+	case st.notifyCh <- struct{}{}:
+	default:
 	}
 }
 
@@ -403,78 +445,175 @@ func (st *Stream) Accept() {
 	st.session.sendOpenAck(st.id, true, "")
 }
 
-func (st *Stream) pushData(data []byte) {
+// pushData appends one frame payload to the stream's non-blocking receive queue.
+// Returns false if the per-stream buffer cap would be exceeded (caller should RST this stream).
+func (st *Stream) pushData(data []byte) bool {
 	if len(data) == 0 {
-		return
+		return true
+	}
+	st.mu.Lock()
+	if st.closed || st.remoteEOF {
+		st.mu.Unlock()
+		return true
+	}
+	if st.queuedBytes+len(data) > maxStreamBufferBytes {
+		st.mu.Unlock()
+		return false
 	}
 	cp := make([]byte, len(data))
 	copy(cp, data)
-	select {
-	case st.readCh <- cp:
-	case <-st.closedCh:
-	case <-st.session.done:
-	}
+	st.queue = append(st.queue, cp)
+	st.queuedBytes += len(cp)
+	st.mu.Unlock()
+	st.signalReadable()
+	return true
 }
 
 func (st *Stream) markRemoteEOF() {
 	st.mu.Lock()
-	if !st.remoteEOF {
-		st.remoteEOF = true
-		close(st.readCh)
-	}
+	st.remoteEOF = true
 	st.mu.Unlock()
+	st.signalReadable()
 }
 
 func (st *Stream) forceClose() {
 	st.mu.Lock()
 	if !st.closed {
 		st.closed = true
+		st.remoteEOF = true
+		st.queue = nil
+		st.queuedBytes = 0
+		st.readBuf = nil
 		close(st.closedCh)
 	}
-	if !st.remoteEOF {
-		st.remoteEOF = true
-		close(st.readCh)
-	}
 	st.mu.Unlock()
+	st.signalReadable()
 }
 
 func (st *Stream) Read(p []byte) (int, error) {
-	if len(st.readBuf) > 0 {
-		n := copy(p, st.readBuf)
-		st.readBuf = st.readBuf[n:]
-		return n, nil
-	}
-	st.mu.Lock()
-	dl := st.readDeadl
-	st.mu.Unlock()
-
-	var timer *time.Timer
-	var timerCh <-chan time.Time
-	if !dl.IsZero() {
-		wait := time.Until(dl)
-		if wait <= 0 {
-			return 0, timeoutError{}
+	for {
+		st.mu.Lock()
+		if len(st.readBuf) > 0 {
+			n := copy(p, st.readBuf)
+			st.readBuf = st.readBuf[n:]
+			st.mu.Unlock()
+			return n, nil
 		}
-		timer = time.NewTimer(wait)
-		defer timer.Stop()
-		timerCh = timer.C
-	}
-
-	select {
-	case chunk, ok := <-st.readCh:
-		if !ok {
+		if len(st.queue) > 0 {
+			chunk := st.queue[0]
+			st.queue[0] = nil
+			st.queue = st.queue[1:]
+			st.queuedBytes -= len(chunk)
+			n := copy(p, chunk)
+			if n < len(chunk) {
+				st.readBuf = chunk[n:]
+			}
+			st.mu.Unlock()
+			return n, nil
+		}
+		if st.closed || st.remoteEOF {
+			st.mu.Unlock()
 			return 0, io.EOF
 		}
-		n := copy(p, chunk)
-		if n < len(chunk) {
-			st.readBuf = chunk[n:]
+		dl := st.readDeadl
+		st.mu.Unlock()
+
+		var timer *time.Timer
+		var timerCh <-chan time.Time
+		if !dl.IsZero() {
+			wait := time.Until(dl)
+			if wait <= 0 {
+				return 0, timeoutError{}
+			}
+			timer = time.NewTimer(wait)
+			timerCh = timer.C
 		}
-		return n, nil
-	case <-st.closedCh:
-		return 0, io.EOF
-	case <-timerCh:
-		return 0, timeoutError{}
+
+		select {
+		case <-st.notifyCh:
+			if timer != nil {
+				timer.Stop()
+			}
+		case <-st.closedCh:
+			if timer != nil {
+				timer.Stop()
+			}
+			return 0, io.EOF
+		case <-timerCh:
+			return 0, timeoutError{}
+		}
 	}
+}
+
+// ReadDatagram reads one complete framed UDP datagram from the stream without splitting boundaries.
+func (st *Stream) ReadDatagram(p []byte) (int, error) {
+	for {
+		st.mu.Lock()
+		if len(st.queue) > 0 {
+			chunk := st.queue[0]
+			st.queue[0] = nil
+			st.queue = st.queue[1:]
+			st.queuedBytes -= len(chunk)
+			st.mu.Unlock()
+			n := copy(p, chunk)
+			return n, nil
+		}
+		if st.closed || st.remoteEOF {
+			st.mu.Unlock()
+			return 0, io.EOF
+		}
+		dl := st.readDeadl
+		st.mu.Unlock()
+
+		var timer *time.Timer
+		var timerCh <-chan time.Time
+		if !dl.IsZero() {
+			wait := time.Until(dl)
+			if wait <= 0 {
+				return 0, timeoutError{}
+			}
+			timer = time.NewTimer(wait)
+			timerCh = timer.C
+		}
+
+		select {
+		case <-st.notifyCh:
+			if timer != nil {
+				timer.Stop()
+			}
+		case <-st.closedCh:
+			if timer != nil {
+				timer.Stop()
+			}
+			return 0, io.EOF
+		case <-timerCh:
+			return 0, timeoutError{}
+		}
+	}
+}
+
+// WriteDatagram writes one UDP datagram inside a single binary frame (up to MaxUDPDatagramBytes)
+// so datagram boundaries are preserved end-to-end.
+func (st *Stream) WriteDatagram(p []byte) (int, error) {
+	if len(p) > MaxUDPDatagramBytes {
+		return 0, fmt.Errorf("revtunnel: datagram %d exceeds %d bytes", len(p), MaxUDPDatagramBytes)
+	}
+	st.mu.Lock()
+	if st.closed || st.writeEOF {
+		st.mu.Unlock()
+		return 0, net.ErrClosed
+	}
+	dl := st.writeDeadl
+	st.mu.Unlock()
+
+	if err := st.session.sendFrameDeadline(Frame{
+		Type:     FrameStreamData,
+		StreamID: st.id,
+		Payload:  p,
+	}, dl); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 func (st *Stream) Write(p []byte) (int, error) {
@@ -483,6 +622,7 @@ func (st *Stream) Write(p []byte) (int, error) {
 		st.mu.Unlock()
 		return 0, net.ErrClosed
 	}
+	dl := st.writeDeadl
 	st.mu.Unlock()
 
 	written := 0
@@ -491,11 +631,11 @@ func (st *Stream) Write(p []byte) (int, error) {
 		if len(chunk) > MaxChunkBytes {
 			chunk = p[:MaxChunkBytes]
 		}
-		if err := st.session.sendFrame(Frame{
+		if err := st.session.sendFrameDeadline(Frame{
 			Type:     FrameStreamData,
 			StreamID: st.id,
 			Payload:  chunk,
-		}); err != nil {
+		}, dl); err != nil {
 			return written, err
 		}
 		written += len(chunk)

@@ -23,15 +23,26 @@ func runForwardCmd(ctx context.Context, args []string, stdout, stderr io.Writer)
 	common := bindCommonFlags(fs)
 	listenAddr := fs.String("listen", "127.0.0.1:18080", "Local TCP listen address (loopback recommended)")
 	serviceID := fs.String("service", "", "Tunnel service ID (or pass as positional argument)")
-	if err := fs.Parse(args); err != nil {
+
+	// Support both `forward -server ... -listen ... <service-id>` and `forward <service-id> -listen ... -server ...`.
+	var leadingID string
+	parseArgs := args
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		leadingID = strings.TrimSpace(args[0])
+		parseArgs = args[1:]
+	}
+	if err := fs.Parse(parseArgs); err != nil {
 		return 2
 	}
 	id := strings.TrimSpace(*serviceID)
+	if id == "" {
+		id = leadingID
+	}
 	if id == "" && fs.NArg() > 0 {
 		id = strings.TrimSpace(fs.Arg(0))
 	}
 	if id == "" {
-		fmt.Fprintln(stderr, "forward error: tunnel service ID is required (usage: openvpn-sync forward <service-id> -listen 127.0.0.1:15432)")
+		fmt.Fprintln(stderr, "forward error: tunnel service ID is required (usage: openvpn-sync forward -server https://... -listen 127.0.0.1:15432 <service-id>)")
 		return 2
 	}
 	base := strings.TrimRight(strings.TrimSpace(common.server), "/")
@@ -102,6 +113,12 @@ func forwardOneConn(ctx context.Context, localConn net.Conn, wsURL, token string
 	}
 	defer wsConn.Close()
 
+	stop := context.AfterFunc(ctx, func() {
+		_ = localConn.Close()
+		_ = wsConn.Close()
+	})
+	defer stop()
+
 	var writeMu sync.Mutex
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -117,6 +134,8 @@ func forwardOneConn(ctx context.Context, localConn net.Conn, wsURL, token string
 				werr := wstunnel.WriteFrame(wsConn, 0x2, buf[:n], true)
 				writeMu.Unlock()
 				if werr != nil {
+					_ = wsConn.Close()
+					_ = localConn.Close()
 					return
 				}
 			}
@@ -136,6 +155,7 @@ func forwardOneConn(ctx context.Context, localConn net.Conn, wsURL, token string
 			op, payload, rerr := wstunnel.ReadFrame(br, false)
 			if rerr != nil {
 				_ = localConn.Close()
+				_ = wsConn.Close()
 				return
 			}
 			switch op {
@@ -153,6 +173,8 @@ func forwardOneConn(ctx context.Context, localConn net.Conn, wsURL, token string
 			case 0x2:
 				if len(payload) > 0 {
 					if _, werr := localConn.Write(payload); werr != nil {
+						_ = localConn.Close()
+						_ = wsConn.Close()
 						return
 					}
 				}
