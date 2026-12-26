@@ -488,11 +488,17 @@ export function OverviewPage({ page }: { page: PageInfo }) {
       {/* Gateway Self-Check Modal */}
       <Modal
         open={diagOpen}
-        title="网关运行态自检"
-        width={760}
+        title={
+          <Space size={8} align="center">
+            <span>网关运行态自检</span>
+            <Tag style={{ marginInlineEnd: 0, fontWeight: 400 }}>只读诊断</Tag>
+          </Space>
+        }
+        width={780}
         onCancel={() => setDiagOpen(false)}
         footer={
           <Space>
+            <Button onClick={() => setDiagRefreshKey((k) => k + 1)}>重新检测</Button>
             {data.CanPublish && data.Policy && data.Policy.State !== 'applied' && (
               <Button
                 type="primary"
@@ -508,12 +514,14 @@ export function OverviewPage({ page }: { page: PageInfo }) {
                 重试发布策略
               </Button>
             )}
-            <Button onClick={() => setDiagOpen(false)}>关闭</Button>
+            <Button type="primary" onClick={() => setDiagOpen(false)}>
+              关闭
+            </Button>
           </Space>
         }
         destroyOnHidden
       >
-        <GatewayDiagnosticsCard send={request} refreshKey={diagRefreshKey} />
+        <GatewayDiagnosticsCard send={request} refreshKey={diagRefreshKey} embedded />
       </Modal>
     </AdminPage>
   )
