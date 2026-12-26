@@ -214,6 +214,38 @@ func FromDomainSnapshot(snap domain.Snapshot) accessmodel.PolicySnapshot {
 			Routes:              routes,
 		}
 	}
+	if snap.MeshBackbone != nil && snap.MeshBackbone.Enabled {
+		peers := make([]accessmodel.MeshPeerPolicy, len(snap.MeshBackbone.Peers))
+		for i, p := range snap.MeshBackbone.Peers {
+			peers[i] = accessmodel.MeshPeerPolicy{
+				GatewayID: p.GatewayID, PublicKey: p.PublicKey, Endpoint: p.Endpoint,
+				MeshIP: p.MeshIP, MeshIPv6: p.MeshIPv6, AllowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
+			}
+		}
+		xroutes := make([]accessmodel.CrossGatewayRoutePolicy, len(snap.MeshBackbone.CrossGatewayRoutes))
+		for i, xr := range snap.MeshBackbone.CrossGatewayRoutes {
+			xroutes[i] = accessmodel.CrossGatewayRoutePolicy{Destination: xr.Destination, ViaMeshIP: xr.ViaMeshIP}
+		}
+		out.MeshBackbone = &accessmodel.MeshBackbonePolicy{
+			Enabled: true, ListenPort: snap.MeshBackbone.ListenPort, MTU: snap.MeshBackbone.MTU,
+			CIDRV4: snap.MeshBackbone.CIDRV4, CIDRV6: snap.MeshBackbone.CIDRV6,
+			LocalIP: snap.MeshBackbone.LocalIP, LocalIPv6: snap.MeshBackbone.LocalIPv6,
+			Peers: peers, CrossGatewayRoutes: xroutes,
+		}
+	}
+	if snap.PBR != nil && snap.PBR.Enabled {
+		exits := make([]accessmodel.PBRExitTarget, len(snap.PBR.Exits))
+		for i, e := range snap.PBR.Exits {
+			exits[i] = accessmodel.PBRExitTarget{
+				ID: e.ID, FWMark: e.FWMark, RouteTableID: e.RouteTableID, ViaMeshIP: e.ViaMeshIP,
+				StaticCIDRsV4: append([]netip.Prefix(nil), e.StaticCIDRsV4...),
+				StaticCIDRsV6: append([]netip.Prefix(nil), e.StaticCIDRsV6...),
+				DomainSuffix:  append([]string(nil), e.DomainSuffix...),
+				Block:         e.Block,
+			}
+		}
+		out.PBR = &accessmodel.PBRPolicy{Enabled: true, Exits: exits}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]accessmodel.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {
@@ -404,6 +436,38 @@ func ToDomainSnapshot(snap accessmodel.PolicySnapshot) domain.Snapshot {
 			LocalOpenVPNAddr:    snap.EdgeMux.LocalOpenVPNAddr,
 			Routes:              routes,
 		}
+	}
+	if snap.MeshBackbone != nil && snap.MeshBackbone.Enabled {
+		peers := make([]domain.MeshPeerPolicy, len(snap.MeshBackbone.Peers))
+		for i, p := range snap.MeshBackbone.Peers {
+			peers[i] = domain.MeshPeerPolicy{
+				GatewayID: p.GatewayID, PublicKey: p.PublicKey, Endpoint: p.Endpoint,
+				MeshIP: p.MeshIP, MeshIPv6: p.MeshIPv6, AllowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
+			}
+		}
+		xroutes := make([]domain.CrossGatewayRoutePolicy, len(snap.MeshBackbone.CrossGatewayRoutes))
+		for i, xr := range snap.MeshBackbone.CrossGatewayRoutes {
+			xroutes[i] = domain.CrossGatewayRoutePolicy{Destination: xr.Destination, ViaMeshIP: xr.ViaMeshIP}
+		}
+		out.MeshBackbone = &domain.MeshBackbonePolicy{
+			Enabled: true, ListenPort: snap.MeshBackbone.ListenPort, MTU: snap.MeshBackbone.MTU,
+			CIDRV4: snap.MeshBackbone.CIDRV4, CIDRV6: snap.MeshBackbone.CIDRV6,
+			LocalIP: snap.MeshBackbone.LocalIP, LocalIPv6: snap.MeshBackbone.LocalIPv6,
+			Peers: peers, CrossGatewayRoutes: xroutes,
+		}
+	}
+	if snap.PBR != nil && snap.PBR.Enabled {
+		exits := make([]domain.PBRExitTarget, len(snap.PBR.Exits))
+		for i, e := range snap.PBR.Exits {
+			exits[i] = domain.PBRExitTarget{
+				ID: e.ID, FWMark: e.FWMark, RouteTableID: e.RouteTableID, ViaMeshIP: e.ViaMeshIP,
+				StaticCIDRsV4: append([]netip.Prefix(nil), e.StaticCIDRsV4...),
+				StaticCIDRsV6: append([]netip.Prefix(nil), e.StaticCIDRsV6...),
+				DomainSuffix:  append([]string(nil), e.DomainSuffix...),
+				Block:         e.Block,
+			}
+		}
+		out.PBR = &domain.PBRPolicy{Enabled: true, Exits: exits}
 	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]domain.DevicePolicy, len(snap.Devices))

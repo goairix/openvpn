@@ -670,6 +670,50 @@ func toLegacySnapshot(snap accessmodel.PolicySnapshot) gateway.Snapshot {
 			Routes:              routes,
 		}
 	}
+	if snap.MeshBackbone != nil && snap.MeshBackbone.Enabled {
+		peers := make([]domain.MeshPeerPolicy, len(snap.MeshBackbone.Peers))
+		for i, p := range snap.MeshBackbone.Peers {
+			peers[i] = domain.MeshPeerPolicy{
+				GatewayID:  p.GatewayID,
+				PublicKey:  p.PublicKey,
+				Endpoint:   p.Endpoint,
+				MeshIP:     p.MeshIP,
+				MeshIPv6:   p.MeshIPv6,
+				AllowedIPs: append([]netip.Prefix(nil), p.AllowedIPs...),
+			}
+		}
+		xroutes := make([]domain.CrossGatewayRoutePolicy, len(snap.MeshBackbone.CrossGatewayRoutes))
+		for i, xr := range snap.MeshBackbone.CrossGatewayRoutes {
+			xroutes[i] = domain.CrossGatewayRoutePolicy{Destination: xr.Destination, ViaMeshIP: xr.ViaMeshIP}
+		}
+		out.MeshBackbone = &domain.MeshBackbonePolicy{
+			Enabled:            snap.MeshBackbone.Enabled,
+			ListenPort:         snap.MeshBackbone.ListenPort,
+			MTU:                snap.MeshBackbone.MTU,
+			CIDRV4:             snap.MeshBackbone.CIDRV4,
+			CIDRV6:             snap.MeshBackbone.CIDRV6,
+			LocalIP:            snap.MeshBackbone.LocalIP,
+			LocalIPv6:          snap.MeshBackbone.LocalIPv6,
+			Peers:              peers,
+			CrossGatewayRoutes: xroutes,
+		}
+	}
+	if snap.PBR != nil && snap.PBR.Enabled {
+		exits := make([]domain.PBRExitTarget, len(snap.PBR.Exits))
+		for i, e := range snap.PBR.Exits {
+			exits[i] = domain.PBRExitTarget{
+				ID:            e.ID,
+				FWMark:        e.FWMark,
+				RouteTableID:  e.RouteTableID,
+				ViaMeshIP:     e.ViaMeshIP,
+				StaticCIDRsV4: append([]netip.Prefix(nil), e.StaticCIDRsV4...),
+				StaticCIDRsV6: append([]netip.Prefix(nil), e.StaticCIDRsV6...),
+				DomainSuffix:  append([]string(nil), e.DomainSuffix...),
+				Block:         e.Block,
+			}
+		}
+		out.PBR = &domain.PBRPolicy{Enabled: true, Exits: exits}
+	}
 	if len(snap.Devices) > 0 {
 		out.Devices = make([]gateway.DevicePolicy, len(snap.Devices))
 		for i, d := range snap.Devices {

@@ -222,7 +222,92 @@ func compileStateSnapshot(state domain.State, version uint64, inputs DynamicPoli
 			Routes:              routes,
 		}
 	}
+	if state.MeshBackbone != nil && state.MeshBackbone.Enabled {
+		c4, _ := netip.ParsePrefix(state.MeshBackbone.CIDRV4)
+		c6, _ := netip.ParsePrefix(state.MeshBackbone.CIDRV6)
+		snapshot.MeshBackbone = &domain.MeshBackbonePolicy{
+			Enabled:    true,
+			ListenPort: state.MeshBackbone.ListenPort,
+			MTU:        state.MeshBackbone.MTU,
+			CIDRV4:     c4,
+			CIDRV6:     c6,
+		}
+	}
+	if pbr := compilePBRPolicy(state); pbr != nil {
+		snapshot.PBR = pbr
+	}
 	return snapshot, err
+}
+
+func compilePBRPolicy(state domain.State) *domain.PBRPolicy {
+	if len(state.EgressRules) == 0 {
+		return nil
+	}
+	exitByID := make(map[string]domain.ExitProfile, len(state.ExitProfiles))
+	for _, ep := range state.ExitProfiles {
+		if ep.Enabled {
+			exitByID[ep.ID] = ep
+		}
+	}
+	targetsByKey := make(map[string]*domain.PBRExitTarget)
+	var order []string
+	getTarget := func(key string, initFn func() *domain.PBRExitTarget) *domain.PBRExitTarget {
+		if t, ok := targetsByKey[key]; ok {
+			return t
+		}
+		t := initFn()
+		targetsByKey[key] = t
+		order = append(order, key)
+		return t
+	}
+	for _, rule := range state.EgressRules {
+		if !rule.Enabled {
+			continue
+		}
+		var target *domain.PBRExitTarget
+		switch rule.Action {
+		case "exit_profile":
+			ep, ok := exitByID[rule.ExitProfileID]
+			if !ok || ep.FWMark == 0 {
+				continue
+			}
+			target = getTarget(ep.ID, func() *domain.PBRExitTarget {
+				return &domain.PBRExitTarget{
+					ID:           ep.ID,
+					FWMark:       ep.FWMark,
+					RouteTableID: ep.RouteTableID,
+				}
+			})
+		case "block":
+			target = getTarget("__block__", func() *domain.PBRExitTarget {
+				return &domain.PBRExitTarget{ID: "__block__", FWMark: 0x1ff, Block: true}
+			})
+		default:
+			continue
+		}
+		switch rule.MatchType {
+		case "cidr":
+			for _, raw := range rule.MatchValues {
+				if p, err := netip.ParsePrefix(raw); err == nil {
+					if p.Addr().Is4() {
+						target.StaticCIDRsV4 = append(target.StaticCIDRsV4, p.Masked())
+					} else if p.Addr().Is6() {
+						target.StaticCIDRsV6 = append(target.StaticCIDRsV6, p.Masked())
+					}
+				}
+			}
+		case "domain_suffix":
+			target.DomainSuffix = append(target.DomainSuffix, rule.MatchValues...)
+		}
+	}
+	if len(order) == 0 {
+		return nil
+	}
+	exits := make([]domain.PBRExitTarget, 0, len(order))
+	for _, k := range order {
+		exits = append(exits, *targetsByKey[k])
+	}
+	return &domain.PBRPolicy{Enabled: true, Exits: exits}
 }
 
 func isSafeZTNATargetIP(ip netip.Addr) bool {

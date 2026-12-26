@@ -53,8 +53,12 @@ type Firewall struct {
 	ApplyIPsec func(context.Context, Snapshot) error
 	// ApplyEdgeMux reconciles the gateway optional port-443 TLS SNI multiplexer routes.
 	ApplyEdgeMux func(context.Context, Snapshot) error
-	mu           sync.Mutex
-	interfaces   Interfaces
+	// ApplyMesh reconciles the gateway wg-mesh encrypted backbone interface and cross-gateway routes.
+	ApplyMesh func(context.Context, Snapshot) error
+	// ApplyPBR reconciles Linux policy routing rules/tables and DNS-to-nftables dynamic set injection.
+	ApplyPBR   func(context.Context, Snapshot) error
+	mu         sync.Mutex
+	interfaces Interfaces
 }
 
 // NewFirewall binds one policy executor to both managed protocol interfaces.
@@ -188,6 +192,12 @@ func (f *Firewall) ApplyPolicy(ctx context.Context, snapshot Snapshot) (PolicySt
 	}
 	if err == nil && f.ApplyEdgeMux != nil {
 		err = f.ApplyEdgeMux(ctx, snapshot)
+	}
+	if err == nil && f.ApplyMesh != nil {
+		err = f.ApplyMesh(ctx, snapshot)
+	}
+	if err == nil && f.ApplyPBR != nil {
+		err = f.ApplyPBR(ctx, snapshot)
 	}
 	return f.withRuntime(ctx, actual), err
 }

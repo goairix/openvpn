@@ -102,6 +102,14 @@ type State struct {
 	EdgeTunnelPolicy *EdgeTunnelPolicy `json:",omitempty"`
 	// ManagedProxy holds optional zero-trust HTTP CONNECT / SOCKS5 egress proxy configuration (M9-P3).
 	ManagedProxy *ManagedProxyConfig `json:",omitempty"`
+	// MeshBackbone holds optional Gateway-to-Gateway wg-mesh configuration (M10-P1).
+	MeshBackbone *MeshBackboneConfig `json:",omitempty"`
+	// ExitProfiles holds named public-egress exit profiles (M10-P2).
+	ExitProfiles []ExitProfile `json:",omitempty"`
+	// EgressRules holds priority-ordered Policy-Based Routing rules (M10-P2).
+	EgressRules []EgressRouteRule `json:",omitempty"`
+	// SLAPolicy holds active link quality probe thresholds and cooldown settings (M10-P3).
+	SLAPolicy *SLAPolicy `json:",omitempty"`
 }
 
 const (
@@ -632,6 +640,109 @@ type ManagedProxyConfig struct {
 	DefaultExitProfileID string `json:",omitempty"`
 }
 
+// MeshBackboneConfig stores Gateway-to-Gateway encrypted wg-mesh configuration.
+type MeshBackboneConfig struct {
+	Enabled    bool   `json:",omitempty"`
+	CIDRV4     string `json:",omitempty"`
+	CIDRV6     string `json:",omitempty"`
+	ListenPort uint16 `json:",omitempty"`
+	MTU        int    `json:",omitempty"`
+}
+
+// ExitProfile stores one named public egress exit profile.
+type ExitProfile struct {
+	ID           string `json:",omitempty"`
+	Name         string `json:",omitempty"`
+	GatewayID    string `json:",omitempty"`
+	TargetType   string `json:",omitempty"`
+	SiteID       string `json:",omitempty"`
+	RouteTableID int    `json:",omitempty"`
+	FWMark       uint32 `json:",omitempty"`
+	EnableIPv6   bool   `json:",omitempty"`
+	Priority     int    `json:",omitempty"`
+	FallbackID   string `json:",omitempty"`
+	ProbeTarget  string `json:",omitempty"`
+	Enabled      bool   `json:",omitempty"`
+	Description  string `json:",omitempty"`
+}
+
+// EgressRouteRule stores one priority-ordered PBR rule.
+type EgressRouteRule struct {
+	ID            string   `json:",omitempty"`
+	Priority      int      `json:",omitempty"`
+	Name          string   `json:",omitempty"`
+	MatchType     string   `json:",omitempty"`
+	MatchValues   []string `json:",omitempty"`
+	Users         []string `json:",omitempty"`
+	Departments   []string `json:",omitempty"`
+	Groups        []string `json:",omitempty"`
+	Action        string   `json:",omitempty"`
+	ExitProfileID string   `json:",omitempty"`
+	Enabled       bool     `json:",omitempty"`
+	Description   string   `json:",omitempty"`
+}
+
+// SLAPolicy stores active link probing and hysteresis failover thresholds.
+type SLAPolicy struct {
+	Enabled             bool    `json:",omitempty"`
+	ProbeIntervalSec    int     `json:",omitempty"`
+	RTTThresholdMs      int     `json:",omitempty"`
+	LossThresholdPct    float64 `json:",omitempty"`
+	ConsecutiveFailures int     `json:",omitempty"`
+	ConsecutiveHealthy  int     `json:",omitempty"`
+	CooldownSec         int     `json:",omitempty"`
+	AutoFailback        bool    `json:",omitempty"`
+	FailbackMarginPct   int     `json:",omitempty"`
+	RetentionDays       int     `json:",omitempty"`
+}
+
+// MeshPeerPolicy describes one remote gateway peer in a compiled wg-mesh snapshot.
+type MeshPeerPolicy struct {
+	GatewayID  string         `json:",omitempty"`
+	PublicKey  string         `json:",omitempty"`
+	Endpoint   string         `json:",omitempty"`
+	MeshIP     netip.Addr     `json:",omitzero"`
+	MeshIPv6   netip.Addr     `json:",omitzero"`
+	AllowedIPs []netip.Prefix `json:",omitempty"`
+}
+
+// CrossGatewayRoutePolicy describes one cross-gateway prefix routed over wg-mesh.
+type CrossGatewayRoutePolicy struct {
+	Destination netip.Prefix `json:",omitzero"`
+	ViaMeshIP   netip.Addr   `json:",omitzero"`
+}
+
+// MeshBackbonePolicy carries compiled wg-mesh state inside a published gateway snapshot.
+type MeshBackbonePolicy struct {
+	Enabled            bool                      `json:",omitempty"`
+	ListenPort         uint16                    `json:",omitempty"`
+	MTU                int                       `json:",omitempty"`
+	CIDRV4             netip.Prefix              `json:",omitzero"`
+	CIDRV6             netip.Prefix              `json:",omitzero"`
+	LocalIP            netip.Addr                `json:",omitzero"`
+	LocalIPv6          netip.Addr                `json:",omitzero"`
+	Peers              []MeshPeerPolicy          `json:",omitempty"`
+	CrossGatewayRoutes []CrossGatewayRoutePolicy `json:",omitempty"`
+}
+
+// PBRExitTarget carries one compiled ExitProfile's fwmark, routing table, and static/dynamic domain sets.
+type PBRExitTarget struct {
+	ID            string         `json:",omitempty"`
+	FWMark        uint32         `json:",omitempty"`
+	RouteTableID  int            `json:",omitempty"`
+	ViaMeshIP     netip.Addr     `json:",omitzero"`
+	StaticCIDRsV4 []netip.Prefix `json:",omitempty"`
+	StaticCIDRsV6 []netip.Prefix `json:",omitempty"`
+	DomainSuffix  []string       `json:",omitempty"`
+	Block         bool           `json:",omitempty"`
+}
+
+// PBRPolicy carries compiled gateway-level Policy-Based Routing sets and rules.
+type PBRPolicy struct {
+	Enabled bool            `json:",omitempty"`
+	Exits   []PBRExitTarget `json:",omitempty"`
+}
+
 // Snapshot describes the complete desired policy. Version zero is reserved for bootstrap.
 type Snapshot struct {
 	WireGuard *WireGuardPolicy `json:",omitempty"`
@@ -640,10 +751,12 @@ type Snapshot struct {
 	Version   uint64
 	Devices   []DevicePolicy
 	// NAT applies IPv4 masquerading to authorized tunneled traffic.
-	NAT           bool               `json:",omitempty"`
-	FlowAuditMode string             `json:",omitempty"`
-	DNSProxy      *DNSProxyPolicy    `json:",omitempty"`
-	SiteRoutes    []SiteRoutePolicy  `json:",omitempty"`
-	ZTNATargets   []ZTNATargetPolicy `json:",omitempty"`
-	EdgeMux       *EdgeMuxPolicy     `json:",omitempty"`
+	NAT           bool                `json:",omitempty"`
+	FlowAuditMode string              `json:",omitempty"`
+	DNSProxy      *DNSProxyPolicy     `json:",omitempty"`
+	SiteRoutes    []SiteRoutePolicy   `json:",omitempty"`
+	ZTNATargets   []ZTNATargetPolicy  `json:",omitempty"`
+	EdgeMux       *EdgeMuxPolicy      `json:",omitempty"`
+	MeshBackbone  *MeshBackbonePolicy `json:",omitempty"`
+	PBR           *PBRPolicy          `json:",omitempty"`
 }

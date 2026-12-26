@@ -124,6 +124,53 @@ type EdgeMuxPolicy struct {
 	Routes              []EdgeMuxRoutePolicy `json:",omitempty"`
 }
 
+// MeshPeerPolicy carries one remote gateway peer in a compiled wg-mesh snapshot.
+type MeshPeerPolicy struct {
+	GatewayID  string         `json:",omitempty"`
+	PublicKey  string         `json:",omitempty"`
+	Endpoint   string         `json:",omitempty"`
+	MeshIP     netip.Addr     `json:",omitzero"`
+	MeshIPv6   netip.Addr     `json:",omitzero"`
+	AllowedIPs []netip.Prefix `json:",omitempty"`
+}
+
+// CrossGatewayRoutePolicy describes one cross-gateway destination routed over wg-mesh.
+type CrossGatewayRoutePolicy struct {
+	Destination netip.Prefix `json:",omitzero"`
+	ViaMeshIP   netip.Addr   `json:",omitzero"`
+}
+
+// MeshBackbonePolicy carries compiled wg-mesh backbone configuration in a snapshot.
+type MeshBackbonePolicy struct {
+	Enabled            bool                      `json:",omitempty"`
+	ListenPort         uint16                    `json:",omitempty"`
+	MTU                int                       `json:",omitempty"`
+	CIDRV4             netip.Prefix              `json:",omitzero"`
+	CIDRV6             netip.Prefix              `json:",omitzero"`
+	LocalIP            netip.Addr                `json:",omitzero"`
+	LocalIPv6          netip.Addr                `json:",omitzero"`
+	Peers              []MeshPeerPolicy          `json:",omitempty"`
+	CrossGatewayRoutes []CrossGatewayRoutePolicy `json:",omitempty"`
+}
+
+// PBRExitTarget carries one compiled ExitProfile's fwmark, routing table, static CIDRs, and domain suffixes.
+type PBRExitTarget struct {
+	ID            string         `json:",omitempty"`
+	FWMark        uint32         `json:",omitempty"`
+	RouteTableID  int            `json:",omitempty"`
+	ViaMeshIP     netip.Addr     `json:",omitzero"`
+	StaticCIDRsV4 []netip.Prefix `json:",omitempty"`
+	StaticCIDRsV6 []netip.Prefix `json:",omitempty"`
+	DomainSuffix  []string       `json:",omitempty"`
+	Block         bool           `json:",omitempty"`
+}
+
+// PBRPolicy carries compiled gateway-level Policy-Based Routing configuration.
+type PBRPolicy struct {
+	Enabled bool            `json:",omitempty"`
+	Exits   []PBRExitTarget `json:",omitempty"`
+}
+
 // PolicySnapshot is the complete desired gateway authorization snapshot for a monotonic policy version.
 type PolicySnapshot struct {
 	WireGuard     *WireGuardPolicy `json:",omitempty"`
@@ -131,12 +178,14 @@ type PolicySnapshot struct {
 	Sites         []SitePolicy     `json:",omitempty"`
 	Version       uint64
 	Devices       []DevicePolicy
-	NAT           bool               `json:",omitempty"`
-	FlowAuditMode string             `json:",omitempty"`
-	DNSProxy      *DNSProxyPolicy    `json:",omitempty"`
-	SiteRoutes    []SiteRoutePolicy  `json:",omitempty"`
-	ZTNATargets   []ZTNATargetPolicy `json:",omitempty"`
-	EdgeMux       *EdgeMuxPolicy     `json:",omitempty"`
+	NAT           bool                `json:",omitempty"`
+	FlowAuditMode string              `json:",omitempty"`
+	DNSProxy      *DNSProxyPolicy     `json:",omitempty"`
+	SiteRoutes    []SiteRoutePolicy   `json:",omitempty"`
+	ZTNATargets   []ZTNATargetPolicy  `json:",omitempty"`
+	EdgeMux       *EdgeMuxPolicy      `json:",omitempty"`
+	MeshBackbone  *MeshBackbonePolicy `json:",omitempty"`
+	PBR           *PBRPolicy          `json:",omitempty"`
 }
 
 // SimulationUser holds user identity and lifecycle attributes for read-only policy simulation.

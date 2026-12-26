@@ -83,11 +83,22 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 			anyExitV6 = true
 		}
 	}
-	if anyExitV4 {
+	pbrActive := snapshot.PBR != nil && snapshot.PBR.Enabled && len(snapshot.PBR.Exits) > 0
+	meshActive := snapshot.MeshBackbone != nil && snapshot.MeshBackbone.Enabled
+	if anyExitV4 || pbrActive || meshActive {
 		rules.WriteString(" set exit_private_v4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 }; }\n")
 	}
-	if anyExitV6 {
+	if anyExitV6 || pbrActive || meshActive {
 		rules.WriteString(" set exit_private_v6 { type ipv6_addr; flags interval; auto-merge; elements = { ::1/128, fc00::/7, fe80::/10, ff00::/8 }; }\n")
+	}
+	if pbrActive {
+		for _, ex := range snapshot.PBR.Exits {
+			if ex.FWMark == 0 {
+				continue
+			}
+			writeTimeoutPrefixSet(&rules, fmt.Sprintf("pbr_v4_%x", ex.FWMark), "ipv4_addr", ex.StaticCIDRsV4)
+			writeTimeoutPrefixSet(&rules, fmt.Sprintf("pbr_v6_%x", ex.FWMark), "ipv6_addr", ex.StaticCIDRsV6)
+		}
 	}
 	for n, d := range snapshot.Devices {
 		v4Dests, v6Dests := splitPrefixesByFamily(d.Destinations)
@@ -318,9 +329,41 @@ func PolicyBatch(interfaces Interfaces, snapshot Snapshot, replace bool) (string
 	for _, iface := range managedNames {
 		fmt.Fprintf(&rules, " iifname %q %s\n oifname %q drop\n", iface, denyVerdict, iface)
 	}
+	if meshActive {
+		// Default-deny wg-mesh: permit only established return traffic or public egress forwarding across mesh; block unsolicited lateral access.
+		rules.WriteString(" iifname \"wg-mesh\" ct state established,related accept\n")
+		rules.WriteString(" iifname \"wg-mesh\" ip daddr != @exit_private_v4 accept\n")
+		rules.WriteString(" iifname \"wg-mesh\" ip6 daddr != @exit_private_v6 accept\n")
+		rules.WriteString(" iifname \"wg-mesh\" drop\n")
+	}
 	rules.WriteString(" }\n")
-	if snapshot.NAT || anyExitV4 || anyExitV6 {
+	if pbrActive {
+		rules.WriteString(" chain vpn_pbr_prerouting { type filter hook prerouting priority mangle; policy accept;\n")
+		// Mandatory private-network escape guard: RFC 1918 / CGNAT / Loopback / Link-Local / ULA NEVER enter exit PBR.
+		rules.WriteString(" ip daddr @exit_private_v4 return\n")
+		rules.WriteString(" ip6 daddr @exit_private_v6 return\n")
+		for _, iface := range managedNames {
+			for _, ex := range snapshot.PBR.Exits {
+				if ex.FWMark == 0 {
+					continue
+				}
+				if ex.Block {
+					fmt.Fprintf(&rules, " iifname %q ip daddr @pbr_v4_%x drop\n", iface, ex.FWMark)
+					fmt.Fprintf(&rules, " iifname %q ip6 daddr @pbr_v6_%x drop\n", iface, ex.FWMark)
+				} else {
+					fmt.Fprintf(&rules, " iifname %q ip daddr @pbr_v4_%x meta mark set 0x%x\n", iface, ex.FWMark, ex.FWMark)
+					fmt.Fprintf(&rules, " iifname %q ip6 daddr @pbr_v6_%x meta mark set 0x%x\n", iface, ex.FWMark, ex.FWMark)
+				}
+			}
+		}
+		rules.WriteString(" }\n")
+	}
+	if snapshot.NAT || anyExitV4 || anyExitV6 || meshActive {
 		rules.WriteString(" chain vpn_nat { type nat hook postrouting priority srcnat; policy accept;\n")
+		if meshActive {
+			rules.WriteString(" iifname \"wg-mesh\" oifname != \"wg-mesh\" ip daddr != @exit_private_v4 masquerade\n")
+			rules.WriteString(" iifname \"wg-mesh\" oifname != \"wg-mesh\" ip6 daddr != @exit_private_v6 masquerade\n")
+		}
 		for n, d := range snapshot.Devices {
 			if d.AllowExitNode {
 				iface := interfaces.name(d.Protocol)
@@ -444,6 +487,21 @@ func writePrefixSet(b *strings.Builder, name, addrType string, prefixes []netip.
 		b.WriteString(p.String())
 	}
 	b.WriteString(" }; }\n")
+}
+
+func writeTimeoutPrefixSet(b *strings.Builder, name, addrType string, prefixes []netip.Prefix) {
+	fmt.Fprintf(b, " set %s { type %s; flags interval, timeout; auto-merge;", name, addrType)
+	if len(prefixes) > 0 {
+		b.WriteString(" elements = { ")
+		for n, p := range prefixes {
+			if n > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(p.String())
+		}
+		b.WriteString(" };")
+	}
+	b.WriteString(" }\n")
 }
 
 func runNFT(ctx context.Context, input string, args ...string) ([]byte, error) {
