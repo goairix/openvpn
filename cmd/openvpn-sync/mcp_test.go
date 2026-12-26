@@ -128,6 +128,21 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	mux.HandleFunc("/api/edge/sni-mux", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"Enabled": true, "DeployMode": "unified"})
 	})
+	mux.HandleFunc("/api/sdwan/topology", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Nodes": []map[string]any{{"GatewayID": "cn-sh-gw", "MeshIP": "100.127.0.1"}},
+			"Links": []map[string]any{{"ID": "sh__hk", "RTTMs": 28, "LossPct": 0}},
+		})
+	})
+	mux.HandleFunc("/api/sdwan/sla/quality", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Samples": []map[string]any{{"TargetID": "hk-edge-01", "RTTMs": 28}}})
+	})
+	mux.HandleFunc("/api/sdwan/sla/events", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Events": []any{}})
+	})
+	mux.HandleFunc("/api/sdwan/pbr/simulate", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Target": "api.openai.com", "Action": "exit_profile", "Reason": "命中新加坡出口"})
+	})
 	var resolvedCalled bool
 	mux.HandleFunc("/api/anomalies/anom-1/resolve", func(w http.ResponseWriter, r *http.Request) {
 		resolvedCalled = true
@@ -150,6 +165,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vpn_resolve_anomaly","arguments":{"id":"anom-1","status":"resolved"}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"ping"}`,
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vpn_list_edge_connectors","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"vpn_link_quality_report","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"vpn_simulate_egress_route","arguments":{"target":"api.openai.com"}}}`,
 	}, "\n") + "\n"
 
 	var stdout, stderr bytes.Buffer
@@ -158,8 +175,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 8 {
-		t.Fatalf("expected 8 JSON-RPC responses (notifications produce no reply), got %d:\n%s", len(lines), stdout.String())
+	if len(lines) != 10 {
+		t.Fatalf("expected 10 JSON-RPC responses (notifications produce no reply), got %d:\n%s", len(lines), stdout.String())
 	}
 
 	extractText := func(line string) string {
@@ -185,8 +202,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	var listResp jsonRPCResponse
 	_ = json.Unmarshal([]byte(lines[1]), &listResp)
 	tools := listResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) != 13 {
-		t.Fatalf("expected 13 read-only tools, got %d", len(tools))
+	if len(tools) != 15 {
+		t.Fatalf("expected 15 read-only tools, got %d", len(tools))
 	}
 	for _, rawTool := range tools {
 		name := rawTool.(map[string]any)["name"].(string)
@@ -228,10 +245,20 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 		t.Fatalf("vpn_list_edge_connectors output missing expected connector/service: %s", edgeText)
 	}
 
-	// 8. Enable allowWrite=true and verify vpn_resolve_anomaly is exposed & works.
+	// 8. vpn_link_quality_report & vpn_simulate_egress_route return SD-WAN telemetry & simulation.
+	lqText := extractText(lines[8])
+	if !strings.Contains(lqText, "cn-sh-gw") || !strings.Contains(lqText, "hk-edge-01") {
+		t.Fatalf("vpn_link_quality_report output missing topology/sample: %s", lqText)
+	}
+	pbrText := extractText(lines[9])
+	if !strings.Contains(pbrText, "api.openai.com") || !strings.Contains(pbrText, "exit_profile") {
+		t.Fatalf("vpn_simulate_egress_route output missing simulation result: %s", pbrText)
+	}
+
+	// 9. Enable allowWrite=true and verify vpn_resolve_anomaly is exposed & works.
 	rwSrv := newMCPServer(client, true)
-	if len(rwSrv.tools) != 16 {
-		t.Fatalf("expected 16 tools when allowWrite=true, got %d", len(rwSrv.tools))
+	if len(rwSrv.tools) != 18 {
+		t.Fatalf("expected 18 tools when allowWrite=true, got %d", len(rwSrv.tools))
 	}
 	rwResp, replied := rwSrv.handleRequest(context.Background(), jsonRPCRequest{
 		JSONRPC: "2.0",

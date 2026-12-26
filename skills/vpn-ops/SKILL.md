@@ -94,6 +94,8 @@ When helping an admin review pending JIT access requests:
 | Private DNS Split-Horizon check | `vpn_query_dns_logs` |
 | Site Connector / HA failover check | `vpn_list_sites` |
 | Edge Reverse Connectors / SNI Mux check | `vpn_list_edge_connectors` |
+| SD-WAN wg-mesh topology & link SLA check | `vpn_link_quality_report` |
+| Simulate egress PBR & private-bypass check | `vpn_simulate_egress_route` |
 | Resource / ZTNA / Grant lookup | `vpn_list_resources` |
 | Security anomalies & audit trail | `vpn_list_anomalies`, `vpn_query_audit` |
 | Human-approved controlled writes (`--allow-write`) | `vpn_resolve_anomaly`, `vpn_refresh_fqdn`, `vpn_decide_access_request` |

@@ -155,6 +155,23 @@ func buildMCPTools() []mcpToolDef {
 			Handler:     mcpListEdgeConnectors,
 		},
 		{
+			Name:        "vpn_link_quality_report",
+			Description: "Inspect SD-WAN multi-gateway wg-mesh topology, recent RTT/jitter/packet-loss SLA samples, and recent automatic or manual failover events.",
+			InputSchema: objectSchema(nil, nil),
+			Annotations: ro,
+			Handler:     mcpLinkQualityReport,
+		},
+		{
+			Name:        "vpn_simulate_egress_route",
+			Description: "Simulate gateway Policy-Based Routing (PBR) for a target domain or IP, verifying RFC 1918 private-prefix bypass and matched named Exit Profile (fwmark/routing table). Side-effect free; allowed for ReadOnly tokens.",
+			InputSchema: objectSchema(map[string]any{
+				"target":  map[string]any{"type": "string", "description": "Destination domain name or IP address (e.g. api.openai.com or 10.10.1.5)"},
+				"user_id": map[string]any{"type": "string", "description": "Optional user ID for subject-scoped PBR rules"},
+			}, []string{"target"}),
+			Annotations: ro,
+			Handler:     mcpSimulateEgressRoute,
+		},
+		{
 			Name:        "vpn_list_resources",
 			Description: "List configured internal resources, resource groups, ZTNA web apps, and active grants (clipped to token RBAC). Optional 'query' filters by name, IP/CIDR, domain, or ZTNA app.",
 			InputSchema: objectSchema(map[string]any{
@@ -847,6 +864,39 @@ func mcpListEdgeConnectors(ctx context.Context, c *apiClient, _ map[string]any) 
 		out["sni_mux"] = sni
 	}
 	return out, nil
+}
+
+func mcpLinkQualityReport(ctx context.Context, c *apiClient, _ map[string]any) (any, error) {
+	out := map[string]any{}
+	var topo any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sdwan/topology", nil, &topo); err == nil {
+		out["topology"] = topo
+	} else {
+		out["topology_error"] = err.Error()
+	}
+	var quality any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sdwan/sla/quality?limit=50", nil, &quality); err == nil {
+		out["link_quality"] = quality
+	}
+	var events any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/sdwan/sla/events?limit=20", nil, &events); err == nil {
+		out["failover_events"] = events
+	}
+	return out, nil
+}
+
+func mcpSimulateEgressRoute(ctx context.Context, c *apiClient, args map[string]any) (any, error) {
+	target := argString(args, "target")
+	if target == "" {
+		return nil, fmt.Errorf("target is required")
+	}
+	body := map[string]any{
+		"Target": target,
+		"UserID": argString(args, "user_id"),
+	}
+	var out any
+	err := c.doJSON(ctx, http.MethodPost, "/api/sdwan/pbr/simulate", body, &out)
+	return out, err
 }
 
 func addQueryIfSet(q url.Values, k, v string) {

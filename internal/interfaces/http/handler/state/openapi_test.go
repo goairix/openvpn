@@ -32,6 +32,9 @@ func TestOpenAPISpecValidJSONAndRequiredPaths(t *testing.T) {
 		"/api/edge/sni-mux", "/api/edge/sni-routes", "/api/edge/connectors",
 		"/api/edge/tunnel-services", "/api/edge/proxy/config", "/api/edge/access-logs",
 		"/api/me/tunnels", "/api/me/proxy",
+		"/api/sdwan/mesh", "/api/sdwan/topology", "/api/sdwan/exits",
+		"/api/sdwan/pbr-rules", "/api/sdwan/pbr/simulate",
+		"/api/sdwan/sla/policy", "/api/sdwan/sla/quality", "/api/sdwan/sla/events",
 	} {
 		if _, exists := paths[want]; !exists {
 			t.Fatalf("OpenAPI spec missing path %s", want)

@@ -48,10 +48,10 @@
   - `netsvc.SLAFailoverEvaluator`: `Evaluate(state FailoverState, primary, standby LinkMetric, policy netmodel.SLAPolicy, now time.Time) (FailoverDecision, FailoverState)`
   - `netrepo.SDWANRepository`（`InsertLinkQualitySample`, `ListRecentLinkQuality`, `PurgeLinkQualitySamples`, `InsertFailoverEvent`, `ListFailoverEvents`）
 
-- [ ] **Step 1: Write domain models, pure hysteresis failover tests, and migration 012 SQL**
-- [ ] **Step 2: Implement `sdwan.go`, `sla_failover.go`, `store/sdwan.go`, and register migration `012`**
-- [ ] **Step 3: Run `go test -race` on domain network & store packages**
-- [ ] **Step 4: Commit Task 1**
+- [x] **Step 1: Write domain models, pure hysteresis failover tests, and migration 012 SQL**
+- [x] **Step 2: Implement `sdwan.go`, `sla_failover.go`, `store/sdwan.go`, and register migration `012`**
+- [x] **Step 3: Run `go test -race` on domain network & store packages**
+- [x] **Step 4: Commit Task 1**
 
 ---
 
@@ -73,10 +73,10 @@
   - `mesh.Runtime`: `Open(dir)`, `PublicKey()`, `ApplySnapshot(ctx, snap)`, `Register(mux)` (`GET /mesh/public-key`)
   - `PolicyBatch` 生成 `wg-mesh` 隔离规则与 `vpn_pbr_prerouting`（含首条跳过 `@exit_private_v4`/`v6`）及动态超时集合 `pbr_v4_<mark>` / `pbr_v6_<mark>`
 
-- [ ] **Step 1: Write failing tests for `mesh.Runtime` keypair (`0600`) and `nftables` `sdwan_test.go` (including private escape skip & `TestLegacySnapshotDigest`)**
-- [ ] **Step 2: Implement `runtime/mesh`, snapshot plumbing (`omitempty`), and `nftables.go` rules**
-- [ ] **Step 3: Run `go test -race ./internal/infrastructure/runtime/mesh/... ./internal/infrastructure/runtime/firewall/...`**
-- [ ] **Step 4: Commit Task 2**
+- [x] **Step 1: Write failing tests for `mesh.Runtime` keypair (`0600`) and `nftables` `sdwan_test.go` (including private escape skip & `TestLegacySnapshotDigest`)**
+- [x] **Step 2: Implement `runtime/mesh`, snapshot plumbing (`omitempty`), and `nftables.go` rules**
+- [x] **Step 3: Run `go test -race ./internal/infrastructure/runtime/mesh/... ./internal/infrastructure/runtime/firewall/...`**
+- [x] **Step 4: Commit Task 2**
 
 ---
 
@@ -92,10 +92,10 @@
 - Produces:
   - `pbr.Manager`: `ApplySnapshot(ctx, snap)`, `HandleDNSAnswer(qname string, ips []netip.Addr, ttl time.Duration)`（含 TTL `[60s, 3600s]` 钳位、私网 IP 拦截、元素数上限保护与结构化 `nft add element`）
 
-- [ ] **Step 1: Write failing tests for TTL clamping, private IP rejection, domain suffix matching, and `dnsproxy` `OnAnswer` hook**
-- [ ] **Step 2: Implement `runtime/pbr/router.go` and hook `dnsproxy/server.go`**
-- [ ] **Step 3: Run `go test -race ./internal/infrastructure/runtime/pbr/... ./internal/infrastructure/runtime/dnsproxy/...`**
-- [ ] **Step 4: Commit Task 3**
+- [x] **Step 1: Write failing tests for TTL clamping, private IP rejection, domain suffix matching, and `dnsproxy` `OnAnswer` hook**
+- [x] **Step 2: Implement `runtime/pbr/router.go` and hook `dnsproxy/server.go`**
+- [x] **Step 3: Run `go test -race ./internal/infrastructure/runtime/pbr/... ./internal/infrastructure/runtime/dnsproxy/...`**
+- [x] **Step 4: Commit Task 3**
 
 ---
 
@@ -121,10 +121,10 @@
     - `GET/POST/PUT/DELETE /api/sdwan/pbr-rules`、`POST /api/sdwan/pbr/simulate`
     - `GET/PUT /api/sdwan/sla/policy`、`GET /api/sdwan/sla/quality`、`GET /api/sdwan/sla/events`、`POST /api/sdwan/sla/failover`
 
-- [ ] **Step 1: Write failing tests for `linkprobe` rolling metrics and `SDWANService` (including PBR simulation private-IP guard & failover recording)**
-- [ ] **Step 2: Implement `linkprobe`, `SDWANService`, `SDWANHandler`, RBAC, router, DI (`make wire`), and gateway wiring**
-- [ ] **Step 3: Run `make wire && go test -race ./internal/... ./cmd/...`**
-- [ ] **Step 4: Commit Task 4**
+- [x] **Step 1: Write failing tests for `linkprobe` rolling metrics and `SDWANService` (including PBR simulation private-IP guard & failover recording)**
+- [x] **Step 2: Implement `linkprobe`, `SDWANService`, `SDWANHandler`, RBAC, router, DI (`make wire`), and gateway wiring**
+- [x] **Step 3: Run `make wire && go test -race ./internal/... ./cmd/...`**
+- [x] **Step 4: Commit Task 4**
 
 ---
 
@@ -137,9 +137,9 @@
 - Create: `web/src/pages/sdwan/LinkSLATab.tsx`（SLA 阈值配置 + 实时质量进度条 + 切路审计时间线）
 - Modify: `web/src/api/types.ts` & `web/src/app/adminRoutes.ts`（在「网络配置」下新增 `sdwan` 路由「出口与智能路由」）
 
-- [ ] **Step 1: Add TypeScript types and implement `SDWANPage` with its 3 tabs**
-- [ ] **Step 2: Run `npm --prefix web run format && format:check && lint && build`**
-- [ ] **Step 3: Commit Task 5**
+- [x] **Step 1: Add TypeScript types and implement `SDWANPage` with its 3 tabs**
+- [x] **Step 2: Run `npm --prefix web run format && format:check && lint && build`**
+- [x] **Step 3: Commit Task 5**
 
 ---
 
@@ -150,6 +150,6 @@
 - Modify: `cmd/openvpn-sync/mcp_tools.go` & `cmd/openvpn-sync/mcp_test.go`（新增 `vpn_link_quality_report`、`vpn_simulate_egress_route` 两个只读 MCP 工具）
 - Modify: `skills/vpn-ops/SKILL.md`、`docs/operations/deployment.md`、`docs/superpowers/specs/2026-12-26-m9-m10-edge-tunnel-and-sdwan-design.md`
 
-- [ ] **Step 1: Add OpenAPI paths, MCP tools + tests, and docs**
-- [ ] **Step 2: Run full repository verification gate (`gofmt`, `go vet ./...`, `go test -race ./...`, 3 binary builds, `web` format/lint/build)**
-- [ ] **Step 3: Commit Task 6**
+- [x] **Step 1: Add OpenAPI paths, MCP tools + tests, and docs**
+- [x] **Step 2: Run full repository verification gate (`gofmt`, `go vet ./...`, `go test -race ./...`, 3 binary builds, `web` format/lint/build)**
+- [x] **Step 3: Commit Task 6**

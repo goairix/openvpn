@@ -719,6 +719,12 @@ SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`010` 自动升级表�
 - **托管零信任代理（HTTP CONNECT / SOCKS5）**：
   - 在 **「边缘入口与穿透 → 托管代理」** 按需启用 HTTP CONNECT 与 SOCKS5（RFC 1928/1929），使用个人同步令牌（`gax_me_*`）或服务令牌（`gax_sa_*`）认证。所有连接先单次 DNS 解析并校验防重绑定，严禁借公网出口逃逸至未授权 RFC 1918 / CGNAT / 云元数据地址，访问记录统一写入 `edge_access_logs`（迁移 `011`）。
 
+### 13.8 轻量 SD-WAN：多网关骨干网、多出口策略路由与链路 SLA 智能切路（M10）
+
+- **多网关加密骨干网（`wg-mesh`）**：在 **「网络配置 → 出口与智能路由 → 多网关骨干网」** 启用并配置骨干网段（默认 `100.127.0.0/16` / `fd00:b0::/48`）与 UDP 端口（默认 `51821`）。每台 `openvpn-gateway` 在本地受限目录（mode `0600`）自动维护独立 X25519 密钥对，仅通过 `/mesh/public-key` 暴露公钥；`nftables` 维持默认拒绝隔离，禁止未授权横向流量穿越骨干网。
+- **多出口节点与域名/GeoIP 策略路由（PBR）**：在 **「出口与智能路由 → 多出口与策略路由」** 创建命名出口（自动分配唯一 `RouteTableID` `101–249` 与 `fwmark`）并编排分流规则。网关内核态 `vpn_pbr_prerouting` 链强制优先跳过 `@exit_private_v4`/`@exit_private_v6`（零私网逃逸），域名规则由内置 `dnsproxy` 联动注入带 `[60s, 3600s]` TTL 钳位的 `nftables` 动态集合，OpenVPN / WireGuard / IPsec 与托管代理全协议零改造统一生效。
+- **主动链路质量探针与防抖切路（SLA）**：网关内置 `linkprobe` 周期采集骨干与节点 RTT、抖动与滑动丢包率（`GET /link-quality`），控制面结合连续劣化次数、防抖冷却期与延迟裕量安全切路，采样与切路记录落盘至 `link_quality_samples` / `link_failover_events`（迁移 `012`）。
+
 ## 远端内网接入
 
 公网网关不必与目标资源处于同一 LAN。通过专用接入节点连接远端网络，资源选择关联节点后继续按用户授权。OpenVPN 节点的安装、服务启动、路由、回退及验收见[Windows Server 接入节点](site-windows-server.md)。站点发布会重启单个 OpenVPN 实例，安排维护窗口。备份网关完整状态目录时必须包含 `sites.json` 和存在时的 `sites.pending`；故障恢复不得删除暂停标记来强行开放转发。

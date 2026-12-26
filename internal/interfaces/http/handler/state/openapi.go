@@ -214,6 +214,45 @@ func BuildOpenAPIDocument() map[string]any {
 			"/api/me/proxy": map[string]any{
 				"get": op("Personal Sync", "Read managed HTTP/SOCKS5 proxy endpoints for personal CLI usage", "personal_sync or session", nil, "Personal proxy info"),
 			},
+			"/api/sdwan/mesh": map[string]any{
+				"get": op("SD-WAN", "Read Gateway-to-Gateway wg-mesh backbone configuration", "vpn", nil, "Mesh backbone config"),
+				"put": op("SD-WAN", "Update and publish wg-mesh backbone configuration", "vpn", map[string]any{"type": "object"}, "Updated & published"),
+			},
+			"/api/sdwan/topology": map[string]any{
+				"get": op("SD-WAN", "Read live multi-gateway mesh node and link quality topology", "vpn or sessions", nil, "Mesh topology view"),
+			},
+			"/api/sdwan/exits": map[string]any{
+				"get":  op("SD-WAN", "List named public-egress Exit Profiles", "vpn", nil, "Exit profile list"),
+				"post": op("SD-WAN", "Create named Exit Profile with unique fwmark and Linux routing table", "vpn", map[string]any{"type": "object"}, "Created & published"),
+			},
+			"/api/sdwan/exits/{id}": map[string]any{
+				"put":    op("SD-WAN", "Update named Exit Profile", "vpn", map[string]any{"type": "object"}, "Updated & published"),
+				"delete": op("SD-WAN", "Delete unused named Exit Profile", "vpn", nil, "Deleted & published"),
+			},
+			"/api/sdwan/pbr-rules": map[string]any{
+				"get":  op("SD-WAN", "List priority-ordered egress Policy-Based Routing rules", "vpn", nil, "PBR rule list"),
+				"post": op("SD-WAN", "Create egress Policy-Based Routing rule", "vpn", map[string]any{"type": "object"}, "Created & published"),
+			},
+			"/api/sdwan/pbr-rules/{id}": map[string]any{
+				"put":    op("SD-WAN", "Update egress Policy-Based Routing rule", "vpn", map[string]any{"type": "object"}, "Updated & published"),
+				"delete": op("SD-WAN", "Delete egress Policy-Based Routing rule", "vpn", nil, "Deleted & published"),
+			},
+			"/api/sdwan/pbr/simulate": map[string]any{
+				"post": op("SD-WAN", "Simulate egress PBR routing and private-prefix bypass for a domain or IP", "vpn", map[string]any{"type": "object"}, "Egress routing simulation"),
+			},
+			"/api/sdwan/sla/policy": map[string]any{
+				"get": op("SD-WAN", "Read active link quality SLA thresholds and hysteresis cooldown policy", "vpn", nil, "SLA policy"),
+				"put": op("SD-WAN", "Update SLA probing thresholds and hysteresis cooldown policy", "vpn", map[string]any{"type": "object"}, "Updated SLA policy"),
+			},
+			"/api/sdwan/sla/quality": map[string]any{
+				"get": op("SD-WAN", "Query recent gateway link quality RTT/jitter/loss samples", "vpn or sessions or audit", nil, "Link quality samples"),
+			},
+			"/api/sdwan/sla/events": map[string]any{
+				"get": op("SD-WAN", "Query recent SD-WAN automatic and manual failover audit events", "vpn or sessions or audit", nil, "Failover event list"),
+			},
+			"/api/sdwan/sla/failover": map[string]any{
+				"post": op("SD-WAN", "Record or trigger a controlled SD-WAN route failover event", "vpn", map[string]any{"type": "object"}, "Failover recorded"),
+			},
 		},
 	}
 }
