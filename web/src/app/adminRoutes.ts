@@ -42,6 +42,9 @@ const AccessNodesPage = lazy(() =>
   import('@/pages/accessNodes/AccessNodesPage').then((m) => ({ default: m.AccessNodesPage })),
 )
 const EdgePage = lazy(() => import('@/pages/edge/EdgePage').then((m) => ({ default: m.EdgePage })))
+const SDWANPage = lazy(() =>
+  import('@/pages/sdwan/SDWANPage').then((m) => ({ default: m.SDWANPage })),
+)
 const SecurityPage = lazy(() =>
   import('@/pages/security/SecurityPage').then((m) => ({ default: m.SecurityPage })),
 )
@@ -166,6 +169,16 @@ export const adminRoutes: AdminRoute[] = [
       '统一管理 443 TLS SNI 多路复用、纯出站反向穿透连接器（L7/L4）与零信任 HTTP/SOCKS5 托管代理。',
     icon: 'route',
     Page: EdgePage,
+  },
+  {
+    path: 'sdwan',
+    module: 'vpn',
+    title: '出口与智能路由',
+    group: '网络配置',
+    description:
+      '管理多网关加密骨干网（wg-mesh）、命名多出口与域名/GeoIP 策略路由，以及链路 SLA 防抖智能切路。',
+    icon: 'globe',
+    Page: SDWANPage,
   },
   {
     path: 'directory',

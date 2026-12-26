@@ -1069,3 +1069,120 @@ export type PersonalProxyInfo = {
   MaxConnsPerUser: number
   HasExitAccess: boolean
 }
+
+export type MeshBackboneConfig = {
+  Enabled: boolean
+  CIDRV4: string
+  CIDRV6?: string
+  ListenPort: number
+  MTU: number
+}
+
+export type MeshTopologyNode = {
+  GatewayID: string
+  Name: string
+  Region?: string
+  PublicHost?: string
+  MeshIP: string
+  Role: string
+  Status: string
+  Sites?: string[]
+}
+
+export type MeshTopologyLink = {
+  ID: string
+  FromID: string
+  ToID: string
+  RTTMs: number
+  JitterMs: number
+  LossPct: number
+  Reachable: boolean
+  Status: string
+  SampledAt?: string
+}
+
+export type MeshTopologyView = {
+  Config: MeshBackboneConfig
+  Nodes: MeshTopologyNode[]
+  Links: MeshTopologyLink[]
+}
+
+export type ExitProfile = {
+  ID: string
+  Name: string
+  GatewayID: string
+  TargetType: 'gateway_nat' | 'site_egress'
+  SiteID?: string
+  RouteTableID: number
+  FWMark: number
+  EnableIPv6: boolean
+  Priority: number
+  FallbackID?: string
+  ProbeTarget?: string
+  Enabled: boolean
+  Description?: string
+}
+
+export type EgressRouteRule = {
+  ID: string
+  Priority: number
+  Name: string
+  MatchType: 'domain_suffix' | 'geoip_country' | 'cidr' | 'default'
+  MatchValues: string[]
+  Users?: string[]
+  Departments?: string[]
+  Groups?: string[]
+  Action: 'direct' | 'exit_profile' | 'block'
+  ExitProfileID?: string
+  Enabled: boolean
+  Description?: string
+}
+
+export type EgressSimulationResult = {
+  Target: string
+  UserID?: string
+  PrivateBypassed: boolean
+  MatchedRule?: EgressRouteRule
+  Action: string
+  ExitProfile?: ExitProfile
+  Country?: string
+  Reason: string
+}
+
+export type SLAPolicy = {
+  Enabled: boolean
+  ProbeIntervalSec: number
+  RTTThresholdMs: number
+  LossThresholdPct: number
+  ConsecutiveFailures: number
+  ConsecutiveHealthy: number
+  CooldownSec: number
+  AutoFailback: boolean
+  FailbackMarginPct: number
+  RetentionDays: number
+}
+
+export type LinkQualitySample = {
+  ID: number
+  GatewayID: string
+  TargetKind: string
+  TargetID: string
+  TargetAddr: string
+  SampledAt: string
+  RTTMs: number
+  JitterMs: number
+  LossPct: number
+  Reachable: boolean
+  Status: string
+}
+
+export type LinkFailoverEvent = {
+  ID: number
+  CreatedAt: string
+  Scope: string
+  FromID: string
+  ToID: string
+  Kind: string
+  Reason: string
+  Actor: string
+}
