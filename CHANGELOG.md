@@ -2,6 +2,37 @@
 
 All notable changes to **GoAirix OpenVPN** are documented in this file.
 
+## [v1.1.0] - 2026-12-26
+
+**GoAirix OpenVPN v1.1.0** 聚焦生产运维可观测性、ZTNA 复杂前端兼容与全链路安全性能加固，新增超级管理员服务日志查看器（支持 systemd `journald` 与 Docker 容器双模式）、深度安全加固、ZTNA 共享连接池与子路径/SSR 增强，并大幅充实了内置技术与运维 Wiki 文档。
+
+### 新增特性
+
+- **超级管理员「服务日志」查看与导出（systemd + Docker 双模式）**
+  - 新增「运行监控 → 服务日志」页面及 `GET /api/service-logs`、`GET /api/service-logs/download` 接口（严格限制超级管理员 RBAC 访问）。
+  - 针对 `openvpn-admin` 非特权运行无权读 `journald` 的边界，由 `openvpn-gateway` 通过 Unix Socket 提供固定 4 服务白名单（`openvpn-admin`、`openvpn-gateway`、`openvpn-managed`、`strongswan`）结构化日志桥接，零 Shell 拼接，内置私钥、Bearer Token、`gax_*` 令牌与 URL 凭据自动脱敏。
+  - **Docker 部署原生支持**：在不挂载 `/var/run/docker.sock` 的前提下，`openvpn-admin` 与 `openvpn-gateway` 采用进程内 1000 行环形缓冲，`openvpn` 与 `charon` 采用 `tmpfs` 有界滚动日志（`2MB`）并同步输出至容器 `stdout`，同时兼顾 Web 查看与 `docker compose logs`。
+  - 支持时间范围（15m/1h/6h/24h/7d/不限）、行数（100–1000）、级别筛选（ERROR/WARN+/全部）、关键词高亮、5 秒自动刷新、一键复制与 `.log` 下载。
+- **ZTNA 子路径代理增强（面向 Next.js / SPA / 现代前端）**
+  - 新增 HTTP `Link` 预加载头、`Refresh`、`Content-Location` 及 HTML `srcset`/`imagesrcset`/`poster` 子路径自动重写，修复 Next.js App Router 字体预加载 404 问题。
+  - 前端运行时 shim 补充 `TURBOPACK_CHUNK_BASE_PATH`、`history.pushState`/`replaceState`、`EventSource`（SSE）与 `navigator.sendBeacon` 拦截。
+
+### 安全与性能加固
+
+- **IPsec/IKEv2 配置防注入校验**：在 `IPsecConfig.Validate()` 中为写入 `swanctl.conf` 的 `ServerID` 与 `DNSDomains` 增加严格字符白名单校验，防止换行与花括号指令注入。
+- **平台 HTTP 安全响应头**：为管理端与个人门户统一添加 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin` 及 HTTPS 下的 `Strict-Transport-Security`（不干扰 ZTNA 反代上游）。
+- **ZTNA 反向代理共享连接池与超时优化**：将每请求新建 `http.Transport` 改为双共享连接池（`secureTransport`/`insecureTransport`），消除高频 TLS 握手与连接/goroutine 滞留；补齐 `SetXForwarded()` 透传真实协议与主机，并对已鉴权 ZTNA 长连接/WebSocket（如 PVE noVNC）与备份下载解除 60s 写超时。
+- **私有 DNS 代理并发限流**：`dnsproxy` UDP 监听增加 `256` 并发信号量上限，防止突发 DNS 洪泛耗尽 goroutine 与 UDP 套接字。
+- **代理头与下载头加固**：收紧 ZTNA `isHTTPSRequest` 仅采信来自 `trustedProxies` 的 `X-Forwarded-Proto`；规范化备份下载 `Content-Disposition` 文件名转义。
+- **HTTPS 扫描器日志降噪**：过滤公网端口扫描器触发的无害旧版 TLS/弱套件/`EOF`/`connection reset by peer` 握手噪音（保留真实服务端与证书错误），并将历史残留握手记录归类为 `INF`。
+
+### 文档与界面体验优化
+
+- **实战组网案例六**：新增家庭/小型办公室无公网 IP 全内网远程访问实战指南（对比 PVE Debian LXC、独立 Linux 主机与 Windows 仅本机/三层转发三种方案，附拓扑图与 ZTNA 联动）。
+- **Let's Encrypt 免费泛域名 TLS 证书指南**：在「私有 DNS 与 ZTNA」文档新增 `acme.sh` + DNS-01（阿里云 / 腾讯云 DNSPod / Cloudflare）免费泛域名证书部署与自动续签完整手册，明确说明通配符需同签主域 SAN 与非特权权限重载。
+- **网关集群边界澄清**：在文档与「集群与灾备」管理页补充「网关集群 vs 接入节点」对比说明与单机免配置提示。
+- **界面打磨**：消除「网关运行态自检」弹窗重复嵌套卡片、改为 2 列防折行布局并新增「重新检测」按钮；重新生成真透明无白边多尺寸 RGBA `favicon.ico` 与 `favicon.svg`；区分概览页「主机运行时长」与「服务运行时长」标签；修复变更操作后的前端状态即时刷新。
+
 ## [v1.0.0] - 2026-12-25 (General Availability)
 
 **GoAirix OpenVPN v1.0.0 GA** 是首个正式生产可用版本，提供集 **OpenVPN 2.6**、**WireGuard**、**原生 IPsec / IKEv2** 与 **无客户端 ZTNA 浏览器应用网关** 于一体的企业级零信任 VPN 与内网访问控制平台。

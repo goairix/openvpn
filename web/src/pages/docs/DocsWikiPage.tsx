@@ -179,7 +179,7 @@ export function DocsWikiPage() {
             </span>
             <span className="wiki-brand-text">
               <strong>GoAirix OpenVPN</strong>
-              <span className="wiki-brand-pill">技术与运维 Wiki · v1.0.0</span>
+              <span className="wiki-brand-pill">技术与运维 Wiki · v1.1.0</span>
             </span>
           </a>
         </div>
@@ -248,7 +248,7 @@ export function DocsWikiPage() {
               <div className="wiki-article-meta">
                 <span className="wiki-meta-pill">面向对象：{article.audience}</span>
                 <span className="wiki-meta-pill">预计阅读：约 {article.readMinutes} 分钟</span>
-                <span className="wiki-meta-pill">适用版本：v1.0.0</span>
+                <span className="wiki-meta-pill">适用版本：v1.1.0</span>
               </div>
             </header>
 
