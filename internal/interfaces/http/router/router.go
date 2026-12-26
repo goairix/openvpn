@@ -542,8 +542,8 @@ func New(d Deps) http.Handler {
 		route("GET /api/sdwan/sla/quality", d.SDWANHandler.ListLinkQuality)
 		route("GET /api/sdwan/sla/events", d.SDWANHandler.ListFailoverEvents)
 		route("POST /api/sdwan/sla/failover", func(w http.ResponseWriter, r *http.Request) {
-			if d.SDWANHandler.TriggerFailover(w, r, middleware.Principal(r).ID) {
-				publishAfter(w, r)
+			if d.SDWANHandler.TriggerFailover(w, r, middleware.Principal(r).ID) && d.PublishHandler != nil {
+				d.PublishHandler.PublishSilent(r.Context())
 			}
 		})
 	}
