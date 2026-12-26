@@ -195,6 +195,7 @@ func (s *RuntimeService) SitesStatus(ctx context.Context) (gwmodel.SitesStatus, 
 	}
 
 	rows := []gwmodel.SiteStatusRow{}
+	now := time.Now().UTC()
 	for _, site := range snap.Sites {
 		if site.Deleted && site.MappingPort == 0 && !site.TunnelAddress.IsValid() &&
 			!slices.ContainsFunc(snap.Devices, func(d gwport.DeviceSummary) bool { return d.SiteID == site.ID && !d.Revoked }) {
@@ -235,6 +236,7 @@ func (s *RuntimeService) SitesStatus(ctx context.Context) (gwmodel.SitesStatus, 
 				item.LastHandshake = p.LastHandshake
 				item.ReceiveBytes = p.ReceiveBytes
 				item.TransmitBytes = p.TransmitBytes
+				item.Online = !p.LastHandshake.IsZero() && now.Sub(p.LastHandshake) <= 3*time.Minute
 			} else {
 				item.Online = online[d.ID]
 			}

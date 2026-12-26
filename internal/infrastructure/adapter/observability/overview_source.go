@@ -252,9 +252,23 @@ func parsePolicySummary(raw map[string]any) *obsmodel.PolicySummary {
 	if v, ok := raw["Error"].(string); ok {
 		ps.Error = v
 	}
-	if active, ok := raw["Active"].(gwmodel.PolicyStatus); ok {
+	switch active := raw["Active"].(type) {
+	case gwmodel.PolicyStatus:
 		ps.ActiveVersion = active.Version
 		ps.IsolatedCount = len(active.Isolated)
+	case map[string]any:
+		switch v := active["Version"].(type) {
+		case uint64:
+			ps.ActiveVersion = v
+		case int:
+			if v > 0 {
+				ps.ActiveVersion = uint64(v)
+			}
+		case float64:
+			if v > 0 {
+				ps.ActiveVersion = uint64(v)
+			}
+		}
 	}
 	return ps
 }
