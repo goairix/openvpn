@@ -38,6 +38,8 @@ export const integrationsArticle: WikiArticle = {
     'AI治理',
     'MCP',
     'Skill',
+    'Codex',
+    'WorkBuddy',
     'Service Account',
     '只读令牌',
   ],
@@ -403,7 +405,7 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
         <p>
           GoAirix OpenVPN 原生内置 <strong>“只读令牌护栏 + 纯 Go MCP Server + 运维 Skill”</strong>{' '}
           三层 AI 治理体系，可直接接入{' '}
-          <strong>Antigravity、Claude Code、Claude Desktop、Cursor</strong> 等 AI
+          <strong>Antigravity、Codex、WorkBuddy、Claude Code、Claude Desktop、Cursor</strong> 等 AI
           工具，实现自然语言故障排查、每日安全巡检与人工确认后的受控运维操作，同时严格守住零信任安全边界。
         </p>
 
@@ -424,7 +426,7 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
         </WikiCallout>
 
         <WikiCodeBlock
-          title="一键复制发给 AI 工具（Antigravity / Claude Code / Cursor 自动完成下载 + MCP + Skill 接入）"
+          title="一键复制发给 AI 工具（Antigravity / Codex / WorkBuddy / Claude Code / Cursor 自动接入）"
           lang="text"
           code={`请帮我自动接入 GoAirix OpenVPN 的 AI 运维工具（MCP Server + vpn-ops Skill），严格按以下步骤执行，不要覆盖我已有的其他 MCP 配置：
 
@@ -438,30 +440,43 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
    - 从 GitHub Releases 最新版本下载对应的 openvpn-sync-<tag>-<os>-<arch>.tar.gz（Windows 为 .zip）以及 SHA256SUMS.txt，先校验 SHA256 哈希后再解压。
    - 将 openvpn-sync 安装到 ~/.local/bin/openvpn-sync（macOS/Linux 赋 chmod +x；Windows 放到 %USERPROFILE%\\.local\\bin\\openvpn-sync.exe），并执行 openvpn-sync version 验证。
 
-3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON）：
+3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON / TOML）：
    - 将上面的只读令牌写入 ~/.config/goairix-openvpn/mcp.token（macOS/Linux 目录权限 700、文件权限 600）。
 
 4. 安装 vpn-ops 运维 Skill：
-   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到当前 AI 工具技能目录（如 ~/.agents/skills/vpn-ops/SKILL.md；若存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份）。
+   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到对应技能目录：
+     - 通用 / Antigravity：~/.agents/skills/vpn-ops/SKILL.md
+     - Codex：~/.codex/skills/vpn-ops/SKILL.md
+     - WorkBuddy：~/.workbuddy/skills/vpn-ops/SKILL.md（如存在 ~/.codebuddy/skills 也同步复制）
+     - Claude Code / Cursor：如存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份
 
 5. 增量注册 MCP Server（保留现有配置，默认只读不加 -allow-write）：
-   - 在当前 AI 工具的 MCP 配置中新增 "goairix-openvpn"：
-     command: ~/.local/bin/openvpn-sync（展开为绝对路径）
-     args: ["mcp", "-server", "https://vpn.example.com", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+   - command: ~/.local/bin/openvpn-sync（展开为绝对路径）
+   - args: ["mcp", "-server", "https://vpn.example.com", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+   - 按当前 AI 工具写入对应配置：
+     - Antigravity：~/.gemini/antigravity/mcp_config.json（mcpServers["goairix-openvpn"]）
+     - Codex：codex mcp add goairix-openvpn -- <abs_bin> mcp -server https://vpn.example.com -token-file <abs_token>（或写入 ~/.codex/config.toml 的 [mcp_servers.goairix-openvpn]）
+     - WorkBuddy：~/.workbuddy/connectors/default/mcp.json（mcpServers["goairix-openvpn"]，CodeBuddy 为 ~/.codebuddy/mcp.json）
+     - Cursor / Claude Desktop：~/.cursor/mcp.json 或 claude_desktop_config.json（mcpServers["goairix-openvpn"]）
+     - Claude Code：claude mcp add goairix-openvpn -- <abs_bin> mcp -server https://vpn.example.com -token-file <abs_token>
 
 6. 验收：
    - 发送一次 JSON-RPC initialize + tools/list 自检（确认返回 12 个只读工具且绝不回显令牌明文），并告知我是否需要重载 AI 客户端使 MCP 生效。`}
         />
 
         <WikiCodeBlock
-          title="手动配置参考：Antigravity (~/.gemini/antigravity/mcp_config.json) / Cursor (~/.cursor/mcp.json) / Claude Desktop"
+          title="手动配置参考：Antigravity / WorkBuddy / Cursor / Claude Desktop（JSON）"
           lang="json"
           code={`// 1) 从 GitHub Releases 下载 openvpn-sync 并校验 SHA256SUMS.txt，将只读令牌写入 0600 权限文件：
 //    mkdir -p ~/.config/goairix-openvpn && chmod 700 ~/.config/goairix-openvpn
 //    printf '%s\\n' 'gax_sa_替换为你的只读令牌' > ~/.config/goairix-openvpn/mcp.token
 //    chmod 600 ~/.config/goairix-openvpn/mcp.token
 //
-// 2) 在 MCP 配置文件中增量添加（将 /Users/你的用户名 替换为实际家目录）：
+// 2) 在对应 MCP 配置文件中增量添加（将 /Users/你的用户名 替换为实际家目录）：
+//    - Antigravity : ~/.gemini/antigravity/mcp_config.json
+//    - WorkBuddy   : ~/.workbuddy/connectors/default/mcp.json（CodeBuddy 为 ~/.codebuddy/mcp.json）
+//    - Cursor      : ~/.cursor/mcp.json
+//    - Claude App  : ~/Library/Application Support/Claude/claude_desktop_config.json
 {
   "mcpServers": {
     "goairix-openvpn": {
@@ -475,10 +490,26 @@ def verify_goairix_webhook(raw_body: bytes, header_sig: str, secret: str) -> boo
       ]
     }
   }
-}
+}`}
+        />
 
-// 3) Claude Code 用户可直接一行注册：
-//    claude mcp add goairix-openvpn -- ~/.local/bin/openvpn-sync mcp -server https://vpn.example.com -token-file ~/.config/goairix-openvpn/mcp.token`}
+        <WikiCodeBlock
+          title="手动配置参考：Codex (~/.codex/config.toml) 与 CLI 一行注册"
+          lang="toml"
+          code={`# 方式 A：Codex / Claude Code 一行注册
+# codex mcp add goairix-openvpn -- ~/.local/bin/openvpn-sync mcp -server https://vpn.example.com -token-file ~/.config/goairix-openvpn/mcp.token
+# claude mcp add goairix-openvpn -- ~/.local/bin/openvpn-sync mcp -server https://vpn.example.com -token-file ~/.config/goairix-openvpn/mcp.token
+
+# 方式 B：直接编辑 ~/.codex/config.toml
+[mcp_servers.goairix-openvpn]
+command = "/Users/你的用户名/.local/bin/openvpn-sync"
+args = [
+  "mcp",
+  "-server",
+  "https://vpn.example.com",
+  "-token-file",
+  "/Users/你的用户名/.config/goairix-openvpn/mcp.token",
+]`}
         />
 
         <WikiTable

@@ -63,16 +63,25 @@ function buildAISetupPrompt(origin: string, token: string): string {
    - 从 GitHub Releases 最新版本下载对应的 openvpn-sync-<tag>-<os>-<arch>.tar.gz（Windows 为 .zip）以及 SHA256SUMS.txt，先校验 SHA256 哈希后再解压。
    - 将 openvpn-sync 安装到 ~/.local/bin/openvpn-sync（macOS/Linux 赋 chmod +x；Windows 放到 %USERPROFILE%\\.local\\bin\\openvpn-sync.exe），并执行 openvpn-sync version 验证。
 
-3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON）：
+3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON / TOML）：
    - 将上面的只读令牌写入 ~/.config/goairix-openvpn/mcp.token（macOS/Linux 目录权限 700、文件权限 600）。
 
 4. 安装 vpn-ops 运维 Skill：
-   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到当前 AI 工具技能目录（如 ~/.agents/skills/vpn-ops/SKILL.md；若存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份）。
+   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到对应技能目录：
+     - 通用 / Antigravity：~/.agents/skills/vpn-ops/SKILL.md
+     - Codex：~/.codex/skills/vpn-ops/SKILL.md
+     - WorkBuddy：~/.workbuddy/skills/vpn-ops/SKILL.md（如存在 ~/.codebuddy/skills 也同步复制）
+     - Claude Code / Cursor：如存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份
 
 5. 增量注册 MCP Server（保留现有配置，默认只读不加 -allow-write）：
-   - 在当前 AI 工具的 MCP 配置中新增 "goairix-openvpn"：
-     command: ~/.local/bin/openvpn-sync（展开为绝对路径）
-     args: ["mcp", "-server", "${origin}", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+   - command: ~/.local/bin/openvpn-sync（展开为绝对路径）
+   - args: ["mcp", "-server", "${origin}", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+   - 按当前 AI 工具写入对应配置：
+     - Antigravity：~/.gemini/antigravity/mcp_config.json（mcpServers["goairix-openvpn"]）
+     - Codex：codex mcp add goairix-openvpn -- <abs_bin> mcp -server ${origin} -token-file <abs_token>（或在 ~/.codex/config.toml 追加 [mcp_servers.goairix-openvpn]）
+     - WorkBuddy：~/.workbuddy/connectors/default/mcp.json（mcpServers["goairix-openvpn"]，CodeBuddy 为 ~/.codebuddy/mcp.json）
+     - Cursor / Claude Desktop：~/.cursor/mcp.json 或 claude_desktop_config.json（mcpServers["goairix-openvpn"]）
+     - Claude Code：claude mcp add goairix-openvpn -- <abs_bin> mcp -server ${origin} -token-file <abs_token>
 
 6. 验收：
    - 发送一次 JSON-RPC initialize + tools/list 自检（确认返回 12 个只读工具且绝不回显令牌明文），并告知我是否需要重载 AI 客户端使 MCP 生效。`
@@ -343,8 +352,8 @@ export function ApiTokensTab() {
             {issued.Record.ReadOnly && (
               <>
                 <Typography.Text strong>
-                  一键接入 AI 工具（复制整段发给 Antigravity / Claude Code / Cursor，自动安装
-                  openvpn-sync + MCP + vpn-ops Skill）：
+                  一键接入 AI 工具（复制整段发给 Antigravity / Codex / WorkBuddy / Claude Code /
+                  Cursor，自动安装 openvpn-sync + MCP + vpn-ops Skill）：
                 </Typography.Text>
                 <Typography.Paragraph
                   code

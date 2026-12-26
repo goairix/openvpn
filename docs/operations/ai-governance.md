@@ -1,6 +1,6 @@
 # AI 运维治理与 MCP / Skill 接入指南
 
-GoAirix OpenVPN 原生内置 **“只读 Service Account 令牌护栏 + 纯 Go MCP Server（`openvpn-sync mcp`）+ `vpn-ops` 运维 Skill”** 三层 AI 治理体系，可直接接入 **Antigravity**、**Claude Code**、**Claude Desktop**、**Cursor** 等支持 MCP 的 AI 工具，实现自然语言连通性排障、每日安全巡检与人工审批后的受控操作。
+GoAirix OpenVPN 原生内置 **“只读 Service Account 令牌护栏 + 纯 Go MCP Server（`openvpn-sync mcp`）+ `vpn-ops` 运维 Skill”** 三层 AI 治理体系，可直接接入 **Antigravity**、**Codex**、**WorkBuddy**、**Claude Code**、**Claude Desktop**、**Cursor** 等支持 MCP 的 AI 工具，实现自然语言连通性排障、每日安全巡检与人工审批后的受控操作。
 
 ---
 
@@ -18,7 +18,7 @@ GoAirix OpenVPN 原生内置 **“只读 Service Account 令牌护栏 + 纯 Go M
 
 ### 第 2 步：将下面这段指令直接发给你的 AI 工具
 
-把 `https://vpn.example.com` 和 `gax_sa_替换为你的只读令牌` 替换成实际值后，整段发送给 **Antigravity / Claude Code / Cursor**：
+把 `https://vpn.example.com` 和 `gax_sa_替换为你的只读令牌` 替换成实际值后，整段发送给 **Antigravity / Codex / WorkBuddy / Claude Code / Cursor**：
 
 ```text
 请帮我自动接入 GoAirix OpenVPN 的 AI 运维工具（MCP Server + vpn-ops Skill），严格按以下步骤执行，不要修改或覆盖我已有的其他 MCP 配置：
@@ -33,16 +33,25 @@ GoAirix OpenVPN 原生内置 **“只读 Service Account 令牌护栏 + 纯 Go M
    - 从 GitHub Releases 最新版本下载对应的 openvpn-sync-<tag>-<os>-<arch>.tar.gz（Windows 为 .zip）以及 SHA256SUMS.txt，先校验 SHA256 哈希后再解压。
    - 将 openvpn-sync 二进制安装到 ~/.local/bin/openvpn-sync（macOS/Linux 赋 chmod +x；Windows 放到 %USERPROFILE%\.local\bin\openvpn-sync.exe），并执行 openvpn-sync version 验证。
 
-3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON）：
+3. 安全保存只读令牌（禁止写入 Git 或明文放进 JSON / TOML）：
    - 将上面的只读令牌写入 ~/.config/goairix-openvpn/mcp.token（macOS/Linux 目录权限 700、文件权限 600；Windows 放入 %USERPROFILE%\.config\goairix-openvpn\mcp.token）。
 
 4. 安装 vpn-ops 运维 Skill：
-   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到当前 AI 工具的技能目录（例如 ~/.agents/skills/vpn-ops/SKILL.md；若本机存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份）。
+   - 将解压包内自带的 skills/vpn-ops/SKILL.md 安装到当前 AI 工具的技能目录：
+     - 通用 / Antigravity：~/.agents/skills/vpn-ops/SKILL.md
+     - Codex：~/.codex/skills/vpn-ops/SKILL.md
+     - WorkBuddy：~/.workbuddy/skills/vpn-ops/SKILL.md（如存在 ~/.codebuddy/skills 也同步复制）
+     - Claude Code / Cursor：如存在 ~/.claude/skills 或 ~/.cursor/skills 也同步复制一份
 
-5. 注册 MCP Server（增量合并，保留现有配置）：
-   - 在当前 AI 工具的 MCP 配置文件中添加名为 "goairix-openvpn" 的 stdio MCP Server：
-     - command: ~/.local/bin/openvpn-sync（使用实际绝对路径）
-     - args: ["mcp", "-server", "https://vpn.example.com", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径，不加 --allow-write，保持默认只读）
+5. 注册 MCP Server（增量合并，保留现有配置，默认只读不加 -allow-write）：
+   - command: ~/.local/bin/openvpn-sync（展开为绝对路径）
+   - args: ["mcp", "-server", "https://vpn.example.com", "-token-file", "~/.config/goairix-openvpn/mcp.token"]（均展开为绝对路径）
+   - 按当前 AI 工具写入对应配置：
+     - Antigravity：~/.gemini/antigravity/mcp_config.json（mcpServers["goairix-openvpn"]）
+     - Codex：执行 codex mcp add goairix-openvpn -- <abs_bin> mcp -server https://vpn.example.com -token-file <abs_token>，或在 ~/.codex/config.toml 追加 [mcp_servers.goairix-openvpn]
+     - WorkBuddy：~/.workbuddy/connectors/default/mcp.json（mcpServers["goairix-openvpn"]，如使用 CodeBuddy 则写 ~/.codebuddy/mcp.json）
+     - Cursor / Claude Desktop：~/.cursor/mcp.json 或 claude_desktop_config.json（mcpServers["goairix-openvpn"]）
+     - Claude Code：执行 claude mcp add goairix-openvpn -- <abs_bin> mcp -server https://vpn.example.com -token-file <abs_token>
 
 6. 验收：
    - 使用命令行对 openvpn-sync mcp 发送一次 JSON-RPC initialize + tools/list 自检（确认能正常返回 12 个只读工具且无报错，绝不在输出中回显令牌明文）。
@@ -137,6 +146,53 @@ chmod 600 "$HOME/.config/goairix-openvpn/mcp.token"
 }
 ```
 
+#### Codex（OpenAI Codex CLI / App）
+
+方式 A（推荐，CLI 一行注册）：
+
+```bash
+codex mcp add goairix-openvpn -- \
+  "$HOME/.local/bin/openvpn-sync" mcp \
+  -server "https://vpn.example.com" \
+  -token-file "$HOME/.config/goairix-openvpn/mcp.token"
+```
+
+方式 B（直接编辑 `~/.codex/config.toml`）：
+
+```toml
+[mcp_servers.goairix-openvpn]
+command = "/Users/你的用户名/.local/bin/openvpn-sync"
+args = [
+  "mcp",
+  "-server",
+  "https://vpn.example.com",
+  "-token-file",
+  "/Users/你的用户名/.config/goairix-openvpn/mcp.token",
+]
+```
+
+#### WorkBuddy（`~/.workbuddy/connectors/default/mcp.json`）
+
+在 `~/.workbuddy/connectors/default/mcp.json`（若使用 CodeBuddy 则为 `~/.codebuddy/mcp.json`）的 `mcpServers` 中增量加入，或在 WorkBuddy 设置「连接器 / MCP → 自定义 JSON」中粘贴：
+
+```json
+{
+  "mcpServers": {
+    "goairix-openvpn": {
+      "command": "/Users/你的用户名/.local/bin/openvpn-sync",
+      "args": [
+        "mcp",
+        "-server",
+        "https://vpn.example.com",
+        "-token-file",
+        "/Users/你的用户名/.config/goairix-openvpn/mcp.token"
+      ],
+      "disabled": false
+    }
+  }
+}
+```
+
 #### Cursor（`~/.cursor/mcp.json`）
 
 ```json
@@ -181,7 +237,15 @@ claude mcp add goairix-openvpn -- \
 install -d "$HOME/.agents/skills/vpn-ops"
 cp "${PKG}/skills/vpn-ops/SKILL.md" "$HOME/.agents/skills/vpn-ops/SKILL.md"
 
-# 如使用 Claude Code（可选）
+# Codex
+install -d "$HOME/.codex/skills/vpn-ops"
+cp "${PKG}/skills/vpn-ops/SKILL.md" "$HOME/.codex/skills/vpn-ops/SKILL.md"
+
+# WorkBuddy（CodeBuddy 对应 ~/.codebuddy/skills/vpn-ops/）
+install -d "$HOME/.workbuddy/skills/vpn-ops"
+cp "${PKG}/skills/vpn-ops/SKILL.md" "$HOME/.workbuddy/skills/vpn-ops/SKILL.md"
+
+# Claude Code（可选）
 install -d "$HOME/.claude/skills/vpn-ops"
 cp "${PKG}/skills/vpn-ops/SKILL.md" "$HOME/.claude/skills/vpn-ops/SKILL.md"
 ```
