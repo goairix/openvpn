@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net/http"
+
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 )
 
@@ -36,6 +38,21 @@ func PersonalSyncRoute(pattern string) bool {
 		"POST /api/me/profile",
 		"POST /api/me/wireguard/profile",
 		"GET /api/me/stepup":
+		return true
+	default:
+		return false
+	}
+}
+
+// ReadOnlyAllowedRoute reports whether a read-only Service Account token may invoke the route.
+// All GET/HEAD routes (still governed by module RBAC) plus side-effect-free simulation/preview POST routes
+// are allowed; every mutating POST/PUT/PATCH/DELETE endpoint is blocked.
+func ReadOnlyAllowedRoute(method, pattern string) bool {
+	if method == http.MethodGet || method == http.MethodHead {
+		return true
+	}
+	switch pattern {
+	case "POST /api/policy/simulate", "POST /api/config/preview":
 		return true
 	default:
 		return false

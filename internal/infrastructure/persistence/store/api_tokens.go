@@ -5,11 +5,42 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	authmodel "github.com/goairix/openvpn/internal/domain/auth/model"
 	idmodel "github.com/goairix/openvpn/internal/domain/identity/model"
 )
+
+// ensureSQLiteColumn idempotently adds a column to a SQLite table using PRAGMA table_info.
+func ensureSQLiteColumn(ctx context.Context, db *sql.DB, table, column, colDef string) error {
+	rows, err := db.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			colType    string
+			notNull    int
+			dfltValue  sql.NullString
+			primaryKey int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &primaryKey); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, colDef))
+	return err
+}
 
 // CreateAPIToken inserts one hashed API token record.
 func (s *Store) CreateAPIToken(ctx context.Context, tok authmodel.APIToken) error {
@@ -21,11 +52,15 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok authmodel.APIToken) erro
 	if tok.ExpiresAt != nil && !tok.ExpiresAt.IsZero() {
 		expiresAt = tok.ExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
+	readOnly := 0
+	if tok.ReadOnly {
+		readOnly = 1
+	}
 	_, err = s.db.ExecContext(ctx, s.bind(`
 		INSERT INTO api_tokens (
 			id, kind, name, owner_user_id, token_prefix, token_hash,
-			modules_json, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '')
+			modules_json, read_only, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', '')
 	`),
 		tok.ID,
 		string(tok.Kind),
@@ -34,6 +69,7 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok authmodel.APIToken) erro
 		tok.TokenPrefix,
 		tok.TokenHash,
 		string(mods),
+		readOnly,
 		tok.CreatedBy,
 		tok.CreatedAt.UTC().Format(time.RFC3339Nano),
 		expiresAt,
@@ -46,6 +82,7 @@ func scanAPIToken(scanner interface{ Scan(dest ...any) error }) (authmodel.APITo
 		tok       authmodel.APIToken
 		kind      string
 		modsJSON  string
+		readOnly  int
 		createdAt string
 		expiresAt string
 		lastUsed  string
@@ -59,6 +96,7 @@ func scanAPIToken(scanner interface{ Scan(dest ...any) error }) (authmodel.APITo
 		&tok.TokenPrefix,
 		&tok.TokenHash,
 		&modsJSON,
+		&readOnly,
 		&tok.CreatedBy,
 		&createdAt,
 		&expiresAt,
@@ -69,6 +107,7 @@ func scanAPIToken(scanner interface{ Scan(dest ...any) error }) (authmodel.APITo
 		return authmodel.APIToken{}, err
 	}
 	tok.Kind = authmodel.APITokenKind(kind)
+	tok.ReadOnly = readOnly != 0
 	if modsJSON != "" {
 		var mods []idmodel.Module
 		if err := json.Unmarshal([]byte(modsJSON), &mods); err == nil {
@@ -105,7 +144,7 @@ func (s *Store) ListAPITokensByKind(ctx context.Context, kind authmodel.APIToken
 	if ownerUserID != "" {
 		rows, err = s.db.QueryContext(ctx, s.bind(`
 			SELECT id, kind, name, owner_user_id, token_prefix, token_hash,
-			       modules_json, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
+			       modules_json, read_only, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
 			FROM api_tokens
 			WHERE kind = ? AND owner_user_id = ?
 			ORDER BY created_at DESC
@@ -113,7 +152,7 @@ func (s *Store) ListAPITokensByKind(ctx context.Context, kind authmodel.APIToken
 	} else {
 		rows, err = s.db.QueryContext(ctx, s.bind(`
 			SELECT id, kind, name, owner_user_id, token_prefix, token_hash,
-			       modules_json, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
+			       modules_json, read_only, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
 			FROM api_tokens
 			WHERE kind = ?
 			ORDER BY created_at DESC
@@ -138,7 +177,7 @@ func (s *Store) ListAPITokensByKind(ctx context.Context, kind authmodel.APIToken
 func (s *Store) GetAPITokenByID(ctx context.Context, id string) (authmodel.APIToken, bool, error) {
 	row := s.db.QueryRowContext(ctx, s.bind(`
 		SELECT id, kind, name, owner_user_id, token_prefix, token_hash,
-		       modules_json, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
+		       modules_json, read_only, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
 		FROM api_tokens
 		WHERE id = ?
 	`), id)
@@ -156,7 +195,7 @@ func (s *Store) GetAPITokenByID(ctx context.Context, id string) (authmodel.APITo
 func (s *Store) LookupAPITokenByHash(ctx context.Context, tokenHash string) (authmodel.APIToken, bool, error) {
 	row := s.db.QueryRowContext(ctx, s.bind(`
 		SELECT id, kind, name, owner_user_id, token_prefix, token_hash,
-		       modules_json, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
+		       modules_json, read_only, created_by, created_at, expires_at, last_used_at, last_used_ip, revoked_at
 		FROM api_tokens
 		WHERE token_hash = ?
 	`), tokenHash)

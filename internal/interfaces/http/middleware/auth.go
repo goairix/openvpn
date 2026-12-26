@@ -103,6 +103,10 @@ func GuardWithBearer(
 					api.WriteError(w, sharederr.ErrForbidden)
 					return
 				}
+				if sess.ReadOnly && !ReadOnlyAllowedRoute(r.Method, pattern) {
+					api.WriteError(w, sharederr.ErrForbidden.WithMessage("只读 API 令牌禁止执行写操作"))
+					return
+				}
 			default:
 				api.WriteError(w, sharederr.ErrForbidden)
 				return

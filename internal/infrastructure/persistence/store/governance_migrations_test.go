@@ -175,18 +175,18 @@ func TestPostgresMigrations004To006Contract(t *testing.T) {
 		t.Fatalf("pg DeleteBackupRecord: %v", err)
 	}
 
-	// M4: api_tokens (007_automation_and_syslog.sql)
+	// M4: api_tokens (007_automation_and_syslog.sql + 010_api_token_readonly.sql)
 	tokID := "tok-pg-" + now.Format("150405")
 	tokHash := "hash-pg-" + now.Format("150405")
 	if err := db.CreateAPIToken(ctx, authmodel.APIToken{
 		ID: tokID, Kind: authmodel.TokenKindServiceAccount, Name: "pg-ci",
 		TokenPrefix: "gax_sa_pgtest", TokenHash: tokHash,
-		Modules: []idmodel.Module{idmodel.ModuleResources}, CreatedBy: "admin", CreatedAt: now,
+		Modules: []idmodel.Module{idmodel.ModuleResources}, ReadOnly: true, CreatedBy: "admin", CreatedAt: now,
 	}); err != nil {
 		t.Fatalf("pg CreateAPIToken: %v", err)
 	}
 	gotTok, found, err := db.LookupAPITokenByHash(ctx, tokHash)
-	if err != nil || !found || gotTok.ID != tokID || len(gotTok.Modules) != 1 {
+	if err != nil || !found || gotTok.ID != tokID || len(gotTok.Modules) != 1 || !gotTok.ReadOnly {
 		t.Fatalf("pg LookupAPITokenByHash: got=%+v found=%v err=%v", gotTok, found, err)
 	}
 	newHash := tokHash + "-rot"

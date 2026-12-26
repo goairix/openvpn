@@ -104,6 +104,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 			return nil, fmt.Errorf("initialize database: %w", err)
 		}
 	}
+	if err := ensureSQLiteColumn(ctx, db, "api_tokens", "read_only", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate api_tokens.read_only: %w", err)
+	}
 	s := &Store{db: db}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

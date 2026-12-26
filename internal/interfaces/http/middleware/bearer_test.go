@@ -40,6 +40,14 @@ func TestGuardWithBearerScopingAndNoCSRF(t *testing.T) {
 				},
 				kind: authmodel.TokenKindServiceAccount,
 			},
+			"gax_sa_readonly": {
+				sess: authapp.AuthenticatedSession{
+					User:     idmodel.User{ID: "sa:tok-ro", Username: "sa:ai-mcp", Admin: true, SuperAdmin: false, Modules: []idmodel.Module{idmodel.ModuleResources, idmodel.ModuleSessions, idmodel.ModuleVPN}, Enabled: true},
+					Realm:    authmodel.RealmAdmin,
+					ReadOnly: true,
+				},
+				kind: authmodel.TokenKindServiceAccount,
+			},
 			"gax_me_alice": {
 				sess: authapp.AuthenticatedSession{
 					User:  idmodel.User{ID: "u-alice", Username: "alice", Enabled: true},
@@ -62,6 +70,17 @@ func TestGuardWithBearerScopingAndNoCSRF(t *testing.T) {
 		{"sa allowed openapi", "GET /api/openapi.json", "GET", "gax_sa_resources", http.StatusOK},
 		{"sa denied SuperAdmin tokens", "GET /api/tokens", "GET", "gax_sa_resources", http.StatusForbidden},
 		{"sa denied ungranted module", "GET /api/audit", "GET", "gax_sa_resources", http.StatusForbidden},
+		{"sa readonly allowed GET overview", "GET /api/overview", "GET", "gax_sa_readonly", http.StatusOK},
+		{"sa readonly allowed GET sessions", "GET /api/sessions", "GET", "gax_sa_readonly", http.StatusOK},
+		{"sa readonly allowed POST simulate", "POST /api/policy/simulate", "POST", "gax_sa_readonly", http.StatusOK},
+		{"sa readonly allowed POST config preview", "POST /api/config/preview", "POST", "gax_sa_readonly", http.StatusOK},
+		{"sa readonly blocked POST resources", "POST /api/resources", "POST", "gax_sa_readonly", http.StatusForbidden},
+		{"sa readonly blocked POST grants", "POST /api/grants", "POST", "gax_sa_readonly", http.StatusForbidden},
+		{"sa readonly blocked DELETE resource", "DELETE /api/resources/{id}", "DELETE", "gax_sa_readonly", http.StatusForbidden},
+		{"sa readonly blocked POST disconnect", "POST /api/sessions/disconnect", "POST", "gax_sa_readonly", http.StatusForbidden},
+		{"sa readonly blocked POST publish", "POST /api/publish", "POST", "gax_sa_readonly", http.StatusForbidden},
+		{"sa readonly blocked ungranted GET audit", "GET /api/audit", "GET", "gax_sa_readonly", http.StatusForbidden},
+		{"sa readonly blocked SuperAdmin GET tokens", "GET /api/tokens", "GET", "gax_sa_readonly", http.StatusForbidden},
 		{"personal sync allowed me", "GET /api/me", "GET", "gax_me_alice", http.StatusOK},
 		{"personal sync allowed wg profile", "POST /api/me/wireguard/profile", "POST", "gax_me_alice", http.StatusOK},
 		{"personal sync denied password change", "PUT /api/me/password", "PUT", "gax_me_alice", http.StatusForbidden},

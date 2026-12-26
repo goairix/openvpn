@@ -30,12 +30,14 @@ type APIToken struct {
 	TokenPrefix string           `json:"TokenPrefix"`
 	TokenHash   string           `json:"-"`
 	Modules     []idmodel.Module `json:"Modules,omitempty"`
-	CreatedBy   string           `json:"CreatedBy"`
-	CreatedAt   time.Time        `json:"CreatedAt"`
-	ExpiresAt   *time.Time       `json:"ExpiresAt,omitempty"`
-	LastUsedAt  *time.Time       `json:"LastUsedAt,omitempty"`
-	LastUsedIP  string           `json:"LastUsedIP,omitempty"`
-	RevokedAt   *time.Time       `json:"RevokedAt,omitempty"`
+	// ReadOnly restricts a Service Account token to read-only queries and side-effect-free simulation/preview routes.
+	ReadOnly   bool       `json:"ReadOnly,omitempty"`
+	CreatedBy  string     `json:"CreatedBy"`
+	CreatedAt  time.Time  `json:"CreatedAt"`
+	ExpiresAt  *time.Time `json:"ExpiresAt,omitempty"`
+	LastUsedAt *time.Time `json:"LastUsedAt,omitempty"`
+	LastUsedIP string     `json:"LastUsedIP,omitempty"`
+	RevokedAt  *time.Time `json:"RevokedAt,omitempty"`
 }
 
 // Active reports whether the token is neither revoked nor expired at now.

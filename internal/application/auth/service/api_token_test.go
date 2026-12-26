@@ -51,7 +51,7 @@ func TestAPITokenLifecycleAndSecurityBoundaries(t *testing.T) {
 	)
 
 	// 1. Service Account creation, auth (NEVER SuperAdmin), rotation, revocation.
-	issued, err := svc.CreateServiceAccount(ctx, "local:admin", "CI Deploy", []idmodel.Module{idmodel.ModuleResources}, 30)
+	issued, err := svc.CreateServiceAccount(ctx, "local:admin", "CI Deploy", []idmodel.Module{idmodel.ModuleResources}, 30, false)
 	if err != nil {
 		t.Fatalf("CreateServiceAccount: %v", err)
 	}
@@ -62,11 +62,35 @@ func TestAPITokenLifecycleAndSecurityBoundaries(t *testing.T) {
 	if err != nil || !ok || kind != authmodel.TokenKindServiceAccount {
 		t.Fatalf("AuthenticateBearer SA failed: ok=%v kind=%s err=%v", ok, kind, err)
 	}
+	if sess.ReadOnly {
+		t.Fatalf("expected non-readonly SA token, got ReadOnly=true")
+	}
 	if sess.User.SuperAdmin || !sess.User.Can(idmodel.ModuleResources) || sess.User.Can(idmodel.ModuleAccounts) {
 		t.Fatalf("SA token privilege mismatch: %+v", sess.User)
 	}
 	if sess.User.ID != "sa:"+issued.Record.ID {
 		t.Fatalf("expected audit actor sa:%s, got %s", issued.Record.ID, sess.User.ID)
+	}
+
+	// 1b. ReadOnly Service Account preserves ReadOnly flag across auth & rotation.
+	roIssued, err := svc.CreateServiceAccount(ctx, "local:admin", "AI Patrol", []idmodel.Module{idmodel.ModuleSessions, idmodel.ModuleResources}, 90, true)
+	if err != nil {
+		t.Fatalf("CreateServiceAccount readonly: %v", err)
+	}
+	if !roIssued.Record.ReadOnly {
+		t.Fatalf("expected issued readonly record ReadOnly=true")
+	}
+	roSess, roKind, roOK, err := svc.AuthenticateBearer(ctx, roIssued.Token, "198.51.100.11")
+	if err != nil || !roOK || roKind != authmodel.TokenKindServiceAccount || !roSess.ReadOnly {
+		t.Fatalf("AuthenticateBearer readonly SA failed: sess=%+v kind=%s ok=%v err=%v", roSess, roKind, roOK, err)
+	}
+	roRot, err := svc.RotateServiceAccount(ctx, "local:admin", roIssued.Record.ID)
+	if err != nil || !roRot.Record.ReadOnly {
+		t.Fatalf("RotateServiceAccount should preserve ReadOnly=true: err=%v rec=%+v", err, roRot.Record)
+	}
+	roSess2, _, roOK2, err := svc.AuthenticateBearer(ctx, roRot.Token, "198.51.100.11")
+	if err != nil || !roOK2 || !roSess2.ReadOnly {
+		t.Fatalf("rotated readonly SA must remain ReadOnly=true: sess=%+v ok=%v err=%v", roSess2, roOK2, err)
 	}
 
 	// Rotate invalidates old token immediately and activates new token.

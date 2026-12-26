@@ -62,12 +62,14 @@ func (s *APITokenService) ListServiceAccounts(ctx context.Context) ([]authmodel.
 }
 
 // CreateServiceAccount issues a module-scoped Service Account token (never SuperAdmin).
+// When readOnly is true, HTTP middleware blocks all mutating routes except pure simulation/preview endpoints.
 func (s *APITokenService) CreateServiceAccount(
 	ctx context.Context,
 	actorID string,
 	name string,
 	modules []idmodel.Module,
 	expiresInDays int,
+	readOnly bool,
 ) (authmodel.IssuedAPIToken, error) {
 	cleanName, err := validateTokenName(name)
 	if err != nil {
@@ -98,6 +100,7 @@ func (s *APITokenService) CreateServiceAccount(
 		TokenPrefix: prefix,
 		TokenHash:   HashToken(rawToken),
 		Modules:     cleanMods,
+		ReadOnly:    readOnly,
 		CreatedBy:   actorID,
 		CreatedAt:   s.clock.Now().UTC(),
 		ExpiresAt:   exp,
@@ -105,7 +108,7 @@ func (s *APITokenService) CreateServiceAccount(
 	if err := s.repo.Create(ctx, tok); err != nil {
 		return authmodel.IssuedAPIToken{}, err
 	}
-	s.recordAudit(ctx, actorID, fmt.Sprintf("api_token.create id=%s kind=service_account name=%s modules=%d", tok.ID, tok.Name, len(tok.Modules)))
+	s.recordAudit(ctx, actorID, fmt.Sprintf("api_token.create id=%s kind=service_account name=%s modules=%d readonly=%v", tok.ID, tok.Name, len(tok.Modules), tok.ReadOnly))
 	return authmodel.IssuedAPIToken{Token: rawToken, Record: tok}, nil
 }
 
@@ -271,7 +274,8 @@ func (s *APITokenService) AuthenticateBearer(
 				Modules:     slices.Clone(rec.Modules),
 				Enabled:     true,
 			},
-			Realm: authmodel.RealmAdmin,
+			Realm:    authmodel.RealmAdmin,
+			ReadOnly: rec.ReadOnly,
 		}
 	case authmodel.TokenKindPersonalSync:
 		user, foundUser, userErr := s.users.FindByID(ctx, rec.OwnerUserID)

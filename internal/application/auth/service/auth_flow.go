@@ -32,6 +32,8 @@ type AuthenticatedSession struct {
 	MustChangePassword bool
 	MFAEnabled         bool
 	MFASetupRequired   bool
+	// ReadOnly is true for read-only Service Account Bearer tokens; middleware blocks mutating routes.
+	ReadOnly bool
 }
 
 // LoginResult is returned by AuthFlowService.Login.

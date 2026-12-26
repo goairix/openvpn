@@ -9,6 +9,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -24,6 +25,7 @@ type APITokenRecord = {
   Name: string
   TokenPrefix: string
   Modules?: string[]
+  ReadOnly?: boolean
   CreatedBy: string
   CreatedAt: string
   ExpiresAt?: string
@@ -70,7 +72,12 @@ export function ApiTokensTab() {
     void load()
   }, [load])
 
-  const createToken = (values: { Name: string; Modules: string[]; ExpiresInDays: number }) =>
+  const createToken = (values: {
+    Name: string
+    Modules: string[]
+    ExpiresInDays: number
+    ReadOnly?: boolean
+  }) =>
     void act(async () => {
       setNotice('')
       const res: IssuedAPIToken = await (
@@ -78,6 +85,7 @@ export function ApiTokensTab() {
           Name: values.Name,
           Modules: values.Modules,
           ExpiresInDays: values.ExpiresInDays || 0,
+          ReadOnly: Boolean(values.ReadOnly),
         })
       ).json()
       setCreateOpen(false)
@@ -128,7 +136,12 @@ export function ApiTokensTab() {
           type="primary"
           onClick={() => {
             clear()
-            form.setFieldsValue({ Name: '', Modules: ['resources'], ExpiresInDays: 90 })
+            form.setFieldsValue({
+              Name: '',
+              Modules: ['sessions', 'resources', 'audit', 'sites'],
+              ExpiresInDays: 90,
+              ReadOnly: true,
+            })
             setCreateOpen(true)
           }}
         >
@@ -164,6 +177,12 @@ export function ApiTokensTab() {
                 ))}
               </Space>
             ),
+          },
+          {
+            title: '模式',
+            width: 84,
+            render: (_, item) =>
+              item.ReadOnly ? <Tag color="cyan">只读</Tag> : <Tag color="orange">读写</Tag>,
           },
           {
             title: '状态',
@@ -246,6 +265,14 @@ export function ApiTokensTab() {
             <Select mode="multiple" options={moduleOptions} placeholder="选择模块权限" />
           </Form.Item>
           <Form.Item
+            name="ReadOnly"
+            label="只读模式（推荐用于 AI 治理 / MCP / 监控巡检）"
+            valuePropName="checked"
+            extra="开启后该令牌仅允许调用 GET 只读查询及策略模拟 / 配置预览接口，服务端物理拦截所有新增、修改与删除操作。"
+          >
+            <Switch checkedChildren="只读" unCheckedChildren="读写" />
+          </Form.Item>
+          <Form.Item
             name="ExpiresInDays"
             label="有效期（天，0 表示永不过期，最大 365 天）"
             initialValue={90}
@@ -276,7 +303,7 @@ export function ApiTokensTab() {
             <Typography.Paragraph copyable={{ text: issued.Token }} code>
               {issued.Token}
             </Typography.Paragraph>
-            <Typography.Text type="secondary">调用示例：</Typography.Text>
+            <Typography.Text type="secondary">API 调用示例：</Typography.Text>
             <Typography.Paragraph
               code
               copyable={{
@@ -285,6 +312,19 @@ export function ApiTokensTab() {
             >
               {`curl -H "Authorization: Bearer ${issued.Token}" ${window.location.origin}/api/openapi.json`}
             </Typography.Paragraph>
+            {issued.Record.ReadOnly && (
+              <>
+                <Typography.Text type="secondary">MCP（AI 运维代理）启动示例：</Typography.Text>
+                <Typography.Paragraph
+                  code
+                  copyable={{
+                    text: `OPENVPN_SYNC_SERVER=${window.location.origin} OPENVPN_SYNC_TOKEN=${issued.Token} openvpn-sync mcp`,
+                  }}
+                >
+                  {`OPENVPN_SYNC_SERVER=${window.location.origin} OPENVPN_SYNC_TOKEN=${issued.Token} openvpn-sync mcp`}
+                </Typography.Paragraph>
+              </>
+            )}
           </Space>
         )}
       </Modal>

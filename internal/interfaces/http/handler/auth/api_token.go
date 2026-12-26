@@ -37,11 +37,12 @@ func (h *APITokenHandler) CreateServiceAccount(w http.ResponseWriter, r *http.Re
 		Name          string           `json:"Name"`
 		Modules       []idmodel.Module `json:"Modules"`
 		ExpiresInDays int              `json:"ExpiresInDays"`
+		ReadOnly      bool             `json:"ReadOnly"`
 	}
 	if !decodeTokenJSON(w, r, &body) {
 		return
 	}
-	issued, err := h.svc.CreateServiceAccount(r.Context(), actorID, body.Name, body.Modules, body.ExpiresInDays)
+	issued, err := h.svc.CreateServiceAccount(r.Context(), actorID, body.Name, body.Modules, body.ExpiresInDays, body.ReadOnly)
 	if err != nil {
 		api.WriteError(w, err)
 		return
