@@ -30,6 +30,8 @@ type NetworkConfigRepository interface {
 	ListSNIRoutes(ctx context.Context) ([]netmodel.TLSPassthroughRoute, error)
 	SaveSNIRoute(ctx context.Context, route netmodel.TLSPassthroughRoute) error
 	DeleteSNIRoute(ctx context.Context, id string) error
+	ReadEdgeTunnelPolicy(ctx context.Context) (netmodel.EdgeTunnelPolicy, error)
+	SaveEdgeTunnelPolicy(ctx context.Context, policy netmodel.EdgeTunnelPolicy) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

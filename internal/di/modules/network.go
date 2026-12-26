@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/wire"
 
+	accessapp "github.com/goairix/openvpn/internal/application/access/service"
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
@@ -17,10 +18,12 @@ import (
 	netadapter "github.com/goairix/openvpn/internal/infrastructure/adapter/network"
 	legacyapp "github.com/goairix/openvpn/internal/infrastructure/persistence/facade"
 	netrepo "github.com/goairix/openvpn/internal/infrastructure/persistence/repository/network"
+	"github.com/goairix/openvpn/internal/infrastructure/persistence/store"
 	"github.com/goairix/openvpn/internal/infrastructure/persistence/uow"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/instance"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/ipsec"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/revtunnel"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
 	nethandler "github.com/goairix/openvpn/internal/interfaces/http/handler/network"
@@ -160,6 +163,36 @@ func ProvideSiteHAService(
 	return netapp.NewSiteHAService(sites, configs, uow, alerts, mgmt.SyncDynamicPolicy, clock)
 }
 
+// ProvideEdgeTunnelRepository binds *store.Store to EdgeTunnelRepository.
+func ProvideEdgeTunnelRepository(db *store.Store) netrepoContract.EdgeTunnelRepository {
+	return db
+}
+
+// ProvideRevTunnelHub creates the shared outbound reverse tunnel session hub.
+func ProvideRevTunnelHub() *revtunnel.Hub {
+	return revtunnel.NewHub()
+}
+
+// ProvideRevTunnelHubAdapter wraps the hub for application & HTTP WebSocket interfaces.
+func ProvideRevTunnelHubAdapter(hub *revtunnel.Hub) *netadapter.RevTunnelHubAdapter {
+	return netadapter.NewRevTunnelHubAdapter(hub)
+}
+
+// ProvideConnectorHubPort binds RevTunnelHubAdapter to ConnectorHubPort.
+func ProvideConnectorHubPort(a *netadapter.RevTunnelHubAdapter) netapp.ConnectorHubPort {
+	return a
+}
+
+// ProvideWebSocketUpgrader binds RevTunnelHubAdapter to WebSocketUpgrader.
+func ProvideWebSocketUpgrader(a *netadapter.RevTunnelHubAdapter) nethandler.WebSocketUpgrader {
+	return a
+}
+
+// ProvideResourceAccessPort binds ZTNAService to ResourceAccessPort.
+func ProvideResourceAccessPort(ztna *accessapp.ZTNAService) netapp.ResourceAccessPort {
+	return &netadapter.ZTNAResourceAccessAdapter{ZTNA: ztna}
+}
+
 // NetworkModuleSet wires OpenVPN, WireGuard, and dedicated site services and HTTP handlers.
 var NetworkModuleSet = wire.NewSet(
 	ProvideNetworkRepository,
@@ -186,4 +219,12 @@ var NetworkModuleSet = wire.NewSet(
 	nethandler.NewIPsecHandler,
 	netapp.NewEdgeMuxService,
 	nethandler.NewEdgeMuxHandler,
+	ProvideEdgeTunnelRepository,
+	ProvideRevTunnelHub,
+	ProvideRevTunnelHubAdapter,
+	ProvideConnectorHubPort,
+	ProvideWebSocketUpgrader,
+	ProvideResourceAccessPort,
+	netapp.NewEdgeTunnelService,
+	nethandler.NewEdgeTunnelHandler,
 )

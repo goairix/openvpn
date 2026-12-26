@@ -57,6 +57,7 @@ type Deps struct {
 	RoutingHandler        *nethandler.RoutingHandler
 	IPsecHandler          *nethandler.IPsecHandler
 	EdgeMuxHandler        *nethandler.EdgeMuxHandler
+	EdgeTunnelHandler     *nethandler.EdgeTunnelHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -444,6 +445,44 @@ func New(d Deps) http.Handler {
 			}
 		})
 	}
+	if d.EdgeTunnelHandler != nil {
+		route("GET /api/edge/tunnels/policy", d.EdgeTunnelHandler.ReadPolicy)
+		route("PUT /api/edge/tunnels/policy", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.SavePolicy(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/edge/connectors", d.EdgeTunnelHandler.ListConnectors)
+		route("POST /api/edge/connectors", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.CreateConnector(w, r, middleware.Principal(r).ID)
+		})
+		route("POST /api/edge/connectors/{id}/rotate", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.RotateConnector(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/edge/connectors/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.DeleteConnector(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/edge/tunnel-services", d.EdgeTunnelHandler.ListServices)
+		route("POST /api/edge/tunnel-services", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.SaveService(w, r, middleware.Principal(r).ID)
+		})
+		route("PUT /api/edge/tunnel-services/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.SaveService(w, r, middleware.Principal(r).ID)
+		})
+		route("DELETE /api/edge/tunnel-services/{id}", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.DeleteService(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/edge/access-logs", d.EdgeTunnelHandler.ListAccessLogs)
+		route("GET /api/me/tunnels", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.ListMyTunnels(w, r, middleware.Principal(r).ID, clientIP(r))
+		})
+		route("GET /api/me/tunnels/{id}/forward", func(w http.ResponseWriter, r *http.Request) {
+			u := middleware.Principal(r)
+			d.EdgeTunnelHandler.HandlePersonalForward(w, r, u.ID, u.Username, clientIP(r))
+		})
+		// Outbound edge connector WebSocket registration (authenticated by Bearer gax_cn_* token).
+		mux.HandleFunc("GET /api/edge/connector/connect", func(w http.ResponseWriter, r *http.Request) {
+			d.EdgeTunnelHandler.HandleConnectorWS(w, r, clientIP(r))
+		})
+	}
 
 	// Live sessions, peers, history & diagnostics routes.
 	route("GET /api/wireguard/peers", d.RuntimeHandler.WireGuardPeers)
@@ -735,6 +774,16 @@ func New(d Deps) http.Handler {
 			}
 			if strings.HasPrefix(r.URL.Path, "/ztna/") {
 				ztnaMux.ServeHTTP(w, r)
+				return
+			}
+			base.ServeHTTP(w, r)
+		})
+	}
+
+	if d.EdgeTunnelHandler != nil {
+		base := root
+		root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d.EdgeTunnelHandler.TryServePublicHost(w, r, clientIP(r)) {
 				return
 			}
 			base.ServeHTTP(w, r)

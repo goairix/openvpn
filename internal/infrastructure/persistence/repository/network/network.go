@@ -427,6 +427,38 @@ func (r *Repository) DeleteSNIRoute(ctx context.Context, id string) error {
 	return nil
 }
 
+func (r *Repository) ReadEdgeTunnelPolicy(ctx context.Context) (netmodel.EdgeTunnelPolicy, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.EdgeTunnelPolicy{}, err
+	}
+	if state.EdgeTunnelPolicy == nil {
+		p := netmodel.EdgeTunnelPolicy{}
+		_ = p.NormalizeAndValidate()
+		return p, nil
+	}
+	p := netmodel.EdgeTunnelPolicy{
+		AllowPublicTunnels: state.EdgeTunnelPolicy.AllowPublicTunnels,
+		PortRangeStart:     state.EdgeTunnelPolicy.PortRangeStart,
+		PortRangeEnd:       state.EdgeTunnelPolicy.PortRangeEnd,
+	}
+	_ = p.NormalizeAndValidate()
+	return p, nil
+}
+
+func (r *Repository) SaveEdgeTunnelPolicy(ctx context.Context, policy netmodel.EdgeTunnelPolicy) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveEdgeTunnelPolicy must be called inside WithinPolicyTx")
+	}
+	state.EdgeTunnelPolicy = &domain.EdgeTunnelPolicy{
+		AllowPublicTunnels: policy.AllowPublicTunnels,
+		PortRangeStart:     policy.PortRangeStart,
+		PortRangeEnd:       policy.PortRangeEnd,
+	}
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {

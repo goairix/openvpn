@@ -223,6 +223,52 @@ func (s *ZTNAService) AuthorizeRequest(ctx context.Context, appID, userID string
 	return ZTNAAccessDecision{App: app, Allowed: true}, nil
 }
 
+// ResourceCheckResult reports live zero-trust authorization for one resource ID.
+type ResourceCheckResult struct {
+	Allowed        bool
+	Reason         string
+	ResourceName   string
+	StepUpRequired bool
+	StepUpActive   bool
+}
+
+// CheckResourceAccess evaluates grants, conditions, and Step-Up for a user accessing resourceID.
+func (s *ZTNAService) CheckResourceAccess(ctx context.Context, userID, resourceID string, sourceIP netip.Addr) (ResourceCheckResult, error) {
+	simCtx, now, err := s.loadContext(ctx)
+	if err != nil {
+		return ResourceCheckResult{}, err
+	}
+	resName := simCtx.ResourceNames[resourceID]
+	user, ok := findSimUser(simCtx.Users, userID)
+	if !ok || !user.Enabled || user.SourceDisabled || user.Deleted {
+		return ResourceCheckResult{Allowed: false, ResourceName: resName, Reason: "账号已停用或无权访问"}, nil
+	}
+	granted, reqStepUp, condReason := evaluateResourceAccess(simCtx, user, resourceID, now, sourceIP)
+	if !granted {
+		reason := "您没有访问此资源的有效授权"
+		if condReason != "" {
+			reason = "访问条件未满足：" + condReason
+		}
+		return ResourceCheckResult{Allowed: false, ResourceName: resName, Reason: reason}, nil
+	}
+	stepUpActive := !reqStepUp || simCtx.ActiveStepUp[user.ID].After(now)
+	if !stepUpActive {
+		return ResourceCheckResult{
+			Allowed:        false,
+			ResourceName:   resName,
+			StepUpRequired: true,
+			StepUpActive:   false,
+			Reason:         "此服务需要数据面重认证（Step-Up），请先在个人门户完成二次验证",
+		}, nil
+	}
+	return ResourceCheckResult{
+		Allowed:        true,
+		ResourceName:   resName,
+		StepUpRequired: reqStepUp,
+		StepUpActive:   true,
+	}, nil
+}
+
 func (s *ZTNAService) loadContext(ctx context.Context) (model.SimulationContext, time.Time, error) {
 	simCtx, err := s.grants.LoadSimulationContext(ctx)
 	if err != nil {

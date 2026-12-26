@@ -13,7 +13,7 @@ import (
 )
 
 // ConnectorDialer dials an internal target behind an outbound EdgeConnector.
-type ConnectorDialer func(ctx context.Context, connectorID, targetAddr string) (net.Conn, error)
+type ConnectorDialer func(ctx context.Context, connectorID, routeID, targetAddr string) (net.Conn, error)
 
 // NewSafeDialer returns a DialerFunc that blocks SSRF and DNS rebinding to cloud metadata,
 // link-local, unspecified, multicast, and (for direct targets) loopback addresses.
@@ -28,7 +28,7 @@ func NewSafeDialer(timeout time.Duration, connectorDialer ConnectorDialer) Diale
 			if connectorDialer == nil {
 				return nil, fmt.Errorf("snimux: connector dialer unavailable for %s", target.ConnectorID)
 			}
-			return connectorDialer(ctx, target.ConnectorID, target.TargetAddr)
+			return connectorDialer(ctx, target.ConnectorID, target.ID, target.TargetAddr)
 		case netmodel.SNITargetLocalWSTunnel, netmodel.SNITargetLocalOpenVPN:
 			return dialChecked(ctx, baseDialer, target.TargetAddr, true)
 		default:

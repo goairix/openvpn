@@ -10,7 +10,7 @@ import (
 func PersonalRoute(pattern string) bool {
 	switch pattern {
 	case "GET /api/session", "DELETE /api/session",
-		"GET /api/me", "GET /api/me/gateways", "GET /api/me/ztna/apps", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
+		"GET /api/me", "GET /api/me/gateways", "GET /api/me/ztna/apps", "GET /api/me/tunnels", "GET /api/me/tunnels/{id}/forward", "GET /api/me/proxy", "GET /api/me/devices", "POST /api/me/devices", "DELETE /api/me/devices/{id}",
 		"GET /api/me/requestable", "GET /api/me/access-requests", "POST /api/me/access-requests", "POST /api/me/access-requests/{id}/cancel",
 		"GET /api/me/approvals", "POST /api/me/approvals/{id}/decide",
 		"GET /api/me/reviews", "POST /api/me/reviews/{itemId}/decide",
@@ -37,7 +37,10 @@ func PersonalSyncRoute(pattern string) bool {
 		"POST /api/me/devices",
 		"POST /api/me/profile",
 		"POST /api/me/wireguard/profile",
-		"GET /api/me/stepup":
+		"GET /api/me/stepup",
+		"GET /api/me/tunnels",
+		"GET /api/me/tunnels/{id}/forward",
+		"GET /api/me/proxy":
 		return true
 	default:
 		return false
@@ -52,7 +55,7 @@ func ReadOnlyAllowedRoute(method, pattern string) bool {
 		return true
 	}
 	switch pattern {
-	case "POST /api/policy/simulate", "POST /api/config/preview":
+	case "POST /api/policy/simulate", "POST /api/config/preview", "POST /api/edge/sni-mux/test":
 		return true
 	default:
 		return false
@@ -76,6 +79,7 @@ func Permitted(user idmodel.User, pattern string) bool {
 		"GET /api/flow-audit/config", "PUT /api/flow-audit/config",
 		"GET /api/dns-proxy/config", "PUT /api/dns-proxy/config",
 		"GET /api/exit-node/config", "PUT /api/exit-node/config",
+		"GET /api/edge/tunnels/policy", "PUT /api/edge/tunnels/policy",
 		"GET /api/anomalies/policy", "PUT /api/anomalies/policy",
 		"GET /api/gateways", "POST /api/gateways", "PUT /api/gateways/{id}", "DELETE /api/gateways/{id}",
 		"POST /api/gateways/{id}/bundle", "POST /api/gateways/{id}/test", "POST /api/gateways/{id}/publish",
@@ -91,13 +95,16 @@ func Permitted(user idmodel.User, pattern string) bool {
 	case "GET /api/sites", "POST /api/sites", "PUT /api/sites/{id}", "DELETE /api/sites/{id}",
 		"POST /api/sites/{id}/profile", "DELETE /api/sites/{id}/profile",
 		"GET /api/sites/ha", "POST /api/sites/ha/{groupId}/switch", "PUT /api/sites/ha/config",
-		"GET /api/site-routes", "POST /api/site-routes", "PUT /api/site-routes/{id}", "DELETE /api/site-routes/{id}":
+		"GET /api/site-routes", "POST /api/site-routes", "PUT /api/site-routes/{id}", "DELETE /api/site-routes/{id}",
+		"GET /api/edge/connectors", "POST /api/edge/connectors", "DELETE /api/edge/connectors/{id}", "POST /api/edge/connectors/{id}/rotate",
+		"GET /api/edge/tunnel-services", "POST /api/edge/tunnel-services", "PUT /api/edge/tunnel-services/{id}", "DELETE /api/edge/tunnel-services/{id}":
 		return user.Can(idmodel.ModuleSites)
 	case "GET /api/wireguard", "PUT /api/wireguard", "POST /api/wireguard/psk/rotate":
 		return user.Can(idmodel.ModuleWireGuard)
 	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
 		return user.Can(idmodel.ModuleSessions)
-	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/dns-logs", "GET /api/anomalies":
+	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/dns-logs", "GET /api/anomalies",
+		"GET /api/edge/access-logs":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAudit)
 	case "POST /api/anomalies/{id}/resolve":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAccounts)

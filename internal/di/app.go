@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/snimux"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/syslog"
 	"github.com/goairix/openvpn/internal/infrastructure/pkg/sysmetrics"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/revtunnel"
 	httpserver "github.com/goairix/openvpn/internal/infrastructure/server/http"
 	obshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/observability"
 )
@@ -52,6 +54,7 @@ type AdminApp struct {
 	SyslogDispatcher      *syslog.Dispatcher
 	Notifier              *notify.Dispatcher
 	EdgeMux               *netapp.EdgeMuxService
+	RevTunnelHub          *revtunnel.Hub
 	MetricsToken          string
 	MetricsListener       provider.MetricsListener
 	owner                 *provider.Lifetime
@@ -79,6 +82,7 @@ func NewAdminApp(
 	syslogDisp *syslog.Dispatcher,
 	notifier *notify.Dispatcher,
 	edgeMux *netapp.EdgeMuxService,
+	revHub *revtunnel.Hub,
 	metricsToken provider.MetricsToken,
 	metricsListener provider.MetricsListener,
 	owner *provider.Lifetime,
@@ -104,6 +108,7 @@ func NewAdminApp(
 		SyslogDispatcher:      syslogDisp,
 		Notifier:              notifier,
 		EdgeMux:               edgeMux,
+		RevTunnelHub:          revHub,
 		MetricsToken:          string(metricsToken),
 		MetricsListener:       metricsListener,
 		owner:                 owner,
@@ -266,10 +271,16 @@ func (a *AdminApp) Run(ctx context.Context) error {
 	if a.Config.EnableSNIMux && a.Config.CertPath != "" && a.EdgeMux != nil {
 		sniCfg, _ := a.EdgeMux.ReadConfig(runCtx)
 		sniRoutes, _ := a.EdgeMux.ListRoutes(runCtx)
+		var connDialer snimux.ConnectorDialer
+		if a.RevTunnelHub != nil {
+			connDialer = func(dctx context.Context, connectorID, routeID, _ string) (net.Conn, error) {
+				return a.RevTunnelHub.Dial(dctx, connectorID, routeID, netmodel.TunnelProtoTCP)
+			}
+		}
 		activeSNIMux = snimux.New(snimux.Config{
 			HandshakeTimeout: time.Duration(sniCfg.HandshakeTimeoutSec) * time.Second,
 			MaxHelloBytes:    sniCfg.MaxHelloBytes,
-		}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, nil))
+		}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, connDialer))
 		applyLocal := func(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPassthroughRoute) {
 			activeSNIMux.SetEnabled(cfg.Enabled && cfg.DeployMode == netmodel.SNIDeployUnified)
 			activeSNIMux.UpdateRoutes(snimux.CompileTargets(cfg, routes))
