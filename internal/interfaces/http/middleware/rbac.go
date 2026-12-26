@@ -55,7 +55,7 @@ func ReadOnlyAllowedRoute(method, pattern string) bool {
 		return true
 	}
 	switch pattern {
-	case "POST /api/policy/simulate", "POST /api/config/preview", "POST /api/edge/sni-mux/test":
+	case "POST /api/policy/simulate", "POST /api/config/preview", "POST /api/edge/sni-mux/test", "POST /api/sdwan/pbr/simulate":
 		return true
 	default:
 		return false
@@ -104,11 +104,12 @@ func Permitted(user idmodel.User, pattern string) bool {
 	case "GET /api/wireguard/peers", "GET /api/sessions", "GET /api/sessions/history", "POST /api/sessions/disconnect":
 		return user.Can(idmodel.ModuleSessions)
 	case "GET /api/flow-logs", "GET /api/flow-logs/export", "GET /api/dns-logs", "GET /api/anomalies",
-		"GET /api/edge/access-logs":
-		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAudit)
+		"GET /api/edge/access-logs",
+		"GET /api/sdwan/sla/quality", "GET /api/sdwan/sla/events":
+		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAudit) || user.Can(idmodel.ModuleVPN)
 	case "POST /api/anomalies/{id}/resolve":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleAccounts)
-	case "GET /api/diagnostics":
+	case "GET /api/diagnostics", "GET /api/sdwan/topology":
 		return user.Can(idmodel.ModuleSessions) || user.Can(idmodel.ModuleVPN)
 	case "DELETE /api/users/{id}/stepup":
 		return user.Can(idmodel.ModuleAccounts) || user.Can(idmodel.ModuleSessions)
@@ -138,7 +139,12 @@ func Permitted(user idmodel.User, pattern string) bool {
 	case "POST /api/config/preview", "PUT /api/config", "GET /api/qos", "PUT /api/qos", "GET /api/ipsec", "PUT /api/ipsec",
 		"GET /api/edge/sni-mux", "PUT /api/edge/sni-mux", "POST /api/edge/sni-mux/test",
 		"GET /api/edge/sni-routes", "POST /api/edge/sni-routes", "PUT /api/edge/sni-routes/{id}", "DELETE /api/edge/sni-routes/{id}",
-		"GET /api/edge/proxy/config", "PUT /api/edge/proxy/config":
+		"GET /api/edge/proxy/config", "PUT /api/edge/proxy/config",
+		"GET /api/sdwan/mesh", "PUT /api/sdwan/mesh",
+		"GET /api/sdwan/exits", "POST /api/sdwan/exits", "PUT /api/sdwan/exits/{id}", "DELETE /api/sdwan/exits/{id}",
+		"GET /api/sdwan/pbr-rules", "POST /api/sdwan/pbr-rules", "PUT /api/sdwan/pbr-rules/{id}", "DELETE /api/sdwan/pbr-rules/{id}",
+		"POST /api/sdwan/pbr/simulate",
+		"GET /api/sdwan/sla/policy", "PUT /api/sdwan/sla/policy", "POST /api/sdwan/sla/failover":
 		return user.Can(idmodel.ModuleVPN)
 	case "POST /api/publish":
 		return user.Can(idmodel.ModuleSites) || user.Can(idmodel.ModuleResources) ||

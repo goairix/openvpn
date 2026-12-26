@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -21,6 +22,9 @@ import (
 	gateway "github.com/goairix/openvpn/internal/infrastructure/runtime/firewall"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/flowlog"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/ipsec"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/linkprobe"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/mesh"
+	"github.com/goairix/openvpn/internal/infrastructure/runtime/pbr"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/qos"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/vpn"
 	"github.com/goairix/openvpn/internal/infrastructure/runtime/wireguard"
@@ -73,6 +77,20 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 		return err
 	}
 	firewall.ApplyIPsec = ipsecRt.ApplySnapshot
+	meshRt, err := mesh.Open(instanceDir)
+	if err != nil {
+		return err
+	}
+	pbrMgr := pbr.NewManager()
+	prober := linkprobe.NewProber("default")
+	dnsSrv.SetAnswerHook(func(hctx context.Context, qname string, ips []netip.Addr, ttl time.Duration) {
+		pbrMgr.HandleDNSAnswer(hctx, qname, ips, ttl)
+	})
+	firewall.ApplyMesh = func(mctx context.Context, snap gateway.Snapshot) error {
+		prober.UpdateFromSnapshot(snap)
+		return meshRt.ApplySnapshot(mctx, snap)
+	}
+	firewall.ApplyPBR = pbrMgr.ApplySnapshot
 	var edgeMux *snimux.Mux
 	if strings.TrimSpace(edgeListen) != "" {
 		edgeMux = snimux.New(snimux.Config{}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, nil))
@@ -138,6 +156,8 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	flowAgg.Register(mux)
 	dnsSrv.Register(mux)
 	ipsecRt.Register(mux)
+	meshRt.Register(mux)
+	prober.Register(mux)
 	gatewayruntime.RegisterDiagnostics(mux, instanceDir, wireGuardInterface, firewall, runtime)
 	netCollector := sysmetrics.NewCollector(instanceDir)
 	gatewayruntime.RegisterNetMetrics(mux, netCollector)
@@ -145,6 +165,7 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 	go netCollector.RunNetworkLoop(ctx)
 	go runtime.RefreshCRL(ctx)
 	go flowlog.StartReader(ctx, flowAgg)
+	go prober.Run(ctx)
 
 	log.Printf("openvpn-gateway ready: socket=%s openvpn_iface=%s wg_iface=%s public_host=%s mtls=%v",
 		socket, iface, wireGuardInterface, publicHost, mtlsCfg.Enabled())

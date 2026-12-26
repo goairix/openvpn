@@ -34,6 +34,16 @@ type NetworkConfigRepository interface {
 	SaveEdgeTunnelPolicy(ctx context.Context, policy netmodel.EdgeTunnelPolicy) error
 	ReadManagedProxy(ctx context.Context) (netmodel.ManagedProxyConfig, error)
 	SaveManagedProxy(ctx context.Context, cfg netmodel.ManagedProxyConfig) error
+	ReadMeshBackbone(ctx context.Context) (netmodel.MeshBackboneConfig, error)
+	SaveMeshBackbone(ctx context.Context, cfg netmodel.MeshBackboneConfig) error
+	ListExitProfiles(ctx context.Context) ([]netmodel.ExitProfile, error)
+	SaveExitProfile(ctx context.Context, ep netmodel.ExitProfile) error
+	DeleteExitProfile(ctx context.Context, id string) error
+	ListEgressRules(ctx context.Context) ([]netmodel.EgressRouteRule, error)
+	SaveEgressRule(ctx context.Context, rule netmodel.EgressRouteRule) error
+	DeleteEgressRule(ctx context.Context, id string) error
+	ReadSLAPolicy(ctx context.Context) (netmodel.SLAPolicy, error)
+	SaveSLAPolicy(ctx context.Context, policy netmodel.SLAPolicy) error
 	HasReservedSiteAddresses(ctx context.Context) (bool, error)
 	HasUnrevokedWireGuardDevices(ctx context.Context) (bool, error)
 	CanManageModule(ctx context.Context, actorID, module string) (bool, error)

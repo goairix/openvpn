@@ -506,6 +506,228 @@ func (r *Repository) SaveManagedProxy(ctx context.Context, cfg netmodel.ManagedP
 	return nil
 }
 
+func (r *Repository) ReadMeshBackbone(ctx context.Context) (netmodel.MeshBackboneConfig, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.MeshBackboneConfig{}, err
+	}
+	if state.MeshBackbone == nil {
+		cfg := netmodel.MeshBackboneConfig{}
+		_ = cfg.NormalizeAndValidate()
+		return cfg, nil
+	}
+	cfg := netmodel.MeshBackboneConfig{
+		Enabled:    state.MeshBackbone.Enabled,
+		CIDRV4:     state.MeshBackbone.CIDRV4,
+		CIDRV6:     state.MeshBackbone.CIDRV6,
+		ListenPort: state.MeshBackbone.ListenPort,
+		MTU:        state.MeshBackbone.MTU,
+	}
+	_ = cfg.NormalizeAndValidate()
+	return cfg, nil
+}
+
+func (r *Repository) SaveMeshBackbone(ctx context.Context, cfg netmodel.MeshBackboneConfig) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveMeshBackbone must be called inside WithinPolicyTx")
+	}
+	state.MeshBackbone = &domain.MeshBackboneConfig{
+		Enabled:    cfg.Enabled,
+		CIDRV4:     cfg.CIDRV4,
+		CIDRV6:     cfg.CIDRV6,
+		ListenPort: cfg.ListenPort,
+		MTU:        cfg.MTU,
+	}
+	return nil
+}
+
+func (r *Repository) ListExitProfiles(ctx context.Context) ([]netmodel.ExitProfile, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netmodel.ExitProfile, len(state.ExitProfiles))
+	for i, ep := range state.ExitProfiles {
+		out[i] = netmodel.ExitProfile{
+			ID:           ep.ID,
+			Name:         ep.Name,
+			GatewayID:    ep.GatewayID,
+			TargetType:   ep.TargetType,
+			SiteID:       ep.SiteID,
+			RouteTableID: ep.RouteTableID,
+			FWMark:       ep.FWMark,
+			EnableIPv6:   ep.EnableIPv6,
+			Priority:     ep.Priority,
+			FallbackID:   ep.FallbackID,
+			ProbeTarget:  ep.ProbeTarget,
+			Enabled:      ep.Enabled,
+			Description:  ep.Description,
+		}
+	}
+	return out, nil
+}
+
+func (r *Repository) SaveExitProfile(ctx context.Context, ep netmodel.ExitProfile) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveExitProfile must be called inside WithinPolicyTx")
+	}
+	stored := domain.ExitProfile{
+		ID:           ep.ID,
+		Name:         ep.Name,
+		GatewayID:    ep.GatewayID,
+		TargetType:   ep.TargetType,
+		SiteID:       ep.SiteID,
+		RouteTableID: ep.RouteTableID,
+		FWMark:       ep.FWMark,
+		EnableIPv6:   ep.EnableIPv6,
+		Priority:     ep.Priority,
+		FallbackID:   ep.FallbackID,
+		ProbeTarget:  ep.ProbeTarget,
+		Enabled:      ep.Enabled,
+		Description:  ep.Description,
+	}
+	for i := range state.ExitProfiles {
+		if state.ExitProfiles[i].ID == stored.ID {
+			state.ExitProfiles[i] = stored
+			return nil
+		}
+	}
+	state.ExitProfiles = append(state.ExitProfiles, stored)
+	return nil
+}
+
+func (r *Repository) DeleteExitProfile(ctx context.Context, id string) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.DeleteExitProfile must be called inside WithinPolicyTx")
+	}
+	next := state.ExitProfiles[:0]
+	for _, ep := range state.ExitProfiles {
+		if ep.ID != id {
+			next = append(next, ep)
+		}
+	}
+	state.ExitProfiles = next
+	return nil
+}
+
+func (r *Repository) ListEgressRules(ctx context.Context) ([]netmodel.EgressRouteRule, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netmodel.EgressRouteRule, len(state.EgressRules))
+	for i, rule := range state.EgressRules {
+		out[i] = netmodel.EgressRouteRule{
+			ID:            rule.ID,
+			Priority:      rule.Priority,
+			Name:          rule.Name,
+			MatchType:     rule.MatchType,
+			MatchValues:   slices.Clone(rule.MatchValues),
+			Users:         slices.Clone(rule.Users),
+			Departments:   slices.Clone(rule.Departments),
+			Groups:        slices.Clone(rule.Groups),
+			Action:        rule.Action,
+			ExitProfileID: rule.ExitProfileID,
+			Enabled:       rule.Enabled,
+			Description:   rule.Description,
+		}
+	}
+	return out, nil
+}
+
+func (r *Repository) SaveEgressRule(ctx context.Context, rule netmodel.EgressRouteRule) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveEgressRule must be called inside WithinPolicyTx")
+	}
+	stored := domain.EgressRouteRule{
+		ID:            rule.ID,
+		Priority:      rule.Priority,
+		Name:          rule.Name,
+		MatchType:     rule.MatchType,
+		MatchValues:   slices.Clone(rule.MatchValues),
+		Users:         slices.Clone(rule.Users),
+		Departments:   slices.Clone(rule.Departments),
+		Groups:        slices.Clone(rule.Groups),
+		Action:        rule.Action,
+		ExitProfileID: rule.ExitProfileID,
+		Enabled:       rule.Enabled,
+		Description:   rule.Description,
+	}
+	for i := range state.EgressRules {
+		if state.EgressRules[i].ID == stored.ID {
+			state.EgressRules[i] = stored
+			return nil
+		}
+	}
+	state.EgressRules = append(state.EgressRules, stored)
+	return nil
+}
+
+func (r *Repository) DeleteEgressRule(ctx context.Context, id string) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.DeleteEgressRule must be called inside WithinPolicyTx")
+	}
+	next := state.EgressRules[:0]
+	for _, rule := range state.EgressRules {
+		if rule.ID != id {
+			next = append(next, rule)
+		}
+	}
+	state.EgressRules = next
+	return nil
+}
+
+func (r *Repository) ReadSLAPolicy(ctx context.Context) (netmodel.SLAPolicy, error) {
+	state, err := r.committer.ReadState(ctx)
+	if err != nil {
+		return netmodel.SLAPolicy{}, err
+	}
+	if state.SLAPolicy == nil {
+		p := netmodel.SLAPolicy{AutoFailback: true, FailbackMarginPct: 20}
+		_ = p.NormalizeAndValidate()
+		return p, nil
+	}
+	p := netmodel.SLAPolicy{
+		Enabled:             state.SLAPolicy.Enabled,
+		ProbeIntervalSec:    state.SLAPolicy.ProbeIntervalSec,
+		RTTThresholdMs:      state.SLAPolicy.RTTThresholdMs,
+		LossThresholdPct:    state.SLAPolicy.LossThresholdPct,
+		ConsecutiveFailures: state.SLAPolicy.ConsecutiveFailures,
+		ConsecutiveHealthy:  state.SLAPolicy.ConsecutiveHealthy,
+		CooldownSec:         state.SLAPolicy.CooldownSec,
+		AutoFailback:        state.SLAPolicy.AutoFailback,
+		FailbackMarginPct:   state.SLAPolicy.FailbackMarginPct,
+		RetentionDays:       state.SLAPolicy.RetentionDays,
+	}
+	_ = p.NormalizeAndValidate()
+	return p, nil
+}
+
+func (r *Repository) SaveSLAPolicy(ctx context.Context, policy netmodel.SLAPolicy) error {
+	state, ok := uow.StateFromContext(ctx)
+	if !ok {
+		return errors.New("network.Repository.SaveSLAPolicy must be called inside WithinPolicyTx")
+	}
+	state.SLAPolicy = &domain.SLAPolicy{
+		Enabled:             policy.Enabled,
+		ProbeIntervalSec:    policy.ProbeIntervalSec,
+		RTTThresholdMs:      policy.RTTThresholdMs,
+		LossThresholdPct:    policy.LossThresholdPct,
+		ConsecutiveFailures: policy.ConsecutiveFailures,
+		ConsecutiveHealthy:  policy.ConsecutiveHealthy,
+		CooldownSec:         policy.CooldownSec,
+		AutoFailback:        policy.AutoFailback,
+		FailbackMarginPct:   policy.FailbackMarginPct,
+		RetentionDays:       policy.RetentionDays,
+	}
+	return nil
+}
+
 func (r *Repository) HasReservedSiteAddresses(ctx context.Context) (bool, error) {
 	state, err := r.committer.ReadState(ctx)
 	if err != nil {

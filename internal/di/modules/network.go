@@ -12,6 +12,7 @@ import (
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	gwrepoContract "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepoContract "github.com/goairix/openvpn/internal/domain/network/repository"
 	netsvc "github.com/goairix/openvpn/internal/domain/network/service"
@@ -214,6 +215,33 @@ func ProvideManagedProxyServer(
 	})
 }
 
+// ProvideSDWANRepository binds *store.Store to SDWANRepository.
+func ProvideSDWANRepository(db *store.Store) netrepoContract.SDWANRepository {
+	return db
+}
+
+// ProvideGeoIPCountryLookup adapts GeoIPService to netapp.GeoIPCountryLookup.
+func ProvideGeoIPCountryLookup(geoip *accessapp.GeoIPService) netapp.GeoIPCountryLookup {
+	if geoip == nil {
+		return nil
+	}
+	return geoip.Lookup
+}
+
+// ProvideSDWANService constructs the M10 SD-WAN orchestration service.
+func ProvideSDWANService(
+	configs netrepoContract.NetworkConfigRepository,
+	sites netrepoContract.SiteRepository,
+	sdwanRepo netrepoContract.SDWANRepository,
+	clusters gwrepoContract.ClusterRepository,
+	uow sharedport.PolicyUnitOfWork,
+	ids sharedport.IDGenerator,
+	clock sharedport.Clock,
+	geoip netapp.GeoIPCountryLookup,
+) *netapp.SDWANService {
+	return netapp.NewSDWANService(configs, sites, sdwanRepo, clusters, uow, ids, clock, geoip)
+}
+
 // NetworkModuleSet wires OpenVPN, WireGuard, and dedicated site services and HTTP handlers.
 var NetworkModuleSet = wire.NewSet(
 	ProvideNetworkRepository,
@@ -251,4 +279,8 @@ var NetworkModuleSet = wire.NewSet(
 	netapp.NewManagedProxyService,
 	nethandler.NewManagedProxyHandler,
 	ProvideManagedProxyServer,
+	ProvideSDWANRepository,
+	ProvideGeoIPCountryLookup,
+	ProvideSDWANService,
+	nethandler.NewSDWANHandler,
 )

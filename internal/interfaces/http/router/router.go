@@ -59,6 +59,7 @@ type Deps struct {
 	EdgeMuxHandler        *nethandler.EdgeMuxHandler
 	EdgeTunnelHandler     *nethandler.EdgeTunnelHandler
 	ManagedProxyHandler   *nethandler.ManagedProxyHandler
+	SDWANHandler          *nethandler.SDWANHandler
 	DeviceHandler         *credhandler.DeviceHandler
 	SiteCredentialHandler *credhandler.SiteCredentialHandler
 	PublishHandler        *gwhandler.PublishHandler
@@ -490,6 +491,57 @@ func New(d Deps) http.Handler {
 			d.ManagedProxyHandler.SaveConfig(w, r, middleware.Principal(r).ID)
 		})
 		route("GET /api/me/proxy", d.ManagedProxyHandler.PersonalInfo)
+	}
+	if d.SDWANHandler != nil {
+		route("GET /api/sdwan/mesh", d.SDWANHandler.ReadMesh)
+		route("PUT /api/sdwan/mesh", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.SaveMesh(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/sdwan/topology", d.SDWANHandler.Topology)
+		route("GET /api/sdwan/exits", d.SDWANHandler.ListExits)
+		route("POST /api/sdwan/exits", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.SaveExit(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("PUT /api/sdwan/exits/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.SaveExit(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("DELETE /api/sdwan/exits/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.DeleteExit(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("GET /api/sdwan/pbr-rules", d.SDWANHandler.ListPBRRules)
+		route("POST /api/sdwan/pbr-rules", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.SavePBRRule(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("PUT /api/sdwan/pbr-rules/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.SavePBRRule(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("DELETE /api/sdwan/pbr-rules/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if d.SDWANHandler.DeletePBRRule(w, r, middleware.Principal(r).ID) {
+				publishAfter(w, r)
+			}
+		})
+		route("POST /api/sdwan/pbr/simulate", d.SDWANHandler.SimulatePBR)
+		route("GET /api/sdwan/sla/policy", d.SDWANHandler.ReadSLAPolicy)
+		route("PUT /api/sdwan/sla/policy", func(w http.ResponseWriter, r *http.Request) {
+			d.SDWANHandler.SaveSLAPolicy(w, r, middleware.Principal(r).ID)
+		})
+		route("GET /api/sdwan/sla/quality", d.SDWANHandler.ListLinkQuality)
+		route("GET /api/sdwan/sla/events", d.SDWANHandler.ListFailoverEvents)
+		route("POST /api/sdwan/sla/failover", func(w http.ResponseWriter, r *http.Request) {
+			d.SDWANHandler.TriggerFailover(w, r, middleware.Principal(r).ID)
+		})
 	}
 
 	// Live sessions, peers, history & diagnostics routes.
