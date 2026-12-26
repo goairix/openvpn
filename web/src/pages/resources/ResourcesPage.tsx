@@ -36,8 +36,9 @@ const formatPortRule = (rule: PortRule) =>
 
 export function ResourcesPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
-  const { data, mutate } = useAdminData()
+  const { data, mutate, refresh } = useAdminData()
   const [tab, setTab] = useState('resources')
+  const [refreshKey, setRefreshKey] = useState(0)
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState<ResourceDraft>()
   const [grantOpen, setGrantOpen] = useState(false)
@@ -45,7 +46,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
   const [saved, setSaved] = useState(false)
   const [resolutions, setResolutions] = useState<FQDNResolution[]>([])
   const [fqdnNotice, setFqdnNotice] = useState('')
-  const [fqdnCfgOpen, setFqdnCfgOpen] = useState(false)
+  const [fqdnDraft, setFqdnDraft] = useState<FQDNConfig>()
   const [fqdnForm] = Form.useForm<FQDNConfig>()
   const { act, error, busy, clear } = useAction()
   const state = data?.Data
@@ -83,16 +84,22 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
     setDraft(resource)
   }
 
+  useEffect(() => {
+    if (fqdnDraft) {
+      fqdnForm.resetFields()
+      fqdnForm.setFieldsValue(fqdnDraft)
+    }
+  }, [fqdnDraft, fqdnForm])
+
   const openFQDNSettings = () =>
     void act(async () => {
       const cfg: FQDNConfig = await (await request('fqdn/config')).json()
-      fqdnForm.setFieldsValue({
+      setFqdnDraft({
         DNSServers: cfg.DNSServers || [],
         RefreshIntervalSeconds: cfg.RefreshIntervalSeconds || 60,
         GraceSeconds: cfg.GraceSeconds ?? 300,
         EnableIPv6: Boolean(cfg.EnableIPv6),
       })
-      setFqdnCfgOpen(true)
     })
 
   const saveFQDNSettings = (values: FQDNConfig) =>
@@ -103,7 +110,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
         GraceSeconds: values.GraceSeconds ?? 300,
         EnableIPv6: Boolean(values.EnableIPv6),
       })
-      setFqdnCfgOpen(false)
+      setFqdnDraft(undefined)
       setFqdnNotice('域名解析策略已保存')
     })
 
@@ -112,6 +119,9 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
       setFqdnNotice('')
       const summary: FQDNRefreshSummary = await (await request('fqdn/refresh', 'POST', {})).json()
       await loadResolutions()
+      if (summary.PolicyChanged) {
+        await refresh()
+      }
       const errCount = summary.Errors ? Object.keys(summary.Errors).length : 0
       setFqdnNotice(
         `域名解析完成：检查 ${summary.DomainsChecked} 个域名，有效 IP ${summary.ResolvedCount} 条，安全拦截 ${summary.RejectedCount} 条${errCount > 0 ? `，失败 ${errCount} 个` : ''}${summary.PolicyChanged ? `（策略已更新至 v${summary.PolicyVersion}）` : '（策略无变化）'}`,
@@ -234,6 +244,10 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
   return (
     <AdminPage
       page={page}
+      refresh={async () => {
+        setRefreshKey((k) => k + 1)
+        await Promise.all([refresh(), loadResolutions()])
+      }}
       actions={
         tab !== 'simulate' && tab !== 'ztna' ? (
           <Space>
@@ -362,7 +376,7 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
             {
               key: 'ztna',
               label: '无客户端 ZTNA 应用',
-              children: <ZTNAAppsPanel data={state} />,
+              children: <ZTNAAppsPanel data={state} refreshKey={refreshKey} />,
             },
           ]}
         />
@@ -392,13 +406,14 @@ export function ResourcesPage({ page }: { page: PageInfo }) {
         />
       )}
       <Modal
-        open={fqdnCfgOpen}
+        open={Boolean(fqdnDraft)}
         title="FQDN 域名资源解析设置"
         okText="保存"
         cancelText="取消"
         onOk={fqdnForm.submit}
-        onCancel={() => setFqdnCfgOpen(false)}
+        onCancel={() => setFqdnDraft(undefined)}
         confirmLoading={busy}
+        destroyOnHidden
       >
         <Form form={fqdnForm} layout="vertical" onFinish={saveFQDNSettings}>
           <Form.Item

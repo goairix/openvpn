@@ -81,8 +81,12 @@ export function AccountsPage({ page }: { page: PageInfo }) {
           onClick: () =>
             confirm(
               user.Enabled ? '停用账号？' : '启用账号？',
-              () =>
-                mutate('users/' + encodeURIComponent(user.ID), 'PATCH', { Enabled: !user.Enabled }),
+              async () => {
+                await mutate('users/' + encodeURIComponent(user.ID), 'PATCH', {
+                  Enabled: !user.Enabled,
+                })
+                if (sessionAccess) await refreshSessions(true)
+              },
               user.Enabled,
             ),
         },
@@ -93,7 +97,10 @@ export function AccountsPage({ page }: { page: PageInfo }) {
           onClick: () =>
             confirm(
               '删除用户？',
-              () => mutate('users/' + encodeURIComponent(user.ID), 'DELETE'),
+              async () => {
+                await mutate('users/' + encodeURIComponent(user.ID), 'DELETE')
+                if (sessionAccess) await refreshSessions(true)
+              },
               true,
               '删除后登录会话失效、VPN 凭证吊销。目录用户后续同步也不会恢复。',
             ),
@@ -254,7 +261,10 @@ export function AccountsPage({ page }: { page: PageInfo }) {
           user={detailUser}
           close={() => setDetail(undefined)}
           request={request}
-          save={mutate}
+          save={async (path, method, body) => {
+            await mutate(path, method, body)
+            if (sessionAccess) await refreshSessions(true)
+          }}
           resources={resourceOptions(data?.Data)}
           departments={data?.Data.DepartmentNames || {}}
           groups={data?.Data.Groups || {}}

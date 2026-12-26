@@ -10,12 +10,17 @@ import { ReviewCampaignsPanel } from '@/pages/governance/ReviewCampaignsPanel'
 export function GovernancePage({ page }: { page: PageInfo }) {
   const { data, mutate, refresh } = useAdminData()
   const [tab, setTab] = useState('approvals')
+  const [refreshKey, setRefreshKey] = useState(0)
   const [createTemplateOpen, setCreateTemplateOpen] = useState(false)
   const [createReviewOpen, setCreateReviewOpen] = useState(false)
 
   return (
     <AdminPage
       page={page}
+      refresh={async () => {
+        setRefreshKey((k) => k + 1)
+        await refresh()
+      }}
       actions={
         tab === 'templates' ? (
           <Button
@@ -44,7 +49,7 @@ export function GovernancePage({ page }: { page: PageInfo }) {
             {
               key: 'approvals',
               label: 'JIT 审批队列',
-              children: <ApprovalQueuePanel onDecided={refresh} />,
+              children: <ApprovalQueuePanel onDecided={refresh} refreshKey={refreshKey} />,
             },
             {
               key: 'reviews',
@@ -55,6 +60,7 @@ export function GovernancePage({ page }: { page: PageInfo }) {
                   openCreate={createReviewOpen}
                   onCloseCreate={() => setCreateReviewOpen(false)}
                   onPolicyChanged={refresh}
+                  refreshKey={refreshKey}
                 />
               ),
             },

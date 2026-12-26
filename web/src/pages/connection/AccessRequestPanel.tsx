@@ -28,8 +28,16 @@ const statusMeta: Record<string, { label: string; color: string }> = {
   expired: { label: '已超时', color: 'warning' },
 }
 
-export function AccessRequestPanel({ cardClassName }: { cardClassName?: string }) {
-  const { request } = useSession()
+export function AccessRequestPanel({
+  cardClassName,
+  refreshKey = 0,
+  onChanged,
+}: {
+  cardClassName?: string
+  refreshKey?: number
+  onChanged?: () => void | Promise<void>
+}) {
+  const { request, refresh: refreshSession } = useSession()
   const { act, busy, error, clear } = useAction()
   const [notice, setNotice] = useState('')
   const [catalog, setCatalog] = useState<RequestableItem[]>([])
@@ -67,7 +75,27 @@ export function AccessRequestPanel({ cardClassName }: { cardClassName?: string }
 
   useEffect(() => {
     void loadAll()
-  }, [loadAll])
+  }, [loadAll, refreshKey])
+
+  useEffect(() => {
+    if (applyTarget) {
+      form.resetFields()
+      form.setFieldsValue({
+        DurationMinutes: Math.min(120, applyTarget.MaxGrantTTLHours * 60),
+        Reason: '',
+      })
+    }
+  }, [applyTarget, form])
+
+  useEffect(() => {
+    if (deciding) {
+      decideForm.resetFields()
+      decideForm.setFieldsValue({
+        Comment: '',
+        ...(deciding.approve ? { OverrideDurationMinutes: deciding.req.DurationMinutes } : {}),
+      })
+    }
+  }, [decideForm, deciding])
 
   if (!catalog.length && !mine.length && !hasOwned) {
     return null
@@ -108,6 +136,8 @@ export function AccessRequestPanel({ cardClassName }: { cardClassName?: string }
       )
       setDeciding(null)
       await loadAll()
+      await refreshSession(true).catch(() => {})
+      await onChanged?.()
     })
 
   const pendingApprovalsCount = approvals.filter((a) => a.Status === 'pending').length
@@ -154,10 +184,6 @@ export function AccessRequestPanel({ cardClassName }: { cardClassName?: string }
                   onClick={() => {
                     clear()
                     setApplyTarget(item)
-                    form.setFieldsValue({
-                      DurationMinutes: Math.min(120, item.MaxGrantTTLHours * 60),
-                      Reason: '',
-                    })
                   }}
                 >
                   申请访问
@@ -283,10 +309,6 @@ export function AccessRequestPanel({ cardClassName }: { cardClassName?: string }
                       size="small"
                       onClick={() => {
                         setDeciding({ req: r, approve: true })
-                        decideForm.setFieldsValue({
-                          Comment: '',
-                          OverrideDurationMinutes: r.DurationMinutes,
-                        })
                       }}
                     >
                       批准
@@ -297,7 +319,6 @@ export function AccessRequestPanel({ cardClassName }: { cardClassName?: string }
                       danger
                       onClick={() => {
                         setDeciding({ req: r, approve: false })
-                        decideForm.setFieldsValue({ Comment: '' })
                       }}
                     >
                       拒绝

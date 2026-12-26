@@ -25,7 +25,13 @@ const statusMeta: Record<string, { label: string; color: string }> = {
   expired: { label: '已超时', color: 'warning' },
 }
 
-export function ApprovalQueuePanel({ onDecided }: { onDecided?: () => Promise<void> | void }) {
+export function ApprovalQueuePanel({
+  onDecided,
+  refreshKey = 0,
+}: {
+  onDecided?: () => Promise<void> | void
+  refreshKey?: number
+}) {
   const { request } = useSession()
   const { act, busy, error, clear } = useAction()
   const [status, setStatus] = useState<string>('pending')
@@ -60,7 +66,17 @@ export function ApprovalQueuePanel({ onDecided }: { onDecided?: () => Promise<vo
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refreshKey])
+
+  useEffect(() => {
+    if (deciding) {
+      form.resetFields()
+      form.setFieldsValue({
+        Comment: '',
+        ...(deciding.approve ? { OverrideDurationMinutes: deciding.req.DurationMinutes } : {}),
+      })
+    }
+  }, [deciding, form])
 
   const submitDecision = (values: { Comment?: string; OverrideDurationMinutes?: number }) =>
     void act(async () => {
@@ -183,10 +199,6 @@ export function ApprovalQueuePanel({ onDecided }: { onDecided?: () => Promise<vo
                     onClick={() => {
                       clear()
                       setDeciding({ req: r, approve: true })
-                      form.setFieldsValue({
-                        Comment: '',
-                        OverrideDurationMinutes: r.DurationMinutes,
-                      })
                     }}
                   >
                     批准
@@ -198,7 +210,6 @@ export function ApprovalQueuePanel({ onDecided }: { onDecided?: () => Promise<vo
                     onClick={() => {
                       clear()
                       setDeciding({ req: r, approve: false })
-                      form.setFieldsValue({ Comment: '' })
                     }}
                   >
                     拒绝

@@ -47,11 +47,13 @@ export function ReviewCampaignsPanel({
   openCreate,
   onCloseCreate,
   onPolicyChanged,
+  refreshKey = 0,
 }: {
   data?: AdminState['Data']
   openCreate: boolean
   onCloseCreate: () => void
   onPolicyChanged?: () => Promise<void> | void
+  refreshKey?: number
 }) {
   const { request } = useSession()
   const { act, busy, error, clear } = useAction()
@@ -99,7 +101,14 @@ export function ReviewCampaignsPanel({
 
   useEffect(() => {
     void loadList()
-  }, [loadList])
+  }, [loadList, refreshKey])
+
+  useEffect(() => {
+    if (deciding) {
+      decideForm.resetFields()
+      decideForm.setFieldsValue({ Decision: 'keep', Comment: '' })
+    }
+  }, [decideForm, deciding])
 
   const groupOptions = Object.values(data?.ResourceGroups || {}).map((g) => ({
     value: g.ID,
@@ -393,7 +402,6 @@ export function ReviewCampaignsPanel({
                       onClick={() => {
                         clear()
                         setDeciding(r)
-                        decideForm.setFieldsValue({ Decision: 'keep', Comment: '' })
                       }}
                     >
                       复核

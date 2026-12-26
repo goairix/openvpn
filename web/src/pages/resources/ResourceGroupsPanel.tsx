@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -38,8 +38,17 @@ export function ResourceGroupsPanel({
   const { act, busy, error, clear } = useAction()
   const [form] = Form.useForm<GroupDraft>()
 
-  const activeDraft: GroupDraft | null =
-    editing || (openCreate ? { Name: '', ResourceIDs: [], Tags: [], OwnerIDs: [] } : null)
+  const activeDraft: GroupDraft | null = useMemo(
+    () => editing || (openCreate ? { Name: '', ResourceIDs: [], Tags: [], OwnerIDs: [] } : null),
+    [editing, openCreate],
+  )
+
+  useEffect(() => {
+    if (activeDraft) {
+      form.resetFields()
+      form.setFieldsValue(activeDraft)
+    }
+  }, [activeDraft, form])
   const groups = Object.values(data?.ResourceGroups || {}).sort((a, b) =>
     a.Name.localeCompare(b.Name),
   )
@@ -150,7 +159,7 @@ export function ResourceGroupsPanel({
           confirmLoading={busy}
           destroyOnHidden
         >
-          <Form form={form} layout="vertical" initialValues={activeDraft} onFinish={submit}>
+          <Form form={form} layout="vertical" onFinish={submit}>
             <Form.Item name="Name" label="资源组名称" rules={required}>
               <Input maxLength={64} />
             </Form.Item>

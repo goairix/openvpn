@@ -37,6 +37,7 @@ export function OverviewPage({ page }: { page: PageInfo }) {
   const { mutate, refresh: refreshAdmin } = useAdminData()
   const navigate = useNavigate()
   const [diagOpen, setDiagOpen] = useState(false)
+  const [diagRefreshKey, setDiagRefreshKey] = useState(0)
   const { act, busy: actionBusy, error: actionError, notice: actionNotice } = useAction()
 
   const load = useCallback(
@@ -500,6 +501,7 @@ export function OverviewPage({ page }: { page: PageInfo }) {
                   void act(async () => {
                     await mutate('publish', 'POST')
                     await refresh(true)
+                    setDiagRefreshKey((k) => k + 1)
                   }, '已触发策略重新发布。')
                 }
               >
@@ -511,7 +513,7 @@ export function OverviewPage({ page }: { page: PageInfo }) {
         }
         destroyOnHidden
       >
-        <GatewayDiagnosticsCard send={request} />
+        <GatewayDiagnosticsCard send={request} refreshKey={diagRefreshKey} />
       </Modal>
     </AdminPage>
   )

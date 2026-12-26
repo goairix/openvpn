@@ -20,7 +20,12 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [mfaOpen, setMfaOpen] = useState(false)
+  const [portalVersion, setPortalVersion] = useState(0)
   const [notice, setNotice] = useState('')
+  const handlePortalChanged = async () => {
+    setPortalVersion((v) => v + 1)
+    await refresh().catch(() => {})
+  }
   const {
     me,
     busy,
@@ -37,6 +42,10 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
   return (
     <AdminPage
       page={page}
+      refresh={async () => {
+        setPortalVersion((v) => v + 1)
+        await refresh()
+      }}
       actions={
         <Space>
           <Button onClick={() => setMfaOpen(true)} disabled={busy}>
@@ -58,7 +67,12 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
     >
       {notice && <Alert type="success" showIcon title={notice} />}
       {error && <Alert type="error" showIcon title={error} />}
-      <StepUpBanner userSource={me.User.Source} onOpenMFA={() => setMfaOpen(true)} />
+      <StepUpBanner
+        userSource={me.User.Source}
+        onOpenMFA={() => setMfaOpen(true)}
+        refreshKey={portalVersion}
+        onChanged={handlePortalChanged}
+      />
       <WireGuardDownload
         me={me}
         busy={busy}
@@ -69,7 +83,12 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
         onRevokeAll={revokeWireGuard}
       />
       <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
-      <MFASettingsModal open={mfaOpen} request={request} onClose={() => setMfaOpen(false)} />
+      <MFASettingsModal
+        open={mfaOpen}
+        request={request}
+        onClose={() => setMfaOpen(false)}
+        onChanged={() => void handlePortalChanged()}
+      />
       <ChangePasswordModal
         open={passwordOpen}
         onClose={() => setPasswordOpen(false)}
@@ -101,8 +120,16 @@ export function AdminConnectionPage({ page }: { page: PageInfo }) {
           </Space>
         )}
       </Card>
-      <AccessRequestPanel cardClassName="connection-card" />
-      <OwnerReviewPanel cardClassName="connection-card" />
+      <AccessRequestPanel
+        cardClassName="connection-card"
+        refreshKey={portalVersion}
+        onChanged={handlePortalChanged}
+      />
+      <OwnerReviewPanel
+        cardClassName="connection-card"
+        refreshKey={portalVersion}
+        onChanged={handlePortalChanged}
+      />
       <Card
         className="table-card"
         title="可访问的资源"

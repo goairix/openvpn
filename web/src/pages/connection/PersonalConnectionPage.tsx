@@ -10,6 +10,7 @@ export function PersonalConnectionPage() {
   const { error: sessionError, request } = useSession()
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [mfaOpen, setMfaOpen] = useState(false)
+  const [portalVersion, setPortalVersion] = useState(0)
   const [notice, setNotice] = useState('')
   const {
     me,
@@ -32,6 +33,8 @@ export function PersonalConnectionPage() {
         busy={busy}
         error={error || sessionError}
         notice={notice}
+        refreshKey={portalVersion}
+        onPortalChanged={() => setPortalVersion((v) => v + 1)}
         onDownload={downloadOpenVPN}
         onRevokeDevice={revokeDevice}
         onLogout={logout}
@@ -45,7 +48,12 @@ export function PersonalConnectionPage() {
         onRevokeWireGuard={revokeWireGuard}
       />
       <WireGuardQRModal open={Boolean(qrConfig)} config={qrConfig} onClose={closeQR} />
-      <MFASettingsModal open={mfaOpen} request={request} onClose={() => setMfaOpen(false)} />
+      <MFASettingsModal
+        open={mfaOpen}
+        request={request}
+        onClose={() => setMfaOpen(false)}
+        onChanged={() => setPortalVersion((v) => v + 1)}
+      />
       <ChangePasswordModal
         open={passwordOpen}
         onClose={() => setPasswordOpen(false)}

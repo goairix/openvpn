@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -46,8 +46,30 @@ export function AccessTemplatesPanel({
   const [applyForm] = Form.useForm<ApplyFormValues>()
   const applyKind = Form.useWatch<Grant['Kind']>('SubjectKind', applyForm) || 'user'
 
-  const activeDraft: TemplateDraft | null =
-    editing || (openCreate ? { Name: '', ResourceIDs: [], GroupIDs: [], DefaultTTLHours: 0 } : null)
+  const activeDraft: TemplateDraft | null = useMemo(
+    () =>
+      editing ||
+      (openCreate ? { Name: '', ResourceIDs: [], GroupIDs: [], DefaultTTLHours: 0 } : null),
+    [editing, openCreate],
+  )
+
+  useEffect(() => {
+    if (activeDraft) {
+      form.resetFields()
+      form.setFieldsValue(activeDraft)
+    }
+  }, [activeDraft, form])
+
+  useEffect(() => {
+    if (applying) {
+      applyForm.resetFields()
+      applyForm.setFieldsValue({
+        SubjectKind: 'user',
+        SubjectID: undefined,
+        OverrideTTLHours: applying.DefaultTTLHours || 0,
+      })
+    }
+  }, [applying, applyForm])
   const templates = Object.values(data?.AccessTemplates || {}).sort((a, b) =>
     a.Name.localeCompare(b.Name),
   )
@@ -126,11 +148,6 @@ export function AccessTemplatesPanel({
               clear()
               setSavedMsg('')
               setApplying(t)
-              applyForm.setFieldsValue({
-                SubjectKind: 'user',
-                SubjectID: undefined,
-                OverrideTTLHours: t.DefaultTTLHours || 0,
-              })
             }}
           >
             一键套用
@@ -180,7 +197,7 @@ export function AccessTemplatesPanel({
           confirmLoading={busy}
           destroyOnHidden
         >
-          <Form form={form} layout="vertical" initialValues={activeDraft} onFinish={submitTemplate}>
+          <Form form={form} layout="vertical" onFinish={submitTemplate}>
             <Form.Item name="Name" label="模板名称" rules={required}>
               <Input maxLength={64} placeholder="例如：后端研发标准权限包" />
             </Form.Item>
@@ -225,12 +242,7 @@ export function AccessTemplatesPanel({
           confirmLoading={busy}
           destroyOnHidden
         >
-          <Form
-            form={applyForm}
-            layout="vertical"
-            initialValues={{ SubjectKind: 'user', OverrideTTLHours: applying.DefaultTTLHours || 0 }}
-            onFinish={submitApply}
-          >
+          <Form form={applyForm} layout="vertical" onFinish={submitApply}>
             <Form.Item name="SubjectKind" label="目标对象类型">
               <Select
                 options={Object.entries(subjectLabels).map(([value, label]) => ({ value, label }))}

@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Alert, Card, Descriptions, Space, Tag } from 'antd'
 import type { ApiRequest } from '@/api/client'
 import type { GatewayDiagnostics } from '@/api/types'
@@ -8,13 +8,23 @@ const boolTag = (ok: boolean, yes = '正常', no = '未就绪') => (
   <Tag color={ok ? 'green' : 'default'}>{ok ? yes : no}</Tag>
 )
 
-export function GatewayDiagnosticsCard({ send }: { send: ApiRequest }) {
+export function GatewayDiagnosticsCard({
+  send,
+  refreshKey = 0,
+}: {
+  send: ApiRequest
+  refreshKey?: number
+}) {
   const load = useCallback(
     async (signal: AbortSignal): Promise<GatewayDiagnostics> =>
       (await send('diagnostics', 'GET', undefined, undefined, signal)).json(),
     [send],
   )
-  const { data, error } = useRemoteData(load)
+  const { data, error, refresh } = useRemoteData(load)
+
+  useEffect(() => {
+    if (refreshKey > 0) void refresh(true)
+  }, [refresh, refreshKey])
 
   return (
     <Card className="table-card" title="网关运行态自检" extra="只读诊断">

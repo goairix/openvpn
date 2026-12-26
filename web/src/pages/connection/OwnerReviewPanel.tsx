@@ -5,8 +5,16 @@ import { useSession } from '@/auth/sessionContext'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
-export function OwnerReviewPanel({ cardClassName }: { cardClassName?: string }) {
-  const { request } = useSession()
+export function OwnerReviewPanel({
+  cardClassName,
+  refreshKey = 0,
+  onChanged,
+}: {
+  cardClassName?: string
+  refreshKey?: number
+  onChanged?: () => void | Promise<void>
+}) {
+  const { request, refresh: refreshSession } = useSession()
   const { act, busy, error, clear } = useAction()
   const [items, setItems] = useState<ReviewItem[]>([])
   const [deciding, setDeciding] = useState<ReviewItem | null>(null)
@@ -29,7 +37,14 @@ export function OwnerReviewPanel({ cardClassName }: { cardClassName?: string }) 
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refreshKey])
+
+  useEffect(() => {
+    if (deciding) {
+      form.resetFields()
+      form.setFieldsValue({ Decision: 'keep', Comment: '' })
+    }
+  }, [deciding, form])
 
   if (!items.length) return null
 
@@ -55,6 +70,8 @@ export function OwnerReviewPanel({ cardClassName }: { cardClassName?: string }) 
       setDeciding(null)
       setNotice('复核决策已提交并立即生效。')
       await load()
+      await refreshSession(true).catch(() => {})
+      await onChanged?.()
     })
 
   return (
@@ -92,7 +109,6 @@ export function OwnerReviewPanel({ cardClassName }: { cardClassName?: string }) 
                 onClick={() => {
                   clear()
                   setDeciding(r)
-                  form.setFieldsValue({ Decision: 'keep', Comment: '' })
                 }}
               >
                 提交复核

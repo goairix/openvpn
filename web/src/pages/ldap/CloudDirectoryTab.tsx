@@ -16,6 +16,7 @@ import {
   Typography,
 } from 'antd'
 import { useSession } from '@/auth/sessionContext'
+import { useAdminData } from '@/layout/useAdminState'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
@@ -59,6 +60,7 @@ const providerLabel: Record<string, string> = {
 
 export function CloudDirectoryTab() {
   const { request } = useSession()
+  const { refresh: refreshAdmin } = useAdminData()
   const { act, busy, error, clear } = useAction()
   const [items, setItems] = useState<CloudDirectoryItem[]>([])
   const [encReady, setEncReady] = useState(true)
@@ -81,6 +83,13 @@ export function CloudDirectoryTab() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (draft) {
+      form.resetFields()
+      form.setFieldsValue(draft)
+    }
+  }, [draft, form])
 
   const persist = async (nextList: CloudDraft[], msg: string) => {
     setNotice('')
@@ -153,6 +162,7 @@ export function CloudDirectoryTab() {
         `同步完成：员工 ${st.UsersCount} 人，停用 ${st.DisabledCount} 人，吊销失效设备 ${st.RevokedDevices} 台`,
       )
       await load()
+      await refreshAdmin().catch(() => {})
     })
 
   return (
@@ -193,7 +203,6 @@ export function CloudDirectoryTab() {
                 RootDepartmentID: '',
                 SyncIntervalMinutes: 30,
               }
-              form.setFieldsValue(init)
               setDraft(init)
             }}
           >
@@ -267,7 +276,6 @@ export function CloudDirectoryTab() {
                         SyncIntervalMinutes: item.SyncIntervalMinutes,
                         isEdit: true,
                       }
-                      form.setFieldsValue(next)
                       setDraft(next)
                     }}
                   >

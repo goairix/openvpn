@@ -24,6 +24,7 @@ import type {
   GatewayPublishState,
 } from '@/api/types'
 import { useSession } from '@/auth/sessionContext'
+import { useAdminData } from '@/layout/useAdminState'
 import { useAction } from '@/shared/useAction'
 import { required } from '@/shared/formRules'
 
@@ -38,9 +39,11 @@ const statusColor: Record<string, string> = {
   unavailable: 'red',
 }
 
-export function GatewayClusterTab() {
+export function GatewayClusterTab({ refreshKey = 0 }: { refreshKey?: number }) {
   const { request } = useSession()
+  const { refresh: refreshAdmin } = useAdminData()
   const { act, busy, error, clear } = useAction()
+  const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState('')
   const [overview, setOverview] = useState<ClusterOverview>()
   const [groupDraft, setGroupDraft] = useState<Partial<GatewayGroup>>()
@@ -49,18 +52,35 @@ export function GatewayClusterTab() {
   const [groupForm] = Form.useForm<GatewayGroup>()
   const [gwForm] = Form.useForm<GatewayNode>()
 
-  const load = useCallback(
-    () =>
-      void act(async () => {
-        const res: ClusterOverview = await (await request('gateways')).json()
-        setOverview(res)
-      }),
-    [act, request],
-  )
+  const fetchOverview = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res: ClusterOverview = await (await request('gateways')).json()
+      setOverview(res)
+    } finally {
+      setLoading(false)
+    }
+  }, [request])
+
+  const load = useCallback(() => void act(fetchOverview), [act, fetchOverview])
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refreshKey])
+
+  useEffect(() => {
+    if (groupDraft) {
+      groupForm.resetFields()
+      groupForm.setFieldsValue(groupDraft as GatewayGroup)
+    }
+  }, [groupDraft, groupForm])
+
+  useEffect(() => {
+    if (gwDraft) {
+      gwForm.resetFields()
+      gwForm.setFieldsValue(gwDraft as GatewayNode)
+    }
+  }, [gwDraft, gwForm])
 
   const publishByID = (overview?.PublishStates || []).reduce<Record<string, GatewayPublishState>>(
     (acc, st) => {
@@ -79,7 +99,6 @@ export function GatewayClusterTab() {
       Mode: 'active_standby',
       Description: '',
     }
-    groupForm.setFieldsValue(d as GatewayGroup)
     setGroupDraft(d)
   }
 
@@ -91,7 +110,8 @@ export function GatewayClusterTab() {
       await request(path, groupDraft?.ID ? 'PUT' : 'POST', values)
       setGroupDraft(undefined)
       setNotice('网关组已保存')
-      load()
+      await fetchOverview()
+      await refreshAdmin().catch(() => {})
     })
 
   const openGateway = (gw?: GatewayNode) => {
@@ -107,7 +127,6 @@ export function GatewayClusterTab() {
       Priority: 100,
       Enabled: true,
     }
-    gwForm.setFieldsValue(d as GatewayNode)
     setGwDraft(d)
   }
 
@@ -117,7 +136,8 @@ export function GatewayClusterTab() {
       await request(path, gwDraft?.ID ? 'PUT' : 'POST', values)
       setGwDraft(undefined)
       setNotice('网关节点已保存')
-      load()
+      await fetchOverview()
+      await refreshAdmin().catch(() => {})
     })
 
   const issueBundle = (gwID: string) =>
@@ -127,7 +147,7 @@ export function GatewayClusterTab() {
         await request('gateways/' + encodeURIComponent(gwID) + '/bundle', 'POST', {})
       ).json()
       setBundle(res)
-      load()
+      await fetchOverview()
     })
 
   const testGateway = (gwID: string) =>
@@ -141,7 +161,7 @@ export function GatewayClusterTab() {
           ? `网关 ${gwID} 连通正常（延迟 ${res.LatencyMs} ms，策略版本 v${res.Version}，隔离数 ${res.Isolated}）`
           : `网关 ${gwID} 探测失败：${res.Error || '无法连接'}`,
       )
-      load()
+      await fetchOverview()
     })
 
   const retryPublish = (gwID: string) =>
@@ -155,7 +175,8 @@ export function GatewayClusterTab() {
           ? `网关 ${gwID} 策略发布成功（已确认 v${res.AppliedVersion}）`
           : `网关 ${gwID} 发布状态：${res.State}${res.Error ? ' — ' + res.Error : ''}`,
       )
-      load()
+      await fetchOverview()
+      await refreshAdmin().catch(() => {})
     })
 
   return (
@@ -190,6 +211,7 @@ export function GatewayClusterTab() {
         <Table<GatewayGroup>
           size="middle"
           rowKey="ID"
+          loading={loading}
           pagination={false}
           scroll={{ x: 'max-content' }}
           dataSource={overview?.Groups || []}
@@ -227,7 +249,9 @@ export function GatewayClusterTab() {
                       onConfirm={() =>
                         void act(async () => {
                           await request('gateway-groups/' + encodeURIComponent(g.ID), 'DELETE')
-                          load()
+                          setNotice('网关组已删除')
+                          await fetchOverview()
+                          await refreshAdmin().catch(() => {})
                         })
                       }
                     >
@@ -260,6 +284,7 @@ export function GatewayClusterTab() {
         <Table<GatewayNode>
           size="middle"
           rowKey="ID"
+          loading={loading}
           pagination={false}
           scroll={{ x: 'max-content' }}
           dataSource={overview?.Gateways || []}
@@ -359,7 +384,9 @@ export function GatewayClusterTab() {
                       onConfirm={() =>
                         void act(async () => {
                           await request('gateways/' + encodeURIComponent(gw.ID), 'DELETE')
-                          load()
+                          setNotice('远程网关已删除')
+                          await fetchOverview()
+                          await refreshAdmin().catch(() => {})
                         })
                       }
                     >
@@ -383,6 +410,7 @@ export function GatewayClusterTab() {
         onCancel={() => setGroupDraft(undefined)}
         onOk={groupForm.submit}
         confirmLoading={busy}
+        destroyOnHidden
       >
         <Form form={groupForm} layout="vertical" onFinish={saveGroup}>
           <Form.Item name="Name" label="网关组名称" rules={required}>
@@ -413,6 +441,7 @@ export function GatewayClusterTab() {
         onCancel={() => setGwDraft(undefined)}
         onOk={gwForm.submit}
         confirmLoading={busy}
+        destroyOnHidden
       >
         <Form form={gwForm} layout="vertical" onFinish={saveGateway}>
           <Form.Item name="Name" label="节点名称" rules={required}>

@@ -23,6 +23,7 @@ export function SessionsPage({ page }: { page: PageInfo }) {
   const { refresh: refreshAdmin } = useAdminData()
   const { sessions, refresh } = useSessions(true)
   const [activeTab, setActiveTab] = useState('live')
+  const [refreshKey, setRefreshKey] = useState(0)
   const [search, setSearch] = useState('')
   const [confirmation, confirmationHolder] = Modal.useModal()
   const { act, busy, error, notice } = useAction()
@@ -54,6 +55,7 @@ export function SessionsPage({ page }: { page: PageInfo }) {
     <AdminPage
       page={page}
       refresh={async () => {
+        setRefreshKey((k) => k + 1)
         await refreshAdmin()
         await refresh(true)
       }}
@@ -158,7 +160,7 @@ export function SessionsPage({ page }: { page: PageInfo }) {
                   )}
                 </Card>
                 <WireGuardPeers send={request} />
-                <GatewayDiagnosticsCard send={request} />
+                <GatewayDiagnosticsCard send={request} refreshKey={refreshKey} />
               </div>
             ),
           },
@@ -180,7 +182,13 @@ export function SessionsPage({ page }: { page: PageInfo }) {
           {
             key: 'anomalies',
             label: '安全异常',
-            children: <AnomaliesPanel send={request} />,
+            children: (
+              <AnomaliesPanel
+                send={request}
+                onPolicyChanged={refreshAdmin}
+                refreshKey={refreshKey}
+              />
+            ),
           },
         ]}
       />

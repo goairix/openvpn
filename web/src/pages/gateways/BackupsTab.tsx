@@ -41,9 +41,10 @@ type BackupFormValues = {
   S3PathStyle: boolean
 }
 
-export function BackupsTab() {
+export function BackupsTab({ refreshKey = 0 }: { refreshKey?: number }) {
   const { request } = useSession()
   const { act, busy, error } = useAction()
+  const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState('')
   const [cfgView, setCfgView] = useState<BackupConfigView>()
   const [records, setRecords] = useState<BackupRecord[]>([])
@@ -51,47 +52,50 @@ export function BackupsTab() {
   const [oneTimePass, setOneTimePass] = useState('')
   const [form] = Form.useForm<BackupFormValues>()
 
-  const load = useCallback(
-    () =>
-      void act(async () => {
-        const [cfg, list]: [BackupConfigView, BackupRecord[]] = await Promise.all([
-          request('backups/config').then((r) => r.json()),
-          request('backups').then((r) => r.json()),
-        ])
-        setCfgView(cfg)
-        setRecords(Array.isArray(list) ? list : [])
-        form.setFieldsValue({
-          Enabled: cfg.Enabled,
-          Schedule: cfg.Schedule || 'off',
-          LocalDir: cfg.LocalDir || '',
-          RetentionCount: cfg.RetentionCount || 7,
-          IncludeGatewayPKI: cfg.IncludeGatewayPKI,
-          Passphrase: '',
-          ClearPassphrase: false,
-          S3Enabled: cfg.S3Enabled,
-          S3Endpoint: cfg.S3Endpoint || '',
-          S3Region: cfg.S3Region || '',
-          S3Bucket: cfg.S3Bucket || '',
-          S3Prefix: cfg.S3Prefix || '',
-          S3AccessKeyID: cfg.S3AccessKeyID || '',
-          S3Secret: '',
-          ClearS3Secret: false,
-          S3PathStyle: cfg.S3PathStyle,
-        })
-      }),
-    [act, form, request],
-  )
+  const fetchBackups = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [cfg, list]: [BackupConfigView, BackupRecord[]] = await Promise.all([
+        request('backups/config').then((r) => r.json()),
+        request('backups').then((r) => r.json()),
+      ])
+      setCfgView(cfg)
+      setRecords(Array.isArray(list) ? list : [])
+      form.setFieldsValue({
+        Enabled: cfg.Enabled,
+        Schedule: cfg.Schedule || 'off',
+        LocalDir: cfg.LocalDir || '',
+        RetentionCount: cfg.RetentionCount || 7,
+        IncludeGatewayPKI: cfg.IncludeGatewayPKI,
+        Passphrase: '',
+        ClearPassphrase: false,
+        S3Enabled: cfg.S3Enabled,
+        S3Endpoint: cfg.S3Endpoint || '',
+        S3Region: cfg.S3Region || '',
+        S3Bucket: cfg.S3Bucket || '',
+        S3Prefix: cfg.S3Prefix || '',
+        S3AccessKeyID: cfg.S3AccessKeyID || '',
+        S3Secret: '',
+        ClearS3Secret: false,
+        S3PathStyle: cfg.S3PathStyle,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }, [form, request])
+
+  const load = useCallback(() => void act(fetchBackups), [act, fetchBackups])
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refreshKey])
 
   const saveConfig = (values: BackupFormValues) =>
     void act(async () => {
       setNotice('')
       await request('backups/config', 'PUT', values)
+      await fetchBackups()
       setNotice('加密备份策略已保存')
-      load()
     })
 
   const runBackupNow = () =>
@@ -103,8 +107,8 @@ export function BackupsTab() {
       setRunOpen(false)
       setOneTimePass('')
       const okCount = recs.filter((r) => r.Status === 'completed').length
+      await fetchBackups()
       setNotice(`备份执行完成：成功 ${okCount}/${recs.length} 个目标`)
-      load()
     })
 
   const downloadArchive = (rec: BackupRecord) =>
@@ -238,10 +242,19 @@ export function BackupsTab() {
         </Form>
       </Card>
 
-      <Card className="table-card" title="加密备份历史记录">
+      <Card
+        className="table-card"
+        title="加密备份历史记录"
+        extra={
+          <Button onClick={load} loading={loading || busy}>
+            刷新
+          </Button>
+        }
+      >
         <Table<BackupRecord>
           size="middle"
           rowKey="ID"
+          loading={loading}
           pagination={{ pageSize: 15 }}
           scroll={{ x: 'max-content' }}
           dataSource={records}
@@ -305,8 +318,10 @@ export function BackupsTab() {
                     title="删除此备份记录及本地文件？"
                     onConfirm={() =>
                       void act(async () => {
+                        setNotice('')
                         await request('backups/' + encodeURIComponent(r.ID), 'DELETE')
-                        load()
+                        await fetchBackups()
+                        setNotice('已删除备份记录')
                       })
                     }
                   >

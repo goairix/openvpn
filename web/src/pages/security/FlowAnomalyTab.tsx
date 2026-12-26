@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Card, Divider, Form, Input, InputNumber, Select, Space, Switch } from 'antd'
 import type { AnomalyPolicy, FlowAuditConfig } from '@/api/types'
 import { useSession } from '@/auth/sessionContext'
+import { useAdminData } from '@/layout/useAdminState'
 import { useAction } from '@/shared/useAction'
 
 export function FlowAnomalyTab() {
   const { request } = useSession()
+  const { refresh: refreshAdmin } = useAdminData()
   const [flowForm] = Form.useForm<FlowAuditConfig>()
   const [anmForm] = Form.useForm<AnomalyPolicy>()
   const { act, busy, error } = useAction()
@@ -32,6 +34,8 @@ export function FlowAnomalyTab() {
     void act(async () => {
       setNotice('')
       await request('flow-audit/config', 'PUT', values)
+      await load()
+      await refreshAdmin().catch(() => {})
       setNotice('流量审计配置已保存并发布至网关防火墙')
     })
 
@@ -39,6 +43,7 @@ export function FlowAnomalyTab() {
     void act(async () => {
       setNotice('')
       await request('anomalies/policy', 'PUT', values)
+      await load()
       setNotice('行为异常检测与自动隔离策略已保存')
     })
 

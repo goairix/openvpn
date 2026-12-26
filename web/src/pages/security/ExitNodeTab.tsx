@@ -7,7 +7,7 @@ import { useAction } from '@/shared/useAction'
 
 export function ExitNodeTab() {
   const { request } = useSession()
-  const { data } = useAdminData()
+  const { data, refresh: refreshAdmin } = useAdminData()
   const [form] = Form.useForm<ExitNodeConfig>()
   const { act, busy, error, notice } = useAction()
   const [loading, setLoading] = useState(true)
@@ -58,6 +58,8 @@ export function ExitNodeTab() {
         AllowedGroups: values.AllowedGroups || [],
         EnableIPv6: Boolean(values.EnableIPv6),
       })
+      await load()
+      await refreshAdmin().catch(() => {})
     }, '受控出口节点（Exit Node）策略已保存并发布至网关。')
 
   return (
@@ -78,11 +80,7 @@ export function ExitNodeTab() {
         />
         {error && <Alert type="error" showIcon title={error} />}
         {notice && <Alert type="success" showIcon title={notice} />}
-        {loading ? (
-          <div className="loading-panel">
-            <Spin />
-          </div>
-        ) : (
+        <Spin spinning={loading}>
           <Form form={form} layout="vertical" onFinish={onSave}>
             <Form.Item name="Enabled" label="启用受控出口节点" valuePropName="checked">
               <Switch checkedChildren="已启用" unCheckedChildren="关闭" />
@@ -125,7 +123,7 @@ export function ExitNodeTab() {
               保存并发布至网关
             </Button>
           </Form>
-        )}
+        </Spin>
       </Space>
     </>
   )

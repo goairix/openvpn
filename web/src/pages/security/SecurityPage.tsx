@@ -22,6 +22,7 @@ import {
 import { useSession } from '@/auth/sessionContext'
 import { Icon } from '@/components/ui'
 import { AdminPage, type PageInfo } from '@/layout/AdminPage'
+import { useAdminData } from '@/layout/useAdminState'
 import { ApiTokensTab } from '@/pages/security/ApiTokensTab'
 import { GeoIPTab } from '@/pages/security/GeoIPTab'
 import { FlowAnomalyTab } from '@/pages/security/FlowAnomalyTab'
@@ -98,6 +99,7 @@ const formatOptions = [
 
 export function SecurityPage({ page }: { page: PageInfo }) {
   const { request } = useSession()
+  const { refresh: refreshAdmin } = useAdminData()
   const screens = Grid.useBreakpoint()
   const { act, busy, error, clear } = useAction()
   const [notice, setNotice] = useState('')
@@ -183,6 +185,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
 
   useEffect(() => {
     if (editingWebhook) {
+      webhookForm.resetFields()
       webhookForm.setFieldsValue(editingWebhook)
     }
   }, [editingWebhook, webhookForm])
@@ -204,6 +207,7 @@ export function SecurityPage({ page }: { page: PageInfo }) {
       setReAuthHours(next.Policy.DataPlaneReAuthHours || 0)
       setStepUpTTLHours(next.Policy.StepUpTTLHours || 8)
       setStepUpRequireMFA(Boolean(next.Policy.StepUpRequireMFA))
+      await refreshAdmin().catch(() => {})
       setNotice('全局安全策略已更新')
     })
 

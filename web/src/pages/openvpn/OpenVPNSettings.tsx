@@ -150,6 +150,7 @@ export function VPNSettings({
     setError('')
     try {
       await send('config', 'PUT', preview.Candidate, { 'X-Config-Revision': preview.Revision })
+      form.setFieldsValue(initial(preview.Candidate))
       setPreview(undefined)
       setPublished(true)
     } catch (failure) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Form, Input, InputNumber, Space, Spin, Switch } from 'antd'
 import type { DNSProxyConfig } from '@/api/types'
 import { useSession } from '@/auth/sessionContext'
+import { useAdminData } from '@/layout/useAdminState'
 import { useAction } from '@/shared/useAction'
 
 type FormValues = {
@@ -22,6 +23,7 @@ function splitTokens(raw?: string): string[] {
 
 export function DNSProxyTab() {
   const { request } = useSession()
+  const { refresh: refreshAdmin } = useAdminData()
   const [form] = Form.useForm<FormValues>()
   const { act, busy, error, notice } = useAction()
   const [loading, setLoading] = useState(true)
@@ -58,6 +60,8 @@ export function DNSProxyTab() {
         RetentionDays: values.RetentionDays || 14,
       }
       await request('dns-proxy/config', 'PUT', payload)
+      await load()
+      await refreshAdmin().catch(() => {})
     }, '网关内置私有 DNS 代理配置已保存并发布至网关。')
 
   return (
@@ -78,11 +82,7 @@ export function DNSProxyTab() {
         />
         {error && <Alert type="error" showIcon title={error} />}
         {notice && <Alert type="success" showIcon title={notice} />}
-        {loading ? (
-          <div className="loading-panel">
-            <Spin />
-          </div>
-        ) : (
+        <Spin spinning={loading}>
           <Form form={form} layout="vertical" onFinish={onSave}>
             <Form.Item name="Enabled" label="启用网关内置 DNS 代理" valuePropName="checked">
               <Switch checkedChildren="已启用" unCheckedChildren="关闭" />
@@ -125,7 +125,7 @@ export function DNSProxyTab() {
               保存并发布至网关
             </Button>
           </Form>
-        )}
+        </Spin>
       </Space>
     </>
   )

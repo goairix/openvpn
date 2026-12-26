@@ -9,9 +9,13 @@ import { useAction } from '@/shared/useAction'
 export function StepUpBanner({
   userSource,
   onOpenMFA,
+  refreshKey = 0,
+  onChanged,
 }: {
   userSource?: string
   onOpenMFA?: () => void
+  refreshKey?: number
+  onChanged?: () => void | Promise<void>
 }) {
   const { request } = useSession()
   const { act, busy, error, clear } = useAction()
@@ -32,7 +36,7 @@ export function StepUpBanner({
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refreshKey])
 
   if (!status || (!status.Required && !status.Active)) {
     return null
@@ -55,6 +59,7 @@ export function StepUpBanner({
         setModalOpen(false)
         form.resetFields()
         setNotice('数据面重认证已激活，网关防火墙已同步放行受保护资源。')
+        await onChanged?.()
       } catch (err) {
         if (err instanceof ApiError && err.code === 'MFA_ENROLLMENT_REQUIRED') {
           setMfaNeeded(true)
@@ -69,6 +74,7 @@ export function StepUpBanner({
       await request('me/stepup', 'DELETE')
       setNotice('已主动锁定数据面重认证通行证，受保护资源转发已阻断。')
       await load()
+      await onChanged?.()
     })
 
   return (

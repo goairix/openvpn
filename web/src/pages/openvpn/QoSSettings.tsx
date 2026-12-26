@@ -86,6 +86,7 @@ export function QoSSettings({
         UserOverrides: Object.keys(userOverrides).length > 0 ? userOverrides : null,
       }
       await request('qos', 'PUT', payload)
+      await load()
       await onSaved()
       setSaved(true)
     })

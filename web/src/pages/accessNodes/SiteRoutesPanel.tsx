@@ -62,7 +62,7 @@ const formatPort = (r: PortRule) =>
   r.From === r.To ? `${r.Protocol}:${r.From}` : `${r.Protocol}:${r.From}-${r.To}`
 
 export function SiteRoutesPanel({ send }: { send: ApiRequest }) {
-  const { data } = useAdminData()
+  const { data, refresh: refreshAdmin } = useAdminData()
   const [routes, setRoutes] = useState<SiteRoute[]>([])
   const [editing, setEditing] = useState<DraftValues>()
   const [form] = Form.useForm<DraftValues>()
@@ -71,18 +71,23 @@ export function SiteRoutesPanel({ send }: { send: ApiRequest }) {
   const siteNames = data?.Data?.SiteNames || {}
   const siteOptions = Object.entries(siteNames).map(([value, label]) => ({ value, label }))
 
-  const load = useCallback(
-    () =>
-      void act(async () => {
-        const res: { Routes?: SiteRoute[] } = await (await send('site-routes')).json()
-        setRoutes(res.Routes || [])
-      }),
-    [act, send],
-  )
+  const fetchRoutes = useCallback(async () => {
+    const res: { Routes?: SiteRoute[] } = await (await send('site-routes')).json()
+    setRoutes(res.Routes || [])
+  }, [send])
+
+  const load = useCallback(() => void act(fetchRoutes), [act, fetchRoutes])
 
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    if (editing) {
+      form.resetFields()
+      form.setFieldsValue(editing)
+    }
+  }, [editing, form])
 
   const openEditor = (item?: SiteRoute) => {
     clear()
@@ -107,7 +112,6 @@ export function SiteRoutesPanel({ send }: { send: ApiRequest }) {
           Description: '',
         }
     setEditing(draft)
-    form.setFieldsValue(draft)
   }
 
   const saveRoute = (values: DraftValues) =>
@@ -129,8 +133,8 @@ export function SiteRoutesPanel({ send }: { send: ApiRequest }) {
         payload,
       )
       setEditing(undefined)
-      const res: { Routes?: SiteRoute[] } = await (await send('site-routes')).json()
-      setRoutes(res.Routes || [])
+      await fetchRoutes()
+      await refreshAdmin().catch(() => {})
     }, '站点互联策略已保存并发布至网关。')
 
   return (
@@ -221,8 +225,8 @@ export function SiteRoutesPanel({ send }: { send: ApiRequest }) {
                   onConfirm={() =>
                     void act(async () => {
                       await send(`site-routes/${encodeURIComponent(r.ID)}`, 'DELETE')
-                      const res: { Routes?: SiteRoute[] } = await (await send('site-routes')).json()
-                      setRoutes(res.Routes || [])
+                      await fetchRoutes()
+                      await refreshAdmin().catch(() => {})
                     }, '已删除站点互联策略并更新网关规则。')
                   }
                 >

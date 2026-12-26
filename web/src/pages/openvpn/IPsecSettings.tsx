@@ -79,6 +79,7 @@ export function IPsecSettings({
         DNSDomains: splitItems(values.DNSDomainsText),
       }
       await send('ipsec', 'PUT', payload)
+      await load()
       await onSaved()
     }, '原生 IPsec / IKEv2 网关配置已保存并发布至网关。')
 
@@ -93,11 +94,7 @@ export function IPsecSettings({
         />
         {error && <Alert type="error" showIcon title={error} />}
         {notice && <Alert type="success" showIcon title={notice} />}
-        {loading ? (
-          <div className="loading-panel">
-            <Spin />
-          </div>
-        ) : (
+        <Spin spinning={loading}>
           <Form form={form} layout="vertical" onFinish={submit}>
             <Form.Item name="Enabled" label="启用原生 IPsec / IKEv2 网关" valuePropName="checked">
               <Switch checkedChildren="已启用" unCheckedChildren="关闭" />
@@ -138,7 +135,7 @@ export function IPsecSettings({
               保存并发布
             </Button>
           </Form>
-        )}
+        </Spin>
       </Space>
     </Card>
   )

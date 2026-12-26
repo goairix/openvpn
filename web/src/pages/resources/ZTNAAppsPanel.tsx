@@ -15,6 +15,7 @@ import {
 } from 'antd'
 import type { AdminState, ZTNAApp } from '@/api/types'
 import { useSession } from '@/auth/sessionContext'
+import { useAdminData } from '@/layout/useAdminState'
 import { required } from '@/shared/formRules'
 import { useAction } from '@/shared/useAction'
 
@@ -22,8 +23,15 @@ type ZTNAFormValues = ZTNAApp & {
   EnableSubpathRewrite: boolean
 }
 
-export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
+export function ZTNAAppsPanel({
+  data,
+  refreshKey = 0,
+}: {
+  data?: AdminState['Data']
+  refreshKey?: number
+}) {
   const { request } = useSession()
+  const { refresh: refreshAdmin } = useAdminData()
   const [apps, setApps] = useState<ZTNAApp[]>([])
   const [editing, setEditing] = useState<Partial<ZTNAFormValues>>()
   const [form] = Form.useForm<ZTNAFormValues>()
@@ -35,18 +43,23 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
     label: label || value,
   }))
 
-  const load = useCallback(
-    () =>
-      void act(async () => {
-        const res: { Apps?: ZTNAApp[] } = await (await request('ztna/apps')).json()
-        setApps(res.Apps || [])
-      }),
-    [act, request],
-  )
+  const fetchApps = useCallback(async () => {
+    const res: { Apps?: ZTNAApp[] } = await (await request('ztna/apps')).json()
+    setApps(res.Apps || [])
+  }, [request])
+
+  const load = useCallback(() => void act(fetchApps), [act, fetchApps])
 
   useEffect(() => {
     load()
-  }, [load])
+  }, [load, refreshKey])
+
+  useEffect(() => {
+    if (editing) {
+      form.resetFields()
+      form.setFieldsValue(editing as ZTNAFormValues)
+    }
+  }, [editing, form])
 
   const openEditor = (app?: ZTNAApp) => {
     clear()
@@ -71,7 +84,6 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
           Description: '',
         }
     setEditing(draft)
-    form.setFieldsValue(draft as ZTNAFormValues)
   }
 
   const saveApp = (values: ZTNAFormValues) =>
@@ -97,8 +109,8 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
         payload,
       )
       setEditing(undefined)
-      const res: { Apps?: ZTNAApp[] } = await (await request('ztna/apps')).json()
-      setApps(res.Apps || [])
+      await fetchApps()
+      await refreshAdmin().catch(() => {})
     }, '无客户端 ZTNA 应用已保存。')
 
   return (
@@ -192,8 +204,8 @@ export function ZTNAAppsPanel({ data }: { data?: AdminState['Data'] }) {
                   onConfirm={() =>
                     void act(async () => {
                       await request(`ztna/apps/${encodeURIComponent(app.ID)}`, 'DELETE')
-                      const res: { Apps?: ZTNAApp[] } = await (await request('ztna/apps')).json()
-                      setApps(res.Apps || [])
+                      await fetchApps()
+                      await refreshAdmin().catch(() => {})
                     }, '已删除 ZTNA 应用。')
                   }
                 >

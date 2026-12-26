@@ -42,18 +42,28 @@ type ResolveValues = {
   Unisolate: boolean
 }
 
-export function AnomaliesPanel({ send }: { send: ApiRequest }) {
+export function AnomaliesPanel({
+  send,
+  onPolicyChanged,
+  refreshKey = 0,
+}: {
+  send: ApiRequest
+  onPolicyChanged?: () => Promise<void>
+  refreshKey?: number
+}) {
   const [statusFilter, setStatusFilter] = useState('')
   const [ruleFilter, setRuleFilter] = useState('')
   const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(false)
   const [data, setData] = useState<AnomalyPage>({ Items: [], Total: 0, Page: 1, PageSize: 30 })
   const [resolving, setResolving] = useState<AnomalyEvent>()
   const [form] = Form.useForm<ResolveValues>()
   const { act, busy, error, notice } = useAction()
 
-  const load = useCallback(
-    (p = page) =>
-      void act(async () => {
+  const fetchAnomalies = useCallback(
+    async (p = page) => {
+      setLoading(true)
+      try {
         const params = new URLSearchParams()
         if (statusFilter) params.set('status', statusFilter)
         if (ruleFilter) params.set('ruleKind', ruleFilter)
@@ -61,21 +71,35 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
         params.set('pageSize', '30')
         const res: AnomalyPage = await (await send('anomalies?' + params.toString())).json()
         setData(res)
-      }),
-    [act, page, ruleFilter, send, statusFilter],
+      } finally {
+        setLoading(false)
+      }
+    },
+    [page, ruleFilter, send, statusFilter],
+  )
+
+  const load = useCallback(
+    (p = page) => void act(() => fetchAnomalies(p)),
+    [act, fetchAnomalies, page],
   )
 
   useEffect(() => {
     load(page)
-  }, [load, page])
+  }, [load, page, refreshKey])
+
+  useEffect(() => {
+    if (resolving) {
+      form.resetFields()
+      form.setFieldsValue({
+        Status: 'resolved',
+        Comment: '',
+        Unisolate: Boolean(resolving.AutoIsolated),
+      })
+    }
+  }, [form, resolving])
 
   const openResolve = (ev: AnomalyEvent) => {
     setResolving(ev)
-    form.setFieldsValue({
-      Status: 'resolved',
-      Comment: '',
-      Unisolate: Boolean(ev.AutoIsolated),
-    })
   }
 
   const submitResolve = (values: ResolveValues) => {
@@ -87,7 +111,10 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
         Unisolate: Boolean(values.Unisolate),
       })
       setResolving(undefined)
-      load(page)
+      await fetchAnomalies(page)
+      if (values.Unisolate) {
+        await onPolicyChanged?.().catch(() => {})
+      }
     }, '异常记录已更新')
   }
 
@@ -96,7 +123,7 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
       className="table-card"
       title="安全异常事件与自动隔离处置"
       extra={
-        <Button onClick={() => load(page)} loading={busy}>
+        <Button onClick={() => load(page)} loading={loading || busy}>
           刷新
         </Button>
       }
@@ -137,7 +164,7 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
       <Table<AnomalyEvent>
         size="middle"
         rowKey="ID"
-        loading={busy}
+        loading={loading || busy}
         scroll={{ x: 'max-content' }}
         dataSource={data.Items || []}
         pagination={{
@@ -223,6 +250,7 @@ export function AnomaliesPanel({ send }: { send: ApiRequest }) {
         onCancel={() => setResolving(undefined)}
         onOk={form.submit}
         confirmLoading={busy}
+        destroyOnHidden
       >
         {resolving && (
           <Space orientation="vertical" style={{ width: '100%' }}>

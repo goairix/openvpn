@@ -32,6 +32,8 @@ export function PersonalPortal({
   busy,
   error,
   notice,
+  refreshKey = 0,
+  onPortalChanged,
   onDownload,
   onRevokeDevice,
   onLogout,
@@ -45,6 +47,8 @@ export function PersonalPortal({
   busy: boolean
   error: string
   notice?: string
+  refreshKey?: number
+  onPortalChanged?: () => void
   onDownload: (opts?: DeviceDownloadOptions) => void
   onRevokeDevice: (deviceId: string) => void
   onLogout: () => void
@@ -102,7 +106,12 @@ export function PersonalPortal({
         </header>
         {notice && <Alert type="success" showIcon title={notice} />}
         {error && <Alert type="error" showIcon title={error} />}
-        <StepUpBanner userSource={me.User.Source} onOpenMFA={onOpenMFA} />
+        <StepUpBanner
+          userSource={me.User.Source}
+          onOpenMFA={onOpenMFA}
+          refreshKey={refreshKey}
+          onChanged={onPortalChanged}
+        />
         <Card className="portal-card">
           <div className="portal-section-title">
             <span className="portal-step">01</span>
@@ -157,7 +166,7 @@ export function PersonalPortal({
           onRevokeDevice={onRevokeDevice}
           onRevokeAll={onRevokeWireGuard}
         />
-        <PersonalZTNACard username={me.User.Username} />
+        <PersonalZTNACard username={me.User.Username} refreshKey={refreshKey} />
         <Card className="portal-card">
           <div className="portal-section-title">
             <span className="portal-resource-icon">
@@ -205,8 +214,8 @@ export function PersonalPortal({
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问资源" />
           )}
         </Card>
-        <AccessRequestPanel />
-        <OwnerReviewPanel />
+        <AccessRequestPanel refreshKey={refreshKey} onChanged={onPortalChanged} />
+        <OwnerReviewPanel refreshKey={refreshKey} onChanged={onPortalChanged} />
         <footer className="portal-footer">
           <Icon name="shield" />
           <p>配置文件仅供本人使用，请勿转发给他人。设备丢失或怀疑凭证泄露时，请联系管理员处理。</p>

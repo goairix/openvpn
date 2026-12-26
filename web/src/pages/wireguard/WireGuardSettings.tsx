@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, Input, InputNumber, Popconfirm, Space, Switch, Tag } from 'antd'
 import type { ApiRequest } from '@/api/client'
 import type { UDPPortRange } from '@/api/types'
@@ -73,33 +73,42 @@ export function WireGuardSettings({
     [pskEnabledSaved, setPskEnabledSaved] = useState(false),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('')
+  const applyConfig = useCallback(
+    (c: WireGuardAPIConfig | null) => {
+      if (c) {
+        setPskGen(c.PSKGeneration || 0)
+        setPskEnabledSaved(Boolean(c.Enabled && c.EnablePSK))
+        form.setFieldsValue({
+          Enabled: c.Enabled,
+          Port: c.Port,
+          PublicHost: c.PublicHost,
+          TunnelNetwork: c.TunnelNetwork,
+          TunnelNetworkV6: c.TunnelNetworkV6 || '',
+          MTU: c.MTU,
+          EnablePSK: Boolean(c.EnablePSK),
+          WSTunnelEnabled: Boolean(c.WSTunnelEnabled),
+          WSTunnelPort: c.WSTunnelPort || 443,
+          WSTunnelPath: c.WSTunnelPath || '/wg-tunnel',
+          MappingPorts: c.MappingPorts || defaults.MappingPorts,
+          SplitDNSText: (c.SplitDNS || []).join('\n'),
+          SplitDNSDomainsText: (c.SplitDNSDomains || []).join('\n'),
+        })
+      } else {
+        setPskGen(0)
+        setPskEnabledSaved(false)
+        form.setFieldsValue(defaults)
+      }
+    },
+    [form],
+  )
+
   useEffect(() => {
     let active = true
     void send('wireguard', 'GET')
       .then((r) => r.json())
       .then((c: WireGuardAPIConfig | null) => {
         if (active) {
-          if (c) {
-            setPskGen(c.PSKGeneration || 0)
-            setPskEnabledSaved(Boolean(c.Enabled && c.EnablePSK))
-            form.setFieldsValue({
-              Enabled: c.Enabled,
-              Port: c.Port,
-              PublicHost: c.PublicHost,
-              TunnelNetwork: c.TunnelNetwork,
-              TunnelNetworkV6: c.TunnelNetworkV6 || '',
-              MTU: c.MTU,
-              EnablePSK: Boolean(c.EnablePSK),
-              WSTunnelEnabled: Boolean(c.WSTunnelEnabled),
-              WSTunnelPort: c.WSTunnelPort || 443,
-              WSTunnelPath: c.WSTunnelPath || '/wg-tunnel',
-              MappingPorts: c.MappingPorts || defaults.MappingPorts,
-              SplitDNSText: (c.SplitDNS || []).join('\n'),
-              SplitDNSDomainsText: (c.SplitDNSDomains || []).join('\n'),
-            })
-          } else {
-            form.setFieldsValue(defaults)
-          }
+          applyConfig(c)
           setReady(true)
         }
       })
@@ -109,7 +118,7 @@ export function WireGuardSettings({
     return () => {
       active = false
     }
-  }, [form, send])
+  }, [applyConfig, send])
 
   const rotatePSK = async () => {
     setBusy(true)
@@ -173,7 +182,10 @@ export function WireGuardSettings({
                 SplitDNSDomains: splitDomains.length > 0 ? splitDomains : [],
               }
               await send('wireguard', 'PUT', payload)
-              setPskEnabledSaved(Boolean(payload.Enabled && payload.EnablePSK))
+              const refreshed: WireGuardAPIConfig | null = await (
+                await send('wireguard', 'GET')
+              ).json()
+              applyConfig(refreshed)
               setNotice('配置已保存，发布结果以网关状态为准。')
             } catch (e) {
               setError(e instanceof Error ? e.message : '保存失败')

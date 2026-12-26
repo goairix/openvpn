@@ -5,7 +5,13 @@ import { useSession } from '@/auth/sessionContext'
 import { downloadFile } from '@/api/download'
 import { Icon } from '@/components/ui'
 
-export function PersonalZTNACard({ username }: { username: string }) {
+export function PersonalZTNACard({
+  username,
+  refreshKey = 0,
+}: {
+  username: string
+  refreshKey?: number
+}) {
   const { request } = useSession()
   const [apps, setApps] = useState<PersonalZTNAApp[]>([])
   const [ipsecBusy, setIpsecBusy] = useState(false)
@@ -22,7 +28,7 @@ export function PersonalZTNACard({ username }: { username: string }) {
     return () => {
       active = false
     }
-  }, [request])
+  }, [request, refreshKey])
 
   const exportIPsec = async (format: 'mobileconfig' | 'powershell') => {
     setIpsecBusy(true)

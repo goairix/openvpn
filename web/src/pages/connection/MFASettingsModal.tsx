@@ -66,10 +66,12 @@ export function MFASettingsModal({
   open,
   request,
   onClose,
+  onChanged,
 }: {
   open: boolean
   request: ApiRequest
   onClose: () => void
+  onChanged?: () => void
 }) {
   const [status, setStatus] = useState<MFAStatus>()
   const [setup, setSetup] = useState<SetupPayload>()
@@ -135,6 +137,7 @@ export function MFASettingsModal({
       setSetup(undefined)
       setMode('idle')
       await load()
+      onChanged?.()
     })
 
   const disableMFA = (values: { Code: string }) =>
@@ -143,6 +146,7 @@ export function MFASettingsModal({
       setMode('idle')
       form.resetFields()
       await load()
+      onChanged?.()
     })
 
   const rotateRecovery = (values: { Code: string }) =>

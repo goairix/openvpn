@@ -86,6 +86,7 @@ export function SyslogTab() {
       const res: { OK: boolean; LatencyMs: number } = await (
         await request('syslog/test', 'POST', values)
       ).json()
+      await load()
       setNotice(`Syslog 连通性测试成功（耗时 ${res.LatencyMs} ms）`)
     })
 
