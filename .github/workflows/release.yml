@@ -7,9 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version tag to build and release (e.g. v1.1.0); defaults to current ref'
+        description: 'Version tag to build (e.g. v1.2.0); defaults to current ref'
         required: false
         type: string
+      dry_run:
+        description: 'Dry-run only (build & verify all artifacts without publishing a GitHub Release)'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -19,7 +24,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CGO_ENABLED: '0'
   BUILD_PKG: github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo
 
 jobs:
@@ -32,6 +36,7 @@ jobs:
       commit: ${{ steps.meta.outputs.commit }}
       build_time: ${{ steps.meta.outputs.build_time }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,6 +48,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          dry_run="false"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              dry_run="true"
+            fi
+          fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
             tag="${{ inputs.tag }}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
@@ -63,6 +74,7 @@ jobs:
             echo "commit=${commit}"
             echo "build_time=${build_time}"
             echo "prerelease=${prerelease}"
+            echo "dry_run=${dry_run}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup Go
@@ -79,10 +91,12 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Go vet and test
+        env:
+          CGO_ENABLED: '1'
         run: |
           go vet ./...
           go test -race ./internal/application/auth/service ./internal/interfaces/http/middleware ./internal/infrastructure/persistence/store ./cmd/openvpn-sync ./internal
-          go test ./internal/... ./cmd/... -count=1
+          CGO_ENABLED=0 go test ./internal/... ./cmd/... -count=1
 
       - name: Frontend lint and build
         run: |
@@ -102,6 +116,8 @@ jobs:
     name: Build Server Bundle (linux/${{ matrix.arch }})
     needs: verify
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -167,6 +183,8 @@ jobs:
     name: Build openvpn-sync (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: verify
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -295,7 +313,17 @@ jobs:
             echo "- **完整性校验**：下载后请通过 \`SHA256SUMS.txt\` 核对哈希。"
           } >> release-notes.md
 
+          {
+            echo "## Release Preview (${TAG})"
+            echo ""
+            echo "### Generated SHA256SUMS.txt"
+            echo '```text'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Create or update GitHub Release
+        if: needs.verify.outputs.dry_run != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -312,7 +340,8 @@ jobs:
             gh release upload "${TAG}" release-assets/* --clobber
             gh release edit "${TAG}" "${gh_args[@]}"
           else
-            gh release create "${TAG}" release-assets/* \
-              --target "${GITHUB_SHA}" \
-              "${gh_args[@]}"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              gh_args+=(--target "${GITHUB_SHA}")
+            fi
+            gh release create "${TAG}" release-assets/* "${gh_args[@]}"
           fi
