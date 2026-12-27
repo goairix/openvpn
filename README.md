@@ -46,7 +46,7 @@
 - **连接级流量审计与异常熔断**：基于 Linux `nftables` **NFLOG** 实现 L3/L4 聚合流量审计与 CSV 导出；内置异常行为检测（内网扫描、不可能旅行、非工作时段大流量）与自动隔离熔断。
 - **可观测集成与 AI 运维治理**：
   - 最小模块权限 **Service Account API 令牌（`gax_sa_*`）**（支持服务端物理拦截写操作的 **`ReadOnly` 只读模式**）与 **OpenAPI 3.1.0（`/api/openapi.json`）**；
-  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 15 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、边缘连接器状态 `vpn_list_edge_connectors`、SD-WAN 链路 SLA 报告 `vpn_link_quality_report` 与多出口路由模拟 `vpn_simulate_egress_route` 等），可选 `-allow-write` 开启受控写操作，无缝接入 Antigravity / Codex / WorkBuddy / Claude / Cursor；
+  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 16 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、边缘连接器与 SNI/代理状态 `vpn_list_edge_connectors`、边缘访问审计 `vpn_query_edge_access_logs`、SD-WAN 链路 SLA 报告 `vpn_link_quality_report` 与多出口路由模拟 `vpn_simulate_egress_route` 等），可选 `-allow-write` 开启受控写操作，无缝接入 Antigravity / Codex / WorkBuddy / Claude / Cursor；
   - **RFC 5424 / 5425 Syslog SIEM 实时外发**（TLS/TCP/UDP）、Prometheus `/metrics` 与 Webhook 告警（飞书 / 钉钉 / 企微 / Slack / 通用 JSON）；
   - 零外部依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签配置、多网关延迟与 MTU 测速（`probe`）、WG-over-TLS 443 本地抗封锁中继（`tunnel`）、出向 443 反向连接器守护（`connector`）、免 VPN 客户端 L4 端口转发（`forward`）、端到端连通性诊断（`check`）及 stdio MCP 服务（`mcp`）。
 

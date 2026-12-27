@@ -149,10 +149,22 @@ func buildMCPTools() []mcpToolDef {
 		},
 		{
 			Name:        "vpn_list_edge_connectors",
-			Description: "List outbound port-443 reverse tunnel connectors, live online/RTT/stream status, published L7/L4 tunnel services, and SNI multiplexer status.",
+			Description: "Inspect Edge Ingress state: outbound port-443 reverse tunnel connectors (live online/RTT/stream status), published L7/L4 tunnel services, port-443 SNI mux config/routes, and managed HTTP/SOCKS5 proxy config.",
 			InputSchema: objectSchema(nil, nil),
 			Annotations: ro,
 			Handler:     mcpListEdgeConnectors,
+		},
+		{
+			Name:        "vpn_query_edge_access_logs",
+			Description: "Query edge reverse tunnel (L7/L4) and managed HTTP/SOCKS5 proxy access audit logs filtered by kind, action, or actor.",
+			InputSchema: objectSchema(map[string]any{
+				"kind":   map[string]any{"type": "string", "enum": []string{"tunnel_l7", "tunnel_l4", "proxy_http", "proxy_socks5"}, "description": "Optional edge log kind filter"},
+				"action": map[string]any{"type": "string", "enum": []string{"allow", "deny"}, "description": "Optional decision filter"},
+				"actor":  map[string]any{"type": "string", "description": "Optional case-insensitive actor substring filter"},
+				"limit":  map[string]any{"type": "integer", "description": "Max rows (default 50, max 500)"},
+			}, nil),
+			Annotations: ro,
+			Handler:     mcpQueryEdgeAccessLogs,
 		},
 		{
 			Name:        "vpn_link_quality_report",
@@ -863,7 +875,27 @@ func mcpListEdgeConnectors(ctx context.Context, c *apiClient, _ map[string]any) 
 	if err := c.doJSON(ctx, http.MethodGet, "/api/edge/sni-mux", nil, &sni); err == nil {
 		out["sni_mux"] = sni
 	}
+	var sniRoutes any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/edge/sni-routes", nil, &sniRoutes); err == nil {
+		out["sni_routes"] = sniRoutes
+	}
+	var proxyCfg any
+	if err := c.doJSON(ctx, http.MethodGet, "/api/edge/proxy/config", nil, &proxyCfg); err == nil {
+		out["managed_proxy"] = proxyCfg
+	}
 	return out, nil
+}
+
+func mcpQueryEdgeAccessLogs(ctx context.Context, c *apiClient, args map[string]any) (any, error) {
+	q := url.Values{}
+	addQueryIfSet(q, "kind", argString(args, "kind"))
+	addQueryIfSet(q, "action", argString(args, "action"))
+	addQueryIfSet(q, "actor", argString(args, "actor"))
+	limit := clampInt(argInt(args, "limit", 50), 1, 500)
+	q.Set("limit", strconv.Itoa(limit))
+	var out any
+	err := c.doJSON(ctx, http.MethodGet, "/api/edge/access-logs?"+q.Encode(), nil, &out)
+	return out, err
 }
 
 func mcpLinkQualityReport(ctx context.Context, c *apiClient, _ map[string]any) (any, error) {

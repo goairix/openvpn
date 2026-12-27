@@ -128,6 +128,15 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	mux.HandleFunc("/api/edge/sni-mux", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"Enabled": true, "DeployMode": "unified"})
 	})
+	mux.HandleFunc("/api/edge/sni-routes", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Routes": []map[string]any{{"ID": "sni-mqtt", "SNIHost": "mqtt.edge.example.com"}}})
+	})
+	mux.HandleFunc("/api/edge/proxy/config", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"HTTPEnabled": true, "SOCKS5Enabled": true})
+	})
+	mux.HandleFunc("/api/edge/access-logs", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"Logs": []map[string]any{{"Kind": "proxy_http", "Actor": "alice", "Action": "deny", "Reason": "private escape"}}})
+	})
 	mux.HandleFunc("/api/sdwan/topology", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"Nodes": []map[string]any{{"GatewayID": "cn-sh-gw", "MeshIP": "100.127.0.1"}},
@@ -167,6 +176,7 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"vpn_list_edge_connectors","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"vpn_link_quality_report","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"vpn_simulate_egress_route","arguments":{"target":"api.openai.com"}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"vpn_query_edge_access_logs","arguments":{"action":"deny","limit":20}}}`,
 	}, "\n") + "\n"
 
 	var stdout, stderr bytes.Buffer
@@ -175,8 +185,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 10 {
-		t.Fatalf("expected 10 JSON-RPC responses (notifications produce no reply), got %d:\n%s", len(lines), stdout.String())
+	if len(lines) != 11 {
+		t.Fatalf("expected 11 JSON-RPC responses (notifications produce no reply), got %d:\n%s", len(lines), stdout.String())
 	}
 
 	extractText := func(line string) string {
@@ -202,8 +212,8 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	var listResp jsonRPCResponse
 	_ = json.Unmarshal([]byte(lines[1]), &listResp)
 	tools := listResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) != 15 {
-		t.Fatalf("expected 15 read-only tools, got %d", len(tools))
+	if len(tools) != 16 {
+		t.Fatalf("expected 16 read-only tools, got %d", len(tools))
 	}
 	for _, rawTool := range tools {
 		name := rawTool.(map[string]any)["name"].(string)
@@ -254,11 +264,15 @@ func TestMCPStdioReadOnlyAndCompositeTools(t *testing.T) {
 	if !strings.Contains(pbrText, "api.openai.com") || !strings.Contains(pbrText, "exit_profile") {
 		t.Fatalf("vpn_simulate_egress_route output missing simulation result: %s", pbrText)
 	}
+	edgeLogText := extractText(lines[10])
+	if !strings.Contains(edgeLogText, "proxy_http") || !strings.Contains(edgeLogText, "private escape") {
+		t.Fatalf("vpn_query_edge_access_logs output missing expected log entry: %s", edgeLogText)
+	}
 
 	// 9. Enable allowWrite=true and verify vpn_resolve_anomaly is exposed & works.
 	rwSrv := newMCPServer(client, true)
-	if len(rwSrv.tools) != 18 {
-		t.Fatalf("expected 18 tools when allowWrite=true, got %d", len(rwSrv.tools))
+	if len(rwSrv.tools) != 19 {
+		t.Fatalf("expected 19 tools when allowWrite=true, got %d", len(rwSrv.tools))
 	}
 	rwResp, replied := rwSrv.handleRequest(context.Background(), jsonRPCRequest{
 		JSONRPC: "2.0",
