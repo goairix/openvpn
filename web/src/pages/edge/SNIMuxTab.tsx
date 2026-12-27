@@ -361,7 +361,8 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
         <div style={{ marginBottom: 8 }}>
           <Typography.Text strong>部署挂载形态</Typography.Text>
           <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-            由启动参数自动探测并锁定不可用形态
+            同机 443
+            端口严格二选一（避免端口冲突）；跨机可同时启动用于架构平滑迁移，但同一时刻仅有一种形态生效，引擎运行中禁止直接切换
           </Typography.Text>
         </div>
 

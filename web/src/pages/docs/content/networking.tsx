@@ -1008,6 +1008,31 @@ export const edgeIngressArticle: WikiArticle = {
             ],
           ]}
         />
+        <WikiCallout
+          tone="warning"
+          title="-enable-sni-mux 与 --edge-listen 是二选一还是可以同时存在？"
+        >
+          <ul>
+            <li>
+              <strong>同一台主机绑定同一 443 端口：严格二选一</strong>
+              ，不可同时开启（后启动的进程会触发
+              <WikiCode>address already in use</WikiCode> 端口冲突）。
+            </li>
+            <li>
+              <strong>
+                不同主机（控制面与边缘网关分机部署）或不同端口：进程层可同时启动，但业务生效策略依然互斥二选一
+              </strong>
+              ：选择「单机统一 443」时仅控制面 <WikiCode>-enable-sni-mux</WikiCode>{' '}
+              执行分流，边缘网关的 <WikiCode>--edge-listen</WikiCode>{' '}
+              会自动暂停转发；选择「多网关边缘 443」时仅边缘网关承接分流，控制面退回普通 HTTPS /
+              ZTNA。
+            </li>
+            <li>
+              <strong>推荐实践</strong>
+              ：日常生产按部署架构二选一，管理端会自动探测并禁用未启动的形态；仅在从单机向多网关平滑迁移的过渡期，可跨机同时启动两者，先关闭引擎总开关、切换形态并切流验证后，再移除旧启动参数。
+            </li>
+          </ul>
+        </WikiCallout>
         <ol>
           <li>
             进入管理端 <strong>「边缘入口 → 443 SNI 复用」</strong>，开启总开关并按需调整
