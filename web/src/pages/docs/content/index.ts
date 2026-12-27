@@ -11,13 +11,17 @@ import {
   case4GlobalArticle,
   case5ZeroTrustArticle,
   case6HomePveArticle,
+  case7EdgeTunnelArticle,
+  case8SDWANArticle,
 } from '@/pages/docs/content/caseStudies'
 import { deploymentArticle, overviewArticle } from '@/pages/docs/content/gettingStarted'
 import { integrationsArticle } from '@/pages/docs/content/integrations'
 import {
   dnsZtnaArticle,
+  edgeIngressArticle,
   nodesRoutingArticle,
   protocolsArticle,
+  sdwanRoutingArticle,
 } from '@/pages/docs/content/networking'
 import {
   clusterOpsArticle,
@@ -50,6 +54,8 @@ export const wikiCategories: WikiCategory[] = [
       protocolsArticle,
       nodesRoutingArticle,
       dnsZtnaArticle,
+      edgeIngressArticle,
+      sdwanRoutingArticle,
       zeroTrustArticle,
       identitySecurityArticle,
       clusterOpsArticle,
@@ -66,6 +72,8 @@ export const wikiCategories: WikiCategory[] = [
       case4GlobalArticle,
       case5ZeroTrustArticle,
       case6HomePveArticle,
+      case7EdgeTunnelArticle,
+      case8SDWANArticle,
     ],
   },
 ]

@@ -13,6 +13,8 @@ import {
   Case5ZeroTrustSvg,
   Case6HomePveSvg,
   Case6HomeVariantsSvg,
+  Case7EdgeTunnelSvg,
+  Case8SDWANSvg,
   OverlapNetnsSvg,
 } from '@/pages/docs/diagrams'
 import type { WikiArticle } from '@/pages/docs/types'
@@ -979,6 +981,269 @@ New-NetFirewallRule -DisplayName "GoAirix VPN RDP" -Direction Inbound -Protocol 
             </li>
           </ul>
         </WikiCallout>
+      </WikiSection>
+    </>
+  ),
+}
+
+export const case7EdgeTunnelArticle: WikiArticle = {
+  slug: 'case-7-edge-tunnel',
+  category: '实战组网',
+  navTitle: '案例七：443 反向穿透与代理',
+  title: '组网案例七：严苛防火墙无公网 IP 机房 443 反向穿透与托管零信任代理',
+  summary:
+    '面对封禁全部入站端口与 UDP 协议的客户/合作方隔离机房，利用单一 TCP 443 端口串联 SNI 透明复用、出向反向连接器（零信任 L7/L4 + 临时受控公开 Webhook）与托管 HTTP/SOCKS5 代理实现免装 VPN 客户端全场景接入。',
+  audience: '实施工程师 / 政企运维 / 平台管理员',
+  readMinutes: 7,
+  keywords: [
+    '案例七',
+    '443 复用',
+    'SNI 透传',
+    '反向隧道',
+    'EdgeConnector',
+    'openvpn-sync connector',
+    'openvpn-sync forward',
+    '受控公开',
+    'Webhook',
+    'HTTP 代理',
+    'SOCKS5',
+  ],
+  headings: [
+    { id: 'c7-bg', title: '1. 业务场景与统一 443 边缘拓扑', level: 2 },
+    { id: 'c7-plan', title: '2. 端口复用、连接器与服务护栏规划表', level: 2 },
+    { id: 'c7-steps', title: '3. 端到端实施步骤与验收命令', level: 2 },
+  ],
+  render: () => (
+    <>
+      <WikiSection id="c7-bg" title="1. 业务场景与统一 443 边缘拓扑">
+        <WikiBadges
+          items={[
+            { label: '仅放行单一 TCP 443', color: 'blue' },
+            { label: '出向 WSS 反向连接器', color: 'orange' },
+            { label: '零信任 L7 / L4 + 公开熔断', color: 'purple' },
+            { label: '托管 HTTP / SOCKS5 代理', color: 'green' },
+          ]}
+        />
+        <p>
+          某客户驻场机房位于金融/政企严控网络中：①{' '}
+          <strong>无公网 IP、禁止开任何入站端口、出口仅放行 TCP 443</strong>
+          （UDP 51820/1194 全被拦截）；② 研发不能在客户终端安装系统级 VPN 虚拟网卡，需免客户端访问
+          机房内部 ERP（HTTP）、隔离 PostgreSQL（TCP 5432）与 MQTT 物联网网关（自签 TLS 8883）；③
+          联调期间需临时向外部合作伙伴开放 48 小时的 Webhook 回调地址，且要求随时可一键熔断；④ CI
+          构建机需通过标准 HTTP/SOCKS5 代理拉取授权内网接口并严防私网横向逃逸。
+        </p>
+        <Case7EdgeTunnelSvg />
+      </WikiSection>
+
+      <WikiSection id="c7-plan" title="2. 端口复用、连接器与服务护栏规划表">
+        <WikiTable
+          columns={['组件 / 服务', '配置要点', '安全控制']}
+          rows={[
+            [
+              '云端 443 SNI 复用',
+              'openvpn-admin -enable-sni-mux；添加 SNI 路由 mqtt.vpn.example.com → connector',
+              '零解密透传端到端 TLS，3s 握手超时防慢连接，支持源 CIDR 白名单',
+            ],
+            [
+              '隔离机房连接器',
+              'ID: conn-dc-sz · 运行 openvpn-sync connector（仅出向 WSS 443）',
+              '本地强校验控制面同步的白名单，拒绝任意目标拨号与云元数据 SSRF',
+            ],
+            [
+              '内部 ERP（零信任 L7）',
+              'PublicHost: erp.vpn.example.com · LocalTarget: 10.60.1.20:8080',
+              '绑定受管资源 + Step-Up；未登录返回 401，自动剥离平台 Cookie',
+            ],
+            [
+              '隔离 DB（零信任 L4）',
+              'Protocol: tcp · LocalTarget: 10.60.1.30:5432 · 绑定受管资源',
+              '开发者通过 openvpn-sync forward 映射至本机 127.0.0.1:15432',
+            ],
+            [
+              '联调 Webhook（受控公开 L7）',
+              'PublicHost: hook.vpn.example.com · 来源白名单 198.51.100.0/24 · 20 RPS · 48h 过期',
+              '超级管理员随时可关闭 AllowPublicTunnels 一键熔断（立刻 403）',
+            ],
+            [
+              '托管代理（HTTP / SOCKS5）',
+              'HTTP :13128 / SOCKS5 :11080 · 个人令牌 gax_me_* 鉴权',
+              '先鉴权后解析，命中连接器服务自动转接，未授权 RFC 1918 私网一律 403',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="c7-steps" title="3. 端到端实施步骤与验收命令">
+        <ol>
+          <li>
+            云端启动 <WikiCode>openvpn-admin -enable-sni-mux</WikiCode>（配合泛域名证书{' '}
+            <WikiCode>*.vpn.example.com</WikiCode>），在「边缘入口 → 443 SNI 复用」开启总开关。
+          </li>
+          <li>
+            在「边缘入口 → 出向反向连接器」创建连接器 <WikiCode>conn-dc-sz</WikiCode>，将一次性{' '}
+            <WikiCode>gax_cn_*</WikiCode> 令牌写入机房主机并常驻启动{' '}
+            <WikiCode>openvpn-sync connector</WikiCode>，确认控制台显示在线。
+          </li>
+          <li>
+            按上表创建 1 条 SNI 路由与 3 条穿透服务，在「托管零信任代理」启用 HTTP / SOCKS5 监听。
+          </li>
+          <li>
+            <strong>端到端验收命令</strong>：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="免装 VPN 客户端的四类入口验收"
+          lang="bash"
+          code={`# 1. 验证 443 SNI 零解密透传至机房 MQTT TLS 证书（不经控制面解密）
+openssl s_client -connect vpn.example.com:443 -servername mqtt.vpn.example.com </dev/null 2>/dev/null | openssl x509 -noout -subject
+
+# 2. 验证零信任 L4 数据库 443 转发（先在个人门户签发 gax_me_* 令牌）
+export OPENVPN_SYNC_TOKEN="gax_me_你的个人令牌"
+openvpn-sync forward -server https://vpn.example.com -listen 127.0.0.1:15432 svc-db-id
+
+# 3. 验证托管 SOCKS5 代理经连接器访问授权目标，且拦截未授权私网逃逸
+curl --socks5-hostname "alice:$OPENVPN_SYNC_TOKEN@vpn.example.com:11080" http://10.60.1.20:8080/healthz
+curl -x "http://alice:$OPENVPN_SYNC_TOKEN@vpn.example.com:13128" http://10.99.99.1:80  # 必须返回 403
+
+# 4. 验证公开 Webhook 熔断：关闭 AllowPublicTunnels 后应立即返回 403，且不影响 erp.vpn.example.com
+curl -i https://hook.vpn.example.com/callback`}
+        />
+      </WikiSection>
+    </>
+  ),
+}
+
+export const case8SDWANArticle: WikiArticle = {
+  slug: 'case-8-sdwan',
+  category: '实战组网',
+  navTitle: '案例八：SD-WAN 多出口容灾',
+  title: '组网案例八：跨境研发多地域 SD-WAN 骨干互联与多出口智能分流（PBR + SLA 容灾）',
+  summary:
+    '构建华东主网关 + 新加坡/美西边缘网关 wg-mesh 加密骨干网，实现研发一次接入即可按域名/GeoIP/CIDR 网关级智能分流至最优出口，同时保障企业内网零逃逸与主链路劣化自动切换至备用出口。',
+  audience: '跨国企业 SRE / 网络架构师',
+  readMinutes: 7,
+  keywords: [
+    '案例八',
+    'SD-WAN',
+    'wg-mesh',
+    '多出口',
+    'PBR',
+    '智能分流',
+    'AI SaaS',
+    'GitHub',
+    'SLA 自动容灾',
+    '迟滞防抖',
+    'nftables',
+  ],
+  headings: [
+    { id: 'c8-bg', title: '1. 跨境业务需求与 SD-WAN 骨干拓扑', level: 2 },
+    { id: 'c8-plan', title: '2. 骨干网、命名出口与 PBR 优先级规划表', level: 2 },
+    { id: 'c8-steps', title: '3. 实施、内核验证与容灾切换演练', level: 2 },
+  ],
+  render: () => (
+    <>
+      <WikiSection id="c8-bg" title="1. 跨境业务需求与 SD-WAN 骨干拓扑">
+        <WikiBadges
+          items={[
+            { label: 'wg-mesh 加密骨干', color: 'blue' },
+            { label: 'DNS → nftables 动态 PBR', color: 'geekblue' },
+            { label: 'RFC 1918 私网绝对豁免', color: 'red' },
+            { label: 'SLA 迟滞自动容灾', color: 'green' },
+          ]}
+        />
+        <p>
+          国内研发团队需要同时满足四类网络诉求：① 稳定低延迟访问国内企业内网（
+          <WikiCode>10.10.0.0/16</WikiCode>）且严守零信任逐包授权；② 研发调用海外 AI API（
+          <WikiCode>openai.com</WikiCode>、<WikiCode>anthropic.com</WikiCode>）与{' '}
+          <WikiCode>github.com</WikiCode> 自动经低延迟<strong>新加坡网关</strong>出公网；③
+          对接北美支付/云白名单 API 固定经<strong>美西网关</strong>固定公网 IP 出口；④
+          国内公网流量直接从华东网关本地直出不绕路，且当新加坡出口延迟超过 250ms 或丢包 ≥ 5%
+          时，自动平滑切至美西备用出口并在恢复稳定后自动回切，全程
+          <strong>研发终端零感知、不换配置</strong>。
+        </p>
+        <Case8SDWANSvg />
+      </WikiSection>
+
+      <WikiSection id="c8-plan" title="2. 骨干网、命名出口与 PBR 优先级规划表">
+        <WikiTable
+          columns={['配置项', '参数规划', '内核与策略行为']}
+          rows={[
+            [
+              'wg-mesh 骨干网',
+              'CIDRV4: 100.127.0.0/16 · UDP 51821 · MTU 1420',
+              '华东 / 新加坡 / 美西三台网关全互联，私钥 0600 本地隔离',
+            ],
+            [
+              '命名出口 exit-sg（主）',
+              'GatewayID: sg-edge-01 · ProbeTarget: 1.1.1.1:443 · FallbackID: exit-us',
+              '自动分配 RouteTableID 101 / FWMark 0x101；经 wg-mesh 指向新加坡骨干 IP',
+            ],
+            [
+              '命名出口 exit-us（备/专用）',
+              'GatewayID: us-west-01 · ProbeTarget: 8.8.8.8:443',
+              '自动分配 RouteTableID 102 / FWMark 0x102；承载北美固定白名单出口与容灾承接',
+            ],
+            [
+              'PBR #10（高优直出）',
+              'MatchType: cidr · 223.5.5.0/24 · Action: direct',
+              '命中后立即 return 跳过后续出口规则，本地直出',
+            ],
+            [
+              'PBR #20（海外 AI / 代码）',
+              'MatchType: domain_suffix · openai.com, anthropic.com, github.com → exit-sg',
+              'dnsproxy 提取真实 RR TTL 异步注入 pbr_v4_* 超时集合并打标 0x101',
+            ],
+            [
+              'PBR #30（北美白名单 API）',
+              'MatchType: cidr · 198.51.100.0/24 → exit-us（可限定特定研发部门）',
+              '按源隧道 IP 集合精确打标 0x102 走美西固定公网 IP',
+            ],
+            [
+              'PBR #40（国内兜底直出）',
+              'MatchType: geoip_country · CN → direct',
+              '国内公网与内网私网零绕行海外；所有 RFC 1918 地址由链首 @exit_private_v4 强制豁免',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="c8-steps" title="3. 实施、内核验证与容灾切换演练">
+        <ol>
+          <li>
+            在「集群与灾备」纳管华东主网关、新加坡与美西远程 mTLS 网关，并放行网关间{' '}
+            <WikiCode>UDP 51821</WikiCode>。
+          </li>
+          <li>
+            进入「SD-WAN 组网 → 骨干网拓扑」启用 <WikiCode>wg-mesh</WikiCode>；随后在「多出口与分流
+            (PBR)」创建 <WikiCode>exit-us</WikiCode> 与 <WikiCode>exit-sg</WikiCode>（将{' '}
+            <WikiCode>FallbackID</WikiCode> 设为 <WikiCode>exit-us</WikiCode>）并录入上述 PBR 规则。
+          </li>
+          <li>
+            在「多出口与分流 (PBR)」顶部使用模拟工具依次验证：<WikiCode>10.10.20.15</WikiCode> 必须
+            显示「私网地址强制跳过出口分流」，<WikiCode>api.openai.com</WikiCode> 命中{' '}
+            <WikiCode>exit-sg</WikiCode>。
+          </li>
+          <li>
+            进入「链路 SLA 与容灾」开启主动探测（RTT 250ms / 丢包 5% / 连续 3 次 / 冷却 120s / 开启
+            自动回切），完成保存后即可执行内核核验与演练：
+          </li>
+        </ol>
+        <WikiCodeBlock
+          title="在华东主网关验收内核策略路由与模拟容灾切换"
+          lang="bash"
+          code={`# 1. 确认 wg-mesh 骨干与对端握手正常
+wg show wg-mesh
+
+# 2. 确认 vpn_pbr_prerouting 私网保护红线位于首条且打标后带 return
+nft list chain inet openvpn_management vpn_pbr_prerouting
+
+# 3. 确认 Linux 策略路由表与默认出口路由已生效
+ip rule show | grep -E "0x101|0x102"
+ip route show table 101
+
+# 4. 可选演练：在测试环境注入延迟验证 SLA 自动切换，或在控制台点击「手动切路」
+# 切路后在「链路 SLA 与容灾」下方「路由切换审计事件」核对切换原因与时间戳`}
+        />
       </WikiSection>
     </>
   ),

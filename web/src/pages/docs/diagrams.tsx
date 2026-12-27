@@ -61,6 +61,17 @@ function Defs({ prefix }: { prefix: string }) {
       >
         <path d="M0 1 L10 5 L0 9 z" fill="#64748b" />
       </marker>
+      <marker
+        id={`${prefix}-arr-purple`}
+        viewBox="0 0 10 10"
+        refX="8"
+        refY="5"
+        markerWidth="6"
+        markerHeight="6"
+        orient="auto-start-reverse"
+      >
+        <path d="M0 1 L10 5 L0 9 z" fill="#9333ea" />
+      </marker>
     </defs>
   )
 }
@@ -1612,6 +1623,327 @@ export function Case6HomeVariantsSvg() {
         <text x="432" y="354" fontSize="10" fill="#475569">
           限制：Windows 不做 SNAT，且关机/休眠会导致全内网断连
         </text>
+      </svg>
+    </WikiSvgFrame>
+  )
+}
+
+export function Case7EdgeTunnelSvg() {
+  return (
+    <WikiSvgFrame title="案例七拓扑：统一 443 SNI 复用 + 无公网 IP 出向反向连接器 + 托管零信任代理">
+      <svg viewBox="0 0 820 350" xmlns="http://www.w3.org/2000/svg" fontFamily={font}>
+        <Defs prefix="c7" />
+
+        {/* Left: External callers */}
+        <rect x="20" y="24" width="210" height="72" rx="10" fill="#eff6ff" stroke="#60a5fa" />
+        <text x="125" y="48" textAnchor="middle" fontSize="12" fontWeight="700" fill="#1e3a8a">
+          浏览器 / Webhook / MQTT
+        </text>
+        <text x="125" y="66" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          仅访问单一公网 TCP 443
+        </text>
+        <text x="125" y="82" textAnchor="middle" fontSize="9.5" fill="#2563eb">
+          免装任何 VPN 虚拟网卡
+        </text>
+
+        <rect x="20" y="132" width="210" height="82" rx="10" fill="#f0fdf4" stroke="#4ade80" />
+        <text x="125" y="156" textAnchor="middle" fontSize="12" fontWeight="700" fill="#166534">
+          研发终端 / CI 构建机
+        </text>
+        <text x="125" y="175" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          openvpn-sync forward (443)
+        </text>
+        <text x="125" y="193" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          HTTP :13128 / SOCKS5 :11080
+        </text>
+        <text x="125" y="208" textAnchor="middle" fontSize="9.5" fill="#15803d">
+          个人令牌 gax_me_* 鉴权
+        </text>
+
+        {/* Center: Cloud Unified Edge */}
+        <rect x="278" y="20" width="264" height="224" rx="12" fill="#1e293b" />
+        <text x="410" y="44" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#ffffff">
+          云端统一边缘控制面（TCP 443）
+        </text>
+        <rect x="294" y="58" width="232" height="44" rx="8" fill="#334155" stroke="#60a5fa" />
+        <text x="410" y="77" textAnchor="middle" fontSize="11" fontWeight="700" fill="#93c5fd">
+          443 TLS SNI 透明复用器
+        </text>
+        <text x="410" y="93" textAnchor="middle" fontSize="9.5" fill="#cbd5e1" fontFamily={mono}>
+          mqtt.edge → 零解密四层透传 · 其余 → HTTPS
+        </text>
+
+        <rect x="294" y="114" width="232" height="50" rx="8" fill="#334155" stroke="#a78bfa" />
+        <text x="410" y="134" textAnchor="middle" fontSize="11" fontWeight="700" fill="#ddd6fe">
+          反向隧道 Hub + 护栏引擎
+        </text>
+        <text x="410" y="152" textAnchor="middle" fontSize="9.5" fill="#cbd5e1">
+          零信任 L7/L4 · 公开限流/过期/一键熔断
+        </text>
+
+        <rect x="294" y="176" width="232" height="52" rx="8" fill="#334155" stroke="#34d399" />
+        <text x="410" y="196" textAnchor="middle" fontSize="11" fontWeight="700" fill="#6ee7b7">
+          托管零信任代理（HTTP / SOCKS5）
+        </text>
+        <text x="410" y="214" textAnchor="middle" fontSize="9.5" fill="#cbd5e1">
+          先鉴权后解析 · 严防 RFC 1918 私网逃逸
+        </text>
+
+        {/* Right: Isolated On-Premise LAN */}
+        <rect
+          x="586"
+          y="24"
+          width="214"
+          height="296"
+          rx="12"
+          fill="#fffbeb"
+          stroke="#f59e0b"
+          strokeDasharray="5 3"
+        />
+        <text x="693" y="46" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#92400e">
+          隔离机房（无公网 IP · 禁入站/UDP）
+        </text>
+        <rect
+          x="602"
+          y="62"
+          width="182"
+          height="58"
+          rx="8"
+          fill="#ffffff"
+          stroke="#d97706"
+          strokeWidth="1.8"
+        />
+        <text x="693" y="84" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#92400e">
+          openvpn-sync connector
+        </text>
+        <text x="693" y="101" textAnchor="middle" fontSize="9.5" fill="#475569" fontFamily={mono}>
+          仅出向 WSS 443 · 本地白名单
+        </text>
+
+        <rect x="602" y="142" width="182" height="44" rx="8" fill="#ffffff" stroke="#cbd5e1" />
+        <text x="693" y="161" textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f172a">
+          内部 ERP / Webhook (L7)
+        </text>
+        <text x="693" y="177" textAnchor="middle" fontSize="9.5" fill="#475569" fontFamily={mono}>
+          10.60.1.20:8080
+        </text>
+
+        <rect x="602" y="198" width="182" height="44" rx="8" fill="#ffffff" stroke="#cbd5e1" />
+        <text x="693" y="217" textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f172a">
+          隔离 PostgreSQL (L4 TCP)
+        </text>
+        <text x="693" y="233" textAnchor="middle" fontSize="9.5" fill="#475569" fontFamily={mono}>
+          10.60.1.30:5432
+        </text>
+
+        <rect x="602" y="254" width="182" height="48" rx="8" fill="#ffffff" stroke="#cbd5e1" />
+        <text x="693" y="274" textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f172a">
+          MQTT / 内部 TLS (SNI 透传)
+        </text>
+        <text x="693" y="291" textAnchor="middle" fontSize="9.5" fill="#475569" fontFamily={mono}>
+          10.60.1.40:8883 (端到端 TLS)
+        </text>
+
+        {/* Bottom audit bar */}
+        <rect x="20" y="264" width="522" height="56" rx="10" fill="#f8fafc" stroke="#cbd5e1" />
+        <text x="281" y="287" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#0f172a">
+          统一边缘访问审计（edge_access_logs）+ 一键熔断
+        </text>
+        <text x="281" y="306" textAnchor="middle" fontSize="10" fill="#475569">
+          全量记录 L7 / L4 / HTTP / SOCKS5 身份、来源 IP、目标与放行/拒绝原因
+        </text>
+
+        {/* Arrows */}
+        <line
+          x1="230"
+          y1="60"
+          x2="276"
+          y2="78"
+          stroke="#2563eb"
+          strokeWidth="1.8"
+          markerEnd="url(#c7-arr-blue)"
+        />
+        <line
+          x1="230"
+          y1="172"
+          x2="276"
+          y2="172"
+          stroke="#16a34a"
+          strokeWidth="1.8"
+          markerEnd="url(#c7-arr-green)"
+        />
+        <line
+          x1="602"
+          y1="92"
+          x2="544"
+          y2="132"
+          stroke="#d97706"
+          strokeWidth="2"
+          markerEnd="url(#c7-arr-amber)"
+        />
+        <text x="564" y="102" textAnchor="middle" fontSize="9" fontWeight="700" fill="#b45309">
+          出向 WSS
+        </text>
+      </svg>
+    </WikiSvgFrame>
+  )
+}
+
+export function Case8SDWANSvg() {
+  return (
+    <WikiSvgFrame title="案例八拓扑：多网关 wg-mesh 加密骨干网 + 多出口智能分流 (PBR) + SLA 自动容灾">
+      <svg viewBox="0 0 820 350" xmlns="http://www.w3.org/2000/svg" fontFamily={font}>
+        <Defs prefix="c8" />
+
+        {/* Left: VPN Users */}
+        <rect x="20" y="96" width="166" height="144" rx="10" fill="#eff6ff" stroke="#60a5fa" />
+        <text x="103" y="122" textAnchor="middle" fontSize="12" fontWeight="700" fill="#1e3a8a">
+          研发终端（不改配置）
+        </text>
+        <text x="103" y="146" textAnchor="middle" fontSize="10" fill="#475569">
+          OpenVPN / WireGuard
+        </text>
+        <text x="103" y="168" textAnchor="middle" fontSize="10" fill="#2563eb" fontFamily={mono}>
+          就近连入华东主网关
+        </text>
+        <text x="103" y="194" textAnchor="middle" fontSize="9.5" fill="#475569">
+          访问内网 / AI SaaS /
+        </text>
+        <text x="103" y="212" textAnchor="middle" fontSize="9.5" fill="#475569">
+          海外白名单 API 一次连入
+        </text>
+
+        {/* Center: East China Primary Gateway with PBR */}
+        <rect x="220" y="28" width="248" height="292" rx="12" fill="#1e293b" />
+        <text x="344" y="54" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#ffffff">
+          华东主网关（100.127.0.1）
+        </text>
+        <text x="344" y="72" textAnchor="middle" fontSize="9.5" fill="#93c5fd" fontFamily={mono}>
+          wg-mesh UDP 51821 · nftables PBR
+        </text>
+
+        <rect x="236" y="88" width="216" height="50" rx="8" fill="#334155" stroke="#f87171" />
+        <text x="344" y="108" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#fca5a5">
+          1. 私网保护红线（最先执行）
+        </text>
+        <text x="344" y="126" textAnchor="middle" fontSize="9.5" fill="#e2e8f0" fontFamily={mono}>
+          @exit_private_v4 return → 内网授权链
+        </text>
+
+        <rect x="236" y="150" width="216" height="68" rx="8" fill="#334155" stroke="#60a5fa" />
+        <text x="344" y="170" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#93c5fd">
+          2. DNS → nftables 动态分流
+        </text>
+        <text x="344" y="188" textAnchor="middle" fontSize="9.5" fill="#e2e8f0" fontFamily={mono}>
+          openai.com / github.com → 0x101
+        </text>
+        <text x="344" y="205" textAnchor="middle" fontSize="9.5" fill="#e2e8f0" fontFamily={mono}>
+          美西白名单 CIDR → 0x102 · CN → direct
+        </text>
+
+        <rect x="236" y="230" width="216" height="72" rx="8" fill="#334155" stroke="#34d399" />
+        <text x="344" y="250" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#6ee7b7">
+          3. linkprobe + SLA 迟滞容灾
+        </text>
+        <text x="344" y="268" textAnchor="middle" fontSize="9.5" fill="#e2e8f0">
+          RTT &gt; 250ms 或丢包 ≥ 5% 连续 3 次
+        </text>
+        <text x="344" y="286" textAnchor="middle" fontSize="9.5" fill="#a7f3d0">
+          自动切至备用出口 · 冷却 120s 防抖
+        </text>
+
+        {/* Right Top: Singapore Primary Exit */}
+        <rect
+          x="526"
+          y="28"
+          width="272"
+          height="88"
+          rx="10"
+          fill="#f0fdf4"
+          stroke="#16a34a"
+          strokeWidth="1.8"
+        />
+        <text x="662" y="52" textAnchor="middle" fontSize="12" fontWeight="700" fill="#166534">
+          新加坡主出口网关（exit-sg）
+        </text>
+        <text x="662" y="72" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          wg-mesh: 100.127.x.x · Table 101 / 0x101
+        </text>
+        <text x="662" y="92" textAnchor="middle" fontSize="10" fill="#15803d">
+          主载 AI SaaS / GitHub · Fallback → exit-us
+        </text>
+
+        {/* Right Middle: US West Standby / Specific Exit */}
+        <rect
+          x="526"
+          y="132"
+          width="272"
+          height="88"
+          rx="10"
+          fill="#faf5ff"
+          stroke="#9333ea"
+          strokeWidth="1.6"
+        />
+        <text x="662" y="156" textAnchor="middle" fontSize="12" fontWeight="700" fill="#6b21a8">
+          美西网关（exit-us · 固定出口 + 容灾备路）
+        </text>
+        <text x="662" y="176" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          wg-mesh: 100.127.y.y · Table 102 / 0x102
+        </text>
+        <text x="662" y="196" textAnchor="middle" fontSize="10" fill="#7e22ce">
+          承载北美白名单 API + 承接新加坡 SLA 切换
+        </text>
+
+        {/* Right Bottom: Direct / Intranet */}
+        <rect x="526" y="236" width="272" height="84" rx="10" fill="#f8fafc" stroke="#94a3b8" />
+        <text x="662" y="260" textAnchor="middle" fontSize="12" fontWeight="700" fill="#0f172a">
+          企业内网资源 & 国内公网直出
+        </text>
+        <text x="662" y="280" textAnchor="middle" fontSize="10" fill="#475569" fontFamily={mono}>
+          10.0.0.0/8 · 172.16.0.0/12 · CN Direct
+        </text>
+        <text x="662" y="300" textAnchor="middle" fontSize="10" fill="#334155">
+          零绕行海外 · 内网仍受零信任逐包鉴权
+        </text>
+
+        {/* Arrows */}
+        <line
+          x1="186"
+          y1="168"
+          x2="218"
+          y2="168"
+          stroke="#2563eb"
+          strokeWidth="2"
+          markerEnd="url(#c8-arr-blue)"
+        />
+        <line
+          x1="468"
+          y1="114"
+          x2="524"
+          y2="72"
+          stroke="#16a34a"
+          strokeWidth="2"
+          markerEnd="url(#c8-arr-green)"
+        />
+        <line
+          x1="468"
+          y1="184"
+          x2="524"
+          y2="176"
+          stroke="#9333ea"
+          strokeWidth="1.8"
+          strokeDasharray="4 3"
+          markerEnd="url(#c8-arr-purple)"
+        />
+        <line
+          x1="468"
+          y1="262"
+          x2="524"
+          y2="276"
+          stroke="#64748b"
+          strokeWidth="1.8"
+          markerEnd="url(#c8-arr-slate)"
+        />
       </svg>
     </WikiSvgFrame>
   )

@@ -917,3 +917,354 @@ dig @10.68.0.1 prod-db.corp.internal | grep status:
     </>
   ),
 }
+
+export const edgeIngressArticle: WikiArticle = {
+  slug: 'edge-ingress',
+  category: '运维与操作',
+  navTitle: '边缘入口与反向穿透',
+  title: '统一边缘入口：443 SNI 复用、出向反向隧道与托管零信任代理',
+  summary:
+    '全面讲解平台在传统 VPN 之外的三大边缘网络能力：TCP 443 零解密 TLS SNI 透明复用、无公网 IP 出向 443 反向连接器（零信任 L7/L4 与受控公开熔断），以及零信任托管 HTTP CONNECT / SOCKS5 代理。',
+  audience: '平台管理员 / 网络工程师 / 研发运维',
+  readMinutes: 11,
+  keywords: [
+    '边缘入口',
+    '443 复用',
+    'SNI',
+    'TLS 透传',
+    '反向隧道',
+    'EdgeConnector',
+    'openvpn-sync connector',
+    'openvpn-sync forward',
+    '公开熔断',
+    'HTTP CONNECT',
+    'SOCKS5',
+    '私网逃逸拦截',
+  ],
+  headings: [
+    { id: 'edge-sni', title: '1. 端口 443 TLS SNI 透明复用（单端口承载多协议）', level: 2 },
+    { id: 'edge-connector', title: '2. 出向 443 反向连接器与 L7/L4 穿透发布', level: 2 },
+    { id: 'edge-public-guard', title: '3. 零信任模式 vs 受控公开模式安全护栏', level: 2 },
+    { id: 'edge-proxy', title: '4. 托管零信任 HTTP CONNECT / SOCKS5 代理配置与使用', level: 2 },
+  ],
+  render: () => (
+    <>
+      <WikiSection id="edge-sni" title="1. 端口 443 TLS SNI 透明复用（单端口承载多协议）">
+        <p>
+          在防火墙仅开放单一 <WikiCode>TCP 443</WikiCode> 端口的云主机或企业边缘节点上，传统方案
+          往往难以同时承载 HTTPS 管理端/ZTNA、WireGuard-over-TLS、OpenVPN TCP 443 以及内部自签 TLS
+          服务（如 MQTT over TLS、Git over TLS、K8s API）。 启用{' '}
+          <strong>443 TLS SNI 透明复用</strong> 后，控制面在 TLS 握手之前仅窥视{' '}
+          <WikiCode>ClientHello</WikiCode> 中的 SNI 域名并<strong>原样字节级透传</strong>，不解密
+          业务流量、不接触后端私钥。
+        </p>
+        <WikiTable
+          columns={['部署模式', '启动参数 / 生效位置', '典型适用场景']}
+          rows={[
+            [
+              <strong>单机统一 443（unified）</strong>,
+              <WikiCode key="u">openvpn-admin -enable-sni-mux</WikiCode>,
+              '单台服务器直接共享 443：命中 SNI 路由时四层透明透传，未命中时自动回退至本机管理后台 / ZTNA HTTPS',
+            ],
+            [
+              <strong>独立边缘网关（edge_gateway）</strong>,
+              <WikiCode key="e">openvpn-gateway serve --edge-listen 0.0.0.0:443</WikiCode>,
+              '多网关架构中由前置边缘网关承接公网 443，将不同 SNI 分流至不同后端或本机隧道进程',
+            ],
+          ]}
+        />
+        <ol>
+          <li>
+            进入管理端 <strong>「边缘入口 → 443 SNI 复用」</strong>，开启总开关并按需调整
+            握手超时（默认 <WikiCode>3s</WikiCode>，防 Slowloris 慢连接攻击）与最大{' '}
+            <WikiCode>ClientHello</WikiCode> 缓冲（默认 <WikiCode>16384B</WikiCode>）。
+          </li>
+          <li>
+            新增透传路由，支持 4 类目标：直连上游（<WikiCode>direct</WikiCode>
+            ，自动拦截环回/云元数据 SSRF）、出向反向连接器（<WikiCode>connector</WikiCode>）、本机
+            WSTunnel（
+            <WikiCode>local_wstunnel</WikiCode>）与本机 OpenVPN TCP（
+            <WikiCode>local_openvpn</WikiCode>）；每条路由可独立配置来源 IP CIDR
+            白名单与并发连接上限。
+          </li>
+          <li>
+            使用页面内置的「<strong>SNI 路由在线模拟探测</strong>」输入测试域名（如{' '}
+            <WikiCode>mqtt.edge.example.com</WikiCode>），确认命中预期路由或默认回退策略后再上线。
+          </li>
+        </ol>
+      </WikiSection>
+
+      <WikiSection id="edge-connector" title="2. 出向 443 反向连接器与 L7/L4 穿透发布">
+        <p>
+          当远端分支机构、客户机房或隔离 VPC <strong>既无公网 IP 又封禁所有 UDP 端口</strong>
+          （甚至禁止安装内核态 WireGuard 虚拟网卡），可在内网运行轻量级纯用户态守护进程{' '}
+          <WikiCode>openvpn-sync connector</WikiCode>：它仅需向云端控制面发起一条{' '}
+          <strong>出向 HTTPS / WSS 443 长连接</strong>，即可在单条加密通道内多路复用并发 L7 HTTP(S)
+          与 L4 TCP/UDP 流。
+        </p>
+        <WikiCodeBlock
+          title="在无公网 IP 隔离内网启动出向 443 反向连接器"
+          lang="bash"
+          code={`# 1. 在管理端「边缘入口 → 出向反向连接器」创建连接器，保存一次性颁发的 gax_cn_* 令牌
+install -m 0600 /dev/stdin /etc/openvpn-sync/connector.token <<< 'gax_cn_你的连接器令牌'
+
+# 2. 启动常驻连接器（仅需出向访问云端 TCP 443，无需任何入站端口）
+openvpn-sync connector \\
+  -server https://vpn.example.com \\
+  -token-file /etc/openvpn-sync/connector.token
+
+# 3. 确认管理端连接器列表显示「在线」与实时心跳 RTT，连接器仅允许拨号控制面实时同步的白名单目标`}
+        />
+        <p>
+          连接器上线后，在同页下方发布 <strong>L7（HTTP/HTTPS）</strong> 或{' '}
+          <strong>L4（TCP/UDP）</strong> 穿透服务：
+        </p>
+        <ul>
+          <li>
+            <strong>零信任 L7 应用（推荐）</strong>：绑定受管资源与独立{' '}
+            <WikiCode>PublicHost</WikiCode>（如 <WikiCode>erp.vpn.example.com</WikiCode>
+            ），用户无需装任何客户端，登录个人门户即可点击直达，每次请求自动核验资源授权、TTL、
+            Step-Up 与来源 CIDR，并剥离平台会话 Cookie 后透传业务流量（支持 WebSocket）。
+          </li>
+          <li>
+            <strong>零信任 L4 服务（数据库 / SSH / 内部 TCP）</strong>：绑定受管资源后，获授权
+            用户在个人门户一键复制 CLI 转发命令，通过纯 HTTPS 443 在本机映射端口：
+          </li>
+        </ul>
+        <WikiCodeBlock
+          title="开发者免装 VPN 虚拟网卡，用 openvpn-sync forward 经 443 穿透访问内网数据库"
+          lang="bash"
+          code={`# 需先在个人门户签发个人同步令牌（gax_me_*）并写入 OPENVPN_SYNC_TOKEN 或 -token-file
+export OPENVPN_SYNC_TOKEN="gax_me_你的个人令牌"
+
+# 将远端隔离机房的 PostgreSQL 映射到本机 127.0.0.1:15432（注意参数位于 <service-id> 之前或之后均支持）
+openvpn-sync forward -server https://vpn.example.com -listen 127.0.0.1:15432 svc-a1b2c3
+
+# 另开终端直接连本机端口即可安全访问远端隔离数据库：
+psql -h 127.0.0.1 -p 15432 -U readonly appdb`}
+        />
+      </WikiSection>
+
+      <WikiSection id="edge-public-guard" title="3. 零信任模式 vs 受控公开模式安全护栏">
+        <WikiCallout tone="warning" title="默认全零信任；公开穿透受全局熔断开关硬约束">
+          <p>
+            新建穿透服务默认采用 <WikiCode>zero_trust</WikiCode> 零信任鉴权模式。若临时需要对外
+            暴露回调地址（如第三方支付/代码仓库 Webhook 或客户演示环境），可切为{' '}
+            <WikiCode>public</WikiCode> 受控公开模式，但必须同时满足以下五重护栏：
+          </p>
+        </WikiCallout>
+        <WikiTable
+          columns={['安全护栏', '默认状态与约束', '防护效果']}
+          rows={[
+            [
+              <strong>全局公开穿透总开关（AllowPublicTunnels）</strong>,
+              '默认关闭，仅超级管理员可开关',
+              '紧急状态下可一键全局熔断所有公开穿透（立刻返回 403），完全不影响零信任穿透服务',
+            ],
+            [
+              <strong>来源 IP CIDR 白名单</strong>,
+              '按服务配置（如第三方 Webhook 出口网段）',
+              '非白名单来源直接拒绝并写入边缘访问审计日志',
+            ],
+            [
+              <strong>每 IP 令牌桶限流 + 并发上限</strong>,
+              '按服务设置 RPS / Burst 与 MaxConnections',
+              '超出速率返回 HTTP 429，防止单 IP 打满连接器通道',
+            ],
+            [
+              <strong>自动过期截止时间（ExpiresAt）</strong>,
+              '支持配置精确截止时刻',
+              '到期自动失效拒绝访问，避免临时演示入口长期遗留',
+            ],
+            [
+              <strong>域名冲突与连接器本地白名单</strong>,
+              '严禁抢占 ZTNA / SNI 路由域名；连接器仅拨号同步目标',
+              '防止低权限管理员劫持 ZTNA 应用或管理后台，且连接器不接受任意目标探测',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="edge-proxy" title="4. 托管零信任 HTTP CONNECT / SOCKS5 代理配置与使用">
+        <p>
+          对于只需让 <WikiCode>curl</WikiCode>、<WikiCode>git</WikiCode>、容器构建机或浏览器
+          走零信任通道的场景，可在 <strong>「边缘入口 → 托管零信任代理」</strong> 开启标准 HTTP
+          CONNECT（默认 <WikiCode>:13128</WikiCode>）与 SOCKS5 RFC 1929（默认{' '}
+          <WikiCode>:11080</WikiCode>）代理，修改保存后即刻热重载生效：
+        </p>
+        <ul>
+          <li>
+            <strong>先鉴权、再解析、防 SSRF</strong>：所有代理连接必须先通过个人同步令牌（
+            <WikiCode>gax_me_*</WikiCode>）或非只读服务账号令牌（<WikiCode>gax_sa_*</WikiCode>
+            ，须持 VPN 或资源模块权限）验证；随后单次解析目标域名并封禁环回/链路本地/云元数据地址。
+          </li>
+          <li>
+            <strong>私网逃逸强拦截</strong>：个人令牌命中的目标会自动匹配「零信任反向连接器服务 →
+            已授权内网资源策略 → 受控公网 Exit Node」三级策略；若仅命中公网出口，代理层会强制拒绝
+            一切 RFC 1918、CGNAT（<WikiCode>100.64.0.0/10</WikiCode>）与 IPv6 ULA 私网目标，绝不
+            产生越权逃逸。
+          </li>
+        </ul>
+        <WikiCodeBlock
+          title="使用个人同步令牌通过 HTTP CONNECT / SOCKS5 代理访问授权目标"
+          lang="bash"
+          code={`# HTTP CONNECT 代理示例（用户名可填账号名，密码填 gax_me_* 个人令牌）
+curl -x "http://alice:gax_me_你的个人令牌@vpn.example.com:13128" https://ifconfig.me
+
+# SOCKS5h 代理示例（由代理服务端统一解析内网或公网域名，防本地 DNS 泄露）
+curl --socks5-hostname "alice:gax_me_你的个人令牌@vpn.example.com:11080" http://10.60.1.20:8080/healthz
+
+# Git 通过受控代理拉取外部或内网代码库
+HTTPS_PROXY="http://alice:gax_me_你的个人令牌@vpn.example.com:13128" git fetch --all`}
+        />
+      </WikiSection>
+    </>
+  ),
+}
+
+export const sdwanRoutingArticle: WikiArticle = {
+  slug: 'sdwan-routing',
+  category: '运维与操作',
+  navTitle: 'SD-WAN 与智能分流',
+  title: '轻量级 SD-WAN：多网关 wg-mesh 骨干网、多出口 PBR 与 SLA 容灾',
+  summary:
+    '详解多地域网关通过 wg-mesh 组建全互联加密骨干网、基于 Linux fwmark/路由表与 DNS 动态集合实现网关级智能分流（PBR），以及基于迟滞防抖算法的链路 SLA 自动容灾与回切。',
+  audience: '网络架构师 / 跨国企业 SRE / 平台管理员',
+  readMinutes: 10,
+  keywords: [
+    'SD-WAN',
+    'wg-mesh',
+    '骨干网',
+    '多出口',
+    'ExitProfile',
+    'PBR',
+    '策略路由',
+    'fwmark',
+    'DNS 动态注入',
+    'linkprobe',
+    'SLA 容灾',
+    '迟滞防抖',
+  ],
+  headings: [
+    { id: 'sdwan-mesh', title: '1. 多网关 wg-mesh 加密骨干网配置', level: 2 },
+    { id: 'sdwan-pbr', title: '2. 命名多出口与网关级智能分流（PBR）', level: 2 },
+    { id: 'sdwan-priv-guard', title: '3. 私网零逃逸保护与 DNS 动态 nftables 集合机制', level: 2 },
+    { id: 'sdwan-sla', title: '4. 主动链路探测（linkprobe）与 SLA 自动容灾回切', level: 2 },
+  ],
+  render: () => (
+    <>
+      <WikiSection id="sdwan-mesh" title="1. 多网关 wg-mesh 加密骨干网配置">
+        <p>
+          在多地域网关部署中（例如华东主网关 + 新加坡边缘网关 + 美西边缘网关），传统模式下用户
+          必须手动切换连接配置文件才能换地域出口。进入 <strong>「SD-WAN 组网 → 骨干网拓扑」</strong>{' '}
+          启用 <WikiCode>wg-mesh</WikiCode> 后，各台 网关会在独立接口 <WikiCode>wg-mesh</WikiCode>
+          （默认 <WikiCode>UDP 51821</WikiCode>） 上自动建立加密骨干互联：
+        </p>
+        <ul>
+          <li>
+            <strong>私钥不出盘</strong>：每台网关在本地生成 <WikiCode>0600</WikiCode> 权限的独立
+            X25519 密钥（<WikiCode>mesh/mesh.key</WikiCode>），仅通过只读接口{' '}
+            <WikiCode>GET /mesh/public-key</WikiCode> 暴露公钥。
+          </li>
+          <li>
+            <strong>确定性骨干地址</strong>：系统基于骨干网段（默认{' '}
+            <WikiCode>100.127.0.0/16</WikiCode> 与 <WikiCode>fd00:127::/64</WikiCode>）按网关 ID
+            确定性分配稳定骨干 IP，新增或停用其他网关不会引发已有节点 IP 漂移。
+          </li>
+          <li>
+            <strong>默认拒绝隔离</strong>：<WikiCode>nftables</WikiCode> 对{' '}
+            <WikiCode>wg-mesh</WikiCode> 实施默认拒绝，仅放行明确声明的跨网关路由前缀或经授权的
+            公网出站转发，绝不使用宽泛的 <WikiCode>ct state established,related accept</WikiCode>。
+          </li>
+        </ul>
+      </WikiSection>
+
+      <WikiSection id="sdwan-pbr" title="2. 命名多出口与网关级智能分流（PBR）">
+        <p>
+          在 <strong>「SD-WAN 组网 → 多出口与分流 (PBR)」</strong> 中，管理员可零客户端改动地实现
+          按域名、公网 CIDR、GeoIP 国家或用户/部门的精细化多出口分流：
+        </p>
+        <ol>
+          <li>
+            <strong>创建命名出口（ExitProfile）</strong>：指定承载出口的网关（
+            <WikiCode>gateway_nat</WikiCode>）或接入节点（<WikiCode>site_egress</WikiCode>）、
+            可选健康探测目标（如 <WikiCode>1.1.1.1:443</WikiCode>）以及容灾备选出口（
+            <WikiCode>FallbackID</WikiCode>）。系统在策略事务内自动分配全局唯一的{' '}
+            <WikiCode>RouteTableID</WikiCode>（<WikiCode>101–249</WikiCode>）与{' '}
+            <WikiCode>FWMark</WikiCode>（避开内置阻断标记 <WikiCode>0x1ff</WikiCode>）。
+          </li>
+          <li>
+            <strong>编排分流规则（EgressRouteRule）</strong>：按优先级数值升序匹配，支持{' '}
+            <WikiCode>domain_suffix</WikiCode>（域名后缀）、<WikiCode>cidr</WikiCode>（公网网段）、
+            <WikiCode>geoip_country</WikiCode>（国家代码）与 <WikiCode>default</WikiCode>（兜底），
+            动作支持导向命名出口（<WikiCode>exit_profile</WikiCode>）、当前网关直出（
+            <WikiCode>direct</WikiCode>）或策略阻断（<WikiCode>block</WikiCode>）。
+          </li>
+          <li>
+            <strong>路由模拟验证</strong>：在页面顶部模拟栏输入任意域名或公网/私网 IP，立即预览
+            命中的规则优先级、打标 <WikiCode>fwmark</WikiCode>、路由表号或私网强制豁免结论。
+          </li>
+        </ol>
+      </WikiSection>
+
+      <WikiSection id="sdwan-priv-guard" title="3. 私网零逃逸保护与 DNS 动态 nftables 集合机制">
+        <WikiCallout tone="danger" title="强安全红线：私有与保留网段永远绕过出口分流">
+          <p>
+            控制面在校验 PBR 规则时会对超网做完整区间重叠检测（拦截 RFC 1918、CGNAT、回环、
+            链路本地、ULA 及覆盖私网的超网如 <WikiCode>8.0.0.0/5</WikiCode>）；同时数据面{' '}
+            <WikiCode>vpn_pbr_prerouting</WikiCode> 链首条规则强制执行{' '}
+            <WikiCode>ip daddr @exit_private_v4 return</WikiCode> 与{' '}
+            <WikiCode>ip6 daddr @exit_private_v6 return</WikiCode>，确保任何内网业务流量始终交由
+            内网零信任授权链逐包裁决，绝不会因公网出口规则逃逸至外部网关。
+          </p>
+        </WikiCallout>
+        <p>
+          对于 <WikiCode>domain_suffix</WikiCode> 域名分流规则，网关内置 DNS 代理在收到上游解析
+          应答后，会提取真实 DNS RR TTL（并钳制在 <WikiCode>60s–3600s</WikiCode>）通过异步工作队列
+          写入对应出口的 <WikiCode>nftables</WikiCode> 超时集合（<WikiCode>pbr_v4_*</WikiCode> /{' '}
+          <WikiCode>pbr_v6_*</WikiCode>），单集合设有上限防内存膨胀；且当策略表重建时自动重注未
+          过期动态 IP，保证长连接与域名分流不断流。
+        </p>
+        <WikiCodeBlock
+          title="在 Linux 网关上核验 PBR 内核生效状态"
+          lang="bash"
+          code={`# 1. 查看 wg-mesh 接口与对端握手
+wg show wg-mesh
+
+# 2. 核验 nftables 策略路由链（确认 @exit_private_v4 return 位于所有 meta mark set 之前）
+nft list chain inet openvpn_management vpn_pbr_prerouting
+
+# 3. 核验 Linux 策略路由规则与独立出口路由表（示例表 101）
+ip rule show | grep fwmark
+ip route show table 101`}
+        />
+      </WikiSection>
+
+      <WikiSection id="sdwan-sla" title="4. 主动链路探测（linkprobe）与 SLA 自动容灾回切">
+        <p>
+          在 <strong>「SD-WAN 组网 → 链路 SLA 与容灾」</strong> 中启用主动探测后，网关会周期性
+          采集各命名出口 <WikiCode>ProbeTarget</WikiCode> 与骨干对端的滑动窗口 RTT、抖动与丢包率，
+          由控制面 <WikiCode>RunSLALoop</WikiCode> 落库并驱动迟滞容灾引擎：
+        </p>
+        <WikiTable
+          columns={['参数', '推荐默认值', '防抖与保护作用']}
+          rows={[
+            ['RTT 延迟阈值 / 丢包阈值', '250 ms / 5%', '任一指标超标或不可达即记为一次退化采样'],
+            ['连续故障触发次数', '3 次', '过滤单次网络偶发抖动，连续超标才触发切换'],
+            ['防抖冷却期（Cooldown）', '120 秒', '每次切换后进入冷却窗，彻底杜绝主备链路反复震荡'],
+            [
+              '自动回切 + 回切延迟裕量',
+              '开启 · 20% 裕量',
+              '仅当主出口持续健康且 RTT 低于阈值的 80% 时才平滑切回主路',
+            ],
+            [
+              '手动一键切路',
+              '随时可用',
+              '运维可在维护窗口直接手动将主出口流量切换至备用出口并自动发布策略快照',
+            ],
+          ]}
+        />
+      </WikiSection>
+    </>
+  ),
+}

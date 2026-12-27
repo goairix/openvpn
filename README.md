@@ -20,6 +20,8 @@
 | **IPv4 / IPv6 全栈双栈** | 三协议共用账号与资源授权，支持 IPv4/IPv6 隧道地址池、路由下发与 `table inet` 双向逐包访问控制 |
 | **网关内置私有 DNS 代理** | 纯 Go RFC 1035 DNS 引擎监听隧道口 `:53`，按当前账号授权执行 **Split-Horizon 过滤**（未授权私有域名返回 `NXDOMAIN`）并记录 DNS 审计日志 |
 | **精细路由与网络控制** | 支持**资源级 ICMPv4 / ICMPv6（Ping）开关**、**受控出口节点（Exit Node，严格屏蔽 RFC 1918/ULA 私网绕过）**、**受控 Site-to-Site 站点互联**及按设备/用户 **QoS 带宽限速**（`tc` HTB + `nftables`，接入节点豁免） |
+| **统一边缘入口与反向穿透** | 支持**端口 443 TLS SNI 透明零解密复用**（`-enable-sni-mux` / `--edge-listen`）、无公网 IP **出向 443 反向连接器（`openvpn-sync connector` / `forward`）**（支持零信任 L7/L4 与带全局熔断开关、来源白名单、限流及过期的受控公开模式）以及**托管零信任 HTTP CONNECT / SOCKS5 代理**（防私网逃逸与反 SSRF） |
+| **轻量级 SD-WAN 与智能分流** | 支持多网关 **`wg-mesh` 加密骨干网**（`0600` 本地 X25519 密钥与默认拒绝隔离）、**命名多出口（唯一 `fwmark` + Linux 路由表 `101–249`）**、**DNS→`nftables` 动态超时集合智能分流（PBR，严格私网零逃逸保护）**及 **`linkprobe` 主动探测 + 迟滞防抖 SLA 自动容灾回切** |
 
 ### 2. 无客户端 ZTNA 与零信任访问治理
 
@@ -44,9 +46,9 @@
 - **连接级流量审计与异常熔断**：基于 Linux `nftables` **NFLOG** 实现 L3/L4 聚合流量审计与 CSV 导出；内置异常行为检测（内网扫描、不可能旅行、非工作时段大流量）与自动隔离熔断。
 - **可观测集成与 AI 运维治理**：
   - 最小模块权限 **Service Account API 令牌（`gax_sa_*`）**（支持服务端物理拦截写操作的 **`ReadOnly` 只读模式**）与 **OpenAPI 3.1.0（`/api/openapi.json`）**；
-  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 12 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、策略模拟、流日志/DNS/审计检索等），可选 `-allow-write` 开启受控写操作，无缝接入 Antigravity / Codex / WorkBuddy / Claude / Cursor；
+  - **纯 Go 内置 MCP Server（`openvpn-sync mcp`）与运维 Skill（[`skills/vpn-ops/SKILL.md`](skills/vpn-ops/SKILL.md)）**：默认只读提供 15 个高语义运维诊断工具（一键连通性根因排查 `vpn_diagnose_access`、安全健康巡检 `vpn_security_posture_report`、边缘连接器状态 `vpn_list_edge_connectors`、SD-WAN 链路 SLA 报告 `vpn_link_quality_report` 与多出口路由模拟 `vpn_simulate_egress_route` 等），可选 `-allow-write` 开启受控写操作，无缝接入 Antigravity / Codex / WorkBuddy / Claude / Cursor；
   - **RFC 5424 / 5425 Syslog SIEM 实时外发**（TLS/TCP/UDP）、Prometheus `/metrics` 与 Webhook 告警（飞书 / 钉钉 / 企微 / Slack / 通用 JSON）；
-  - 零外部依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签配置、多网关延迟与 MTU 测速（`probe`）、WG-over-TLS 443 本地抗封锁中继（`tunnel`）、端到端连通性诊断（`check`）及 stdio MCP 服务（`mcp`）。
+  - 零外部依赖跨平台 **`openvpn-sync` CLI**（macOS / Linux / Windows），支持个人同步令牌（`gax_me_*`）自动续签配置、多网关延迟与 MTU 测速（`probe`）、WG-over-TLS 443 本地抗封锁中继（`tunnel`）、出向 443 反向连接器守护（`connector`）、免 VPN 客户端 L4 端口转发（`forward`）、端到端连通性诊断（`check`）及 stdio MCP 服务（`mcp`）。
 
 ### 5. 多网关集群高可用与加密灾备
 
@@ -86,10 +88,10 @@
 | --- | --- | --- |
 | 管理服务 | `cmd/openvpn-admin` | Go 1.26（4 层 DDD + `google/wire`）；身份认证、零信任策略治理、多网关编排、ZTNA 代理、加密灾备与 SIEM/Webhook 外发，以普通系统账号运行 |
 | 网关服务 | `cmd/openvpn-gateway` | 通过受限 Unix Socket 或 TLS 1.3 mTLS 接收结构化请求，托管 OpenVPN、WireGuard、IPsec/strongSwan、WSTunnel、私有 DNS 代理、`nftables`、`tc` QoS、NFLOG 与 `/net-metrics` |
-| 客户端同步与 AI MCP CLI | `cmd/openvpn-sync` | 零外部依赖跨平台 CLI；提供 `sync`、`status`、`check`、`probe`、`tunnel`、`mcp`（stdio MCP Server）与 `version` 命令 |
+| 客户端同步与 AI MCP CLI | `cmd/openvpn-sync` | 零外部依赖跨平台 CLI；提供 `sync`、`status`、`check`、`probe`、`tunnel`、`connector`、`forward`、`mcp`（stdio MCP Server）与 `version` 命令 |
 | AI 运维治理 Skill | `skills/vpn-ops/SKILL.md` | 标准 Agent Skill；固化连通性排障 SOP、每日安全巡检、异常响应与人工审批红线 |
-| Web 控制台 | `web/` | React 19、TypeScript、Vite、Ant Design 6；提供运行概览、管理控制台与个人自助门户 |
-| 数据存储 | `internal/infrastructure/persistence/` | SQLite（默认启用 WAL 模式与并发安全连接器）或 PostgreSQL（幂等迁移 `001`–`010`） |
+| Web 控制台 | `web/` | React 19、TypeScript、Vite、Ant Design 6；提供运行概览、边缘入口、SD-WAN 组网、管理控制台、系统文档百科与个人自助门户 |
+| 数据存储 | `internal/infrastructure/persistence/` | SQLite（默认启用 WAL 模式与并发安全连接器）或 PostgreSQL（幂等迁移 `001`–`012`） |
 
 默认部署基线为单台 Linux 网关（OpenVPN + 可选 WireGuard / IPsec），并支持按需横向扩展多台远程 mTLS 网关节点与主备接入节点组。
 
