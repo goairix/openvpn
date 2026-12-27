@@ -2,6 +2,25 @@
 
 All notable changes to **GoAirix OpenVPN** are documented in this file.
 
+## [v1.3.0] - 2026-12-27
+
+**GoAirix OpenVPN v1.3.0** 将平台从企业零信任 VPN 边界拓展为 **统一边缘网络入口 + 轻量级 SD-WAN 智能组网平台**，新增端口 443 透明多路复用、出向 443 反向内网穿透、托管零信任正向代理，以及基于 WireGuard 加密骨干的多出口策略路由（PBR）与链路 SLA 质量探测和自动故障切换。
+
+### 新增核心能力
+
+- **统一边缘入口与反向穿透（M9）**
+  - **443 端口 TLS SNI 透明多路复用**：纯 Go 零解密读取 `ClientHello`（SNI/ALPN），单 443 端口同时承载控制面/ZTNA、WSTunnel、OpenVPN TCP 及内网 L4 TLS 透传；内置启动参数自动探测与部署形态锁定（`-enable-sni-mux` 单机统一 vs `--edge-listen` 多网关边缘）、来源 CIDR 白名单、并发上限、SSRF 防护与在线 SNI 试算。
+  - **出向 443 反向穿透连接器（`openvpn-sync connector` / `forward`）**：无公网 IP / 封禁 UDP / 禁装 TUN 的隔离内网节点仅需发起单条出向 HTTPS/WSS 443 加密长连接，即可复用发布 L7 HTTP(S) 与 L4 TCP/UDP 内网服务；默认强制零信任鉴权，受控公开模式需叠加全局 `AllowPublicTunnels` 熔断开关、来源白名单、每 IP 限流与过期时间。
+  - **托管零信任正向代理（HTTP CONNECT / SOCKS5）**：供 `curl` / `git` / IDE / CI Runner 按个人同步令牌（`gax_me_*`）或服务账号令牌（`gax_sa_*`）免装网卡使用；先鉴权后解析单次 DNS（防 DNS 重绑定与 RFC 1918 / 云元数据私网逃逸），并记录完整边缘访问审计日志。
+- **轻量级 SD-WAN 与智能分流（M10）**
+  - **多网关 WireGuard 加密全互联骨干（`wg-mesh`）**：自动化密钥分发、跨区域全互联/Hub-Spoke 拓扑编排与内核接口生命周期管理。
+  - **多出口池与动态策略路由（PBR）**：按目标 CIDR、域名后缀、GeoIP 国家/地区或特定源用户/部门将流量精准分流至直连、指定区域出口网关或隧道；支持 DNS 回答自动注入内核 `nftables` 动态集合、规则优先级、回退策略与在线路径模拟。
+  - **链路 SLA 主动探测与迟滞自动切流**：网关侧持续采集 RTT、抖动与丢包指标，按迟滞窗口自动触发主备出口故障切换与平滑回切，并支持管理员人工切流与事件审计。
+- **数据层、AI 运维与文档**
+  - SQLite / PostgreSQL 新增幂等迁移脚本 `011`–`012`，覆盖边缘入口、连接器、穿透服务、托管代理、访问日志与 SD-WAN 骨干/出口/PBR/SLA 指标表。
+  - `openvpn-sync mcp` 新增边缘访问日志查询工具 `vpn_query_edge_access_logs`（只读工具集扩充至 16 个，运维写模式 19 个），并同步更新 `skills/vpn-ops/SKILL.md` 新增边缘穿透排查与 SD-WAN 分流/SLA 排障 SOP。
+  - 站内 Wiki 与 `README.md` 新增「边缘入口与反向穿透」「SD-WAN 与智能分流」完整运维专题、核心痛点对比定位及案例 7–8 实战组网图解。
+
 ## [v1.2.2] - 2026-12-26
 
 **GoAirix OpenVPN v1.2.2** 正式上线 **GHCR 官方多架构 Docker 镜像（`ghcr.io/goairix/openvpn`，支持 `linux/amd64` 与 `linux/arm64`）** 自动构建与发布，Docker 部署用户可直接 `docker compose pull` 开箱即用，无需在服务器本地编译。

@@ -1,6 +1,6 @@
 # GoAirix OpenVPN 部署与运维手册
 
-文档更新日期：2026-12-26（适用版本 **v1.2.2**）。适用于本仓库当前实现：Go 管理后台（4 层 DDD + SQLite WAL / PostgreSQL）、React 管理界面与运行概览仪表盘、单台 Linux 网关（OpenVPN Community 2.6 + 可选 WireGuard / 原生 IPsec IKEv2 + 私有 DNS 代理 + 无客户端 ZTNA），并可按需扩展多台远程 TLS 1.3 mTLS 网关节点。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
+文档更新日期：2026-12-27（适用版本 **v1.3.0**）。适用于本仓库当前实现：Go 管理后台（4 层 DDD + SQLite WAL / PostgreSQL）、React 管理界面与运行概览仪表盘、单台 Linux 网关（OpenVPN Community 2.6 + 可选 WireGuard / 原生 IPsec IKEv2 + 私有 DNS 代理 + 无客户端 ZTNA + 443 边缘复用/反向穿透/托管代理 + 轻量 SD-WAN），并可按需扩展多台远程 TLS 1.3 mTLS 网关节点。本文以 Debian/Ubuntu、systemd 和 IPv4 为操作基线；其他发行版需调整软件包名称和路径。
 
 本文示例域名、地址、版本号均需按实际环境替换。Linux 安装、服务操作和备份命令在目标服务器的 root Bash 中执行；编译命令在源码根目录以普通用户执行。除明确标注外，不在正在运行的生产服务器上执行测试环境命令。
 
@@ -624,13 +624,14 @@ nft list table inet openvpn_management
 
 ## 12. 版本范围与交付记录
 
-平台默认以单网关、单实例为最简部署基线，当前 **v1.2.2** 已原生支持：
+平台默认以单网关、单实例为最简部署基线，当前 **v1.3.0** 已原生支持：
 - **三协议与下一代网络**：OpenVPN 2.6（含 `tls-crypt-v2`）、WireGuard（含 Per-Peer PQ-PSK、WG-over-TLS 443 WebSocket 抗封锁中继与重叠网段 `netns` 映射）、原生 IPsec / IKEv2（strongSwan `swanctl` + `xfrm-vpn`）、IPv4/IPv6 双栈、网关内置私有 DNS 代理（`:53` Split-Horizon + DNS 审计）、资源级 ICMP 开关、受控 Exit Node 与 Site-to-Site 站点互联；
+- **统一边缘入口与轻量 SD-WAN**：443 端口 TLS SNI 透明多路复用、出向 443 反向穿透连接器（L7 HTTP(S) / L4 TCP/UDP）、托管零信任 HTTP CONNECT / SOCKS5 正向代理、多网关 `wg-mesh` 加密骨干、多出口动态策略路由（PBR）与链路 SLA 探测/迟滞自动切流；
 - **无客户端 ZTNA 与零信任治理**：`/ztna/<app-id>/...` 反向代理、资源组 / 模板、条件访问与离线 GeoIP、JIT 临时权限审批、Step-Up 重认证、定期权限复核与策略模拟器；
 - **运行概览与数据面可观测**：管理端运行概览仪表盘（CPU/内存/磁盘/网络/接口/部署环境自动探测、容器模式下网关侧 `/net-metrics` 叠加）、NFLOG 连接级流量审计、异常自动熔断隔离、QoS 限速；
 - **集群高可用、加密灾备与开放生态**：多网关 TLS 1.3 mTLS 集群、接入节点 HA、Argon2id + AES-256-GCM 定时加密备份与 S3 归档、`gax_sa_*` API 令牌 / OpenAPI 3.1 / Syslog RFC 5424 / `openvpn-sync` CLI、以及飞书 / 企微 / 钉钉目录同步 / SCIM 2.0 / OIDC / WebAuthn Passkeys。
 
-SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`010` 自动升级表结构（不支持跨数据库引擎自动迁移）。
+SQLite 与 PostgreSQL 均通过幂等迁移脚本 `001`–`012` 自动升级表结构（不支持跨数据库引擎自动迁移）。
 
 本手册依据仓库入口参数、systemd 单元、配置/PKI 实现与已有验收记录编写。已有真实 systemd 开机恢复及配置回滚结果见[Linux 验收记录](../superpowers/plans/2026-11-13-storage-and-linux-acceptance.md)，企业级各里程碑规格与实测记录见[企业级演进路线图](../superpowers/specs/2026-12-24-enterprise-evolution-roadmap.md)与 [M6–M8 设计规格](../superpowers/specs/2026-12-25-m8-ztna-and-ipsec-design.md)。Docker 本地体验流程见[本地说明](../../deploy/local/README.md)，其 `/demo` 路径和模拟 systemctl 不适用于本文生产部署。
 
