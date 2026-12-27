@@ -513,42 +513,125 @@ export function ConnectorsTab() {
       <Modal
         open={Boolean(issuedModal)}
         title="连接器令牌已签发（仅显示一次）"
-        footer={[
-          <Button
-            key="copy"
-            type="primary"
-            onClick={() => issuedModal && copy(issuedModal.Token, '已复制连接器令牌')}
-          >
-            复制令牌
-          </Button>,
-          <Button key="close" onClick={() => setIssuedModal(null)}>
-            我已安全保存
-          </Button>,
-        ]}
+        width={680}
+        footer={
+          issuedModal
+            ? [
+                <Button
+                  key="copy-cmd"
+                  onClick={() =>
+                    copy(
+                      `mkdir -p /etc/openvpn-sync\nprintf '%s' '${issuedModal.Token}' > /etc/openvpn-sync/${issuedModal.Connector.ID}.token\nchmod 600 /etc/openvpn-sync/${issuedModal.Connector.ID}.token\nopenvpn-sync connector \\\n  -server ${origin} \\\n  -token-file /etc/openvpn-sync/${issuedModal.Connector.ID}.token`,
+                      '已复制完整启动命令',
+                    )
+                  }
+                >
+                  复制启动命令
+                </Button>,
+                <Button key="copy" onClick={() => copy(issuedModal.Token, '已复制连接器令牌')}>
+                  复制令牌
+                </Button>,
+                <Button key="close" type="primary" onClick={() => setIssuedModal(null)}>
+                  我已安全保存
+                </Button>,
+              ]
+            : null
+        }
         onCancel={() => setIssuedModal(null)}
       >
         {issuedModal && (
-          <Space orientation="vertical" style={{ width: '100%' }}>
+          <Space orientation="vertical" size={14} style={{ width: '100%' }}>
             <Alert
               type="warning"
               showIcon
-              title="令牌仅在服务端保存 SHA-256 哈希，关闭后无法再次查看。"
+              title="令牌仅在服务端保存 SHA-256 哈希，关闭弹窗后无法再次查看，请立即妥善保存。"
             />
-            <Typography.Paragraph copyable code>
-              {issuedModal.Token}
-            </Typography.Paragraph>
-            <Typography.Text type="secondary">启动命令示例：</Typography.Text>
-            <pre
-              style={{
-                padding: 12,
-                borderRadius: 8,
-                background: '#f5f7fa',
-                overflowX: 'auto',
-                fontSize: 12,
-              }}
-            >{`printf '%s' '${issuedModal.Token}' > /etc/openvpn-sync/${issuedModal.Connector.ID}.token
+
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 6,
+                }}
+              >
+                <Typography.Text strong style={{ fontSize: 13 }}>
+                  连接器令牌（{issuedModal.Connector.Name} · {issuedModal.Connector.ID}）
+                </Typography.Text>
+                <Button
+                  size="small"
+                  type="link"
+                  style={{ padding: 0 }}
+                  onClick={() => copy(issuedModal.Token, '已复制连接器令牌')}
+                >
+                  复制令牌
+                </Button>
+              </div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: '#fafafa',
+                  border: '1px solid #e5e7eb',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  fontSize: 12.5,
+                  lineHeight: 1.5,
+                  wordBreak: 'break-all',
+                  color: '#111827',
+                }}
+              >
+                {issuedModal.Token}
+              </div>
+            </div>
+
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 6,
+                }}
+              >
+                <Typography.Text strong style={{ fontSize: 13 }}>
+                  一键启动命令示例
+                </Typography.Text>
+                <Button
+                  size="small"
+                  type="link"
+                  style={{ padding: 0 }}
+                  onClick={() =>
+                    copy(
+                      `mkdir -p /etc/openvpn-sync\nprintf '%s' '${issuedModal.Token}' > /etc/openvpn-sync/${issuedModal.Connector.ID}.token\nchmod 600 /etc/openvpn-sync/${issuedModal.Connector.ID}.token\nopenvpn-sync connector \\\n  -server ${origin} \\\n  -token-file /etc/openvpn-sync/${issuedModal.Connector.ID}.token`,
+                      '已复制完整启动命令',
+                    )
+                  }
+                >
+                  复制全部命令
+                </Button>
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  background: '#0f172a',
+                  color: '#e2e8f0',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  fontSize: 12,
+                  lineHeight: 1.65,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all',
+                  overflowX: 'auto',
+                }}
+              >{`mkdir -p /etc/openvpn-sync
+printf '%s' '${issuedModal.Token}' > /etc/openvpn-sync/${issuedModal.Connector.ID}.token
 chmod 600 /etc/openvpn-sync/${issuedModal.Connector.ID}.token
-openvpn-sync connector -server ${origin} -token-file /etc/openvpn-sync/${issuedModal.Connector.ID}.token`}</pre>
+openvpn-sync connector \\
+  -server ${origin} \\
+  -token-file /etc/openvpn-sync/${issuedModal.Connector.ID}.token`}</pre>
+            </div>
           </Space>
         )}
       </Modal>
@@ -557,25 +640,47 @@ openvpn-sync connector -server ${origin} -token-file /etc/openvpn-sync/${issuedM
       <Modal
         open={Boolean(cmdModal)}
         title={`部署命令 · ${cmdModal?.Name || ''}`}
-        footer={[
-          <Button key="close" type="primary" onClick={() => setCmdModal(null)}>
-            关闭
-          </Button>,
-        ]}
+        width={640}
+        footer={
+          cmdModal
+            ? [
+                <Button
+                  key="copy"
+                  onClick={() =>
+                    copy(
+                      `openvpn-sync connector \\\n  -server ${origin} \\\n  -token-file /etc/openvpn-sync/${cmdModal.ID}.token`,
+                      '已复制部署命令',
+                    )
+                  }
+                >
+                  复制命令
+                </Button>,
+                <Button key="close" type="primary" onClick={() => setCmdModal(null)}>
+                  关闭
+                </Button>,
+              ]
+            : null
+        }
         onCancel={() => setCmdModal(null)}
       >
         {cmdModal && (
-          <Space orientation="vertical" style={{ width: '100%' }}>
+          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
             <Typography.Text type="secondary">
-              边缘主机无需公网 IP 或开放入站端口，仅需出站 TCP 443。
+              边缘主机无需公网 IP 或开放任何入站端口，仅需能够出站访问 TCP 443。
             </Typography.Text>
             <pre
               style={{
-                padding: 12,
+                margin: 0,
+                padding: '12px 14px',
                 borderRadius: 8,
-                background: '#f5f7fa',
-                overflowX: 'auto',
+                background: '#0f172a',
+                color: '#e2e8f0',
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                 fontSize: 12,
+                lineHeight: 1.65,
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-all',
+                overflowX: 'auto',
               }}
             >{`openvpn-sync connector \\
   -server ${origin} \\

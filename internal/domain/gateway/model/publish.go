@@ -12,12 +12,13 @@ type RuntimeStatus struct {
 
 // PolicyStatus describes the active firewall and protocol runtime state confirmed by the gateway.
 type PolicyStatus struct {
-	Version      uint64         `json:",omitempty"`
-	Digest       string         `json:",omitempty"`
-	Blocked      bool           `json:",omitempty"`
-	ConfigPaused bool           `json:",omitempty"`
-	Isolated     []netip.Addr   `json:",omitempty"`
-	Runtime      *RuntimeStatus `json:",omitempty"`
+	Version           uint64         `json:",omitempty"`
+	Digest            string         `json:",omitempty"`
+	Blocked           bool           `json:",omitempty"`
+	ConfigPaused      bool           `json:",omitempty"`
+	Isolated          []netip.Addr   `json:",omitempty"`
+	Runtime           *RuntimeStatus `json:",omitempty"`
+	EdgeMuxListenAddr string         `json:",omitempty"`
 }
 
 // PublishResult describes the observed outcome of one policy publish attempt.

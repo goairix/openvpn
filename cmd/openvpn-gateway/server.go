@@ -95,7 +95,8 @@ func serve(iface, socket, instanceDir, publicHost string, mtlsCfg gateway.MTLSCo
 		return pbrMgr.ApplySnapshot(pctx, snap)
 	}
 	var edgeMux *snimux.Mux
-	if strings.TrimSpace(edgeListen) != "" {
+	if trimmedEdgeListen := strings.TrimSpace(edgeListen); trimmedEdgeListen != "" {
+		firewall.EdgeMuxListenAddr = trimmedEdgeListen
 		edgeMux = snimux.New(snimux.Config{}, snimux.NewSafeDialer(snimux.DefaultDialTimeout, nil))
 		edgeMux.SetEnabled(false)
 		firewall.ApplyEdgeMux = func(_ context.Context, snap gateway.Snapshot) error {

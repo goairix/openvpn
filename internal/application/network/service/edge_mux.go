@@ -19,6 +19,9 @@ type EdgeMuxReloadHook func(cfg netmodel.SNIMuxConfig, routes []netmodel.TLSPass
 // EdgeConnectorSyncHook pushes refreshed local target allowlists to affected online edge connectors.
 type EdgeConnectorSyncHook func(ctx context.Context, connectorID string)
 
+// SNIMuxRuntimeProbe inspects live process startup flags (-enable-sni-mux vs gateway --edge-listen).
+type SNIMuxRuntimeProbe func(ctx context.Context) netmodel.SNIMuxRuntimeStatus
+
 // EdgeMuxService manages port-443 TLS SNI multiplexer configuration and passthrough routes.
 type EdgeMuxService struct {
 	configs netrepo.NetworkConfigRepository
@@ -28,6 +31,7 @@ type EdgeMuxService struct {
 	hookMu          sync.RWMutex
 	onChange        EdgeMuxReloadHook
 	onConnectorSync EdgeConnectorSyncHook
+	runtimeProbe    SNIMuxRuntimeProbe
 }
 
 // NewEdgeMuxService constructs an EdgeMuxService.
@@ -51,6 +55,24 @@ func (s *EdgeMuxService) SetConnectorSyncHook(fn EdgeConnectorSyncHook) {
 	s.hookMu.Lock()
 	s.onConnectorSync = fn
 	s.hookMu.Unlock()
+}
+
+// SetRuntimeProbe registers a runtime capability probe for startup-bound SNI mux modes.
+func (s *EdgeMuxService) SetRuntimeProbe(fn SNIMuxRuntimeProbe) {
+	s.hookMu.Lock()
+	s.runtimeProbe = fn
+	s.hookMu.Unlock()
+}
+
+func (s *EdgeMuxService) probeRuntime(ctx context.Context) *netmodel.SNIMuxRuntimeStatus {
+	s.hookMu.RLock()
+	fn := s.runtimeProbe
+	s.hookMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	st := fn(ctx)
+	return &st
 }
 
 func (s *EdgeMuxService) notifyConnectorSync(ctx context.Context, ids ...string) {
@@ -88,15 +110,42 @@ func (s *EdgeMuxService) notifyReload(ctx context.Context) {
 	fn(cfg, routes)
 }
 
-// ReadConfig returns the current SNI multiplexer configuration.
+// ReadConfig returns the current SNI multiplexer configuration enriched with runtime listener readiness.
 func (s *EdgeMuxService) ReadConfig(ctx context.Context) (netmodel.SNIMuxConfig, error) {
-	return s.configs.ReadSNIMux(ctx)
+	cfg, err := s.configs.ReadSNIMux(ctx)
+	if err != nil {
+		return netmodel.SNIMuxConfig{}, err
+	}
+	cfg.Runtime = s.probeRuntime(ctx)
+	return cfg, nil
 }
 
 // SaveConfig validates and persists SNI multiplexer settings inside a policy transaction.
 func (s *EdgeMuxService) SaveConfig(ctx context.Context, actorID string, cfg netmodel.SNIMuxConfig) (netmodel.SNIMuxConfig, error) {
+	cfg.Runtime = nil
 	if err := cfg.NormalizeAndValidate(); err != nil {
 		return netmodel.SNIMuxConfig{}, err
+	}
+	rt := s.probeRuntime(ctx)
+	if rt != nil {
+		prev, _ := s.configs.ReadSNIMux(ctx)
+		if prev.Enabled && cfg.Enabled && prev.DeployMode != cfg.DeployMode {
+			return netmodel.SNIMuxConfig{}, sharederr.ErrConflict.WithMessage("443 SNI 多路复用引擎处于启用状态，禁止直接切换部署形态；请先关闭总开关后再切换")
+		}
+		if cfg.DeployMode == netmodel.SNIDeployUnified && !rt.UnifiedReady && (cfg.Enabled || cfg.DeployMode != prev.DeployMode) {
+			reason := rt.UnifiedReason
+			if reason == "" {
+				reason = "控制面启动时未开启 -enable-sni-mux，无法使用单机统一 443 形态"
+			}
+			return netmodel.SNIMuxConfig{}, sharederr.ErrConflict.WithMessage(reason)
+		}
+		if cfg.DeployMode == netmodel.SNIDeployEdgeGateway && !rt.EdgeGatewayReady && (cfg.Enabled || cfg.DeployMode != prev.DeployMode) {
+			reason := rt.EdgeGatewayReason
+			if reason == "" {
+				reason = "集群中未检测到启用 --edge-listen 的在线边缘网关，无法使用多网关边缘 443 形态"
+			}
+			return netmodel.SNIMuxConfig{}, sharederr.ErrConflict.WithMessage(reason)
+		}
 	}
 	action := fmt.Sprintf("edge_sni_mux.configure enabled=%t mode=%s timeout=%ds",
 		cfg.Enabled, cfg.DeployMode, cfg.HandshakeTimeoutSec)
@@ -114,6 +163,7 @@ func (s *EdgeMuxService) SaveConfig(ctx context.Context, actorID string, cfg net
 		return netmodel.SNIMuxConfig{}, wrapNetworkTxError(err)
 	}
 	s.notifyReload(ctx)
+	cfg.Runtime = rt
 	return cfg, nil
 }
 

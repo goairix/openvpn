@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,13 @@ type GatewayTarget struct {
 	Node      gwmodel.GatewayNode
 	Transport gwport.GatewayTransport
 	Err       error
+}
+
+// EdgeMuxGatewayEndpoint describes one online gateway started with --edge-listen for edge 443 SNI muxing.
+type EdgeMuxGatewayEndpoint struct {
+	GatewayID  string
+	Name       string
+	ListenAddr string
 }
 
 type cachedTransport struct {
@@ -536,4 +544,50 @@ func (s *GatewayClusterService) ProbeRemoteGateways(ctx context.Context) {
 			s.alerts.NotifyGatewayNodeOffline(ctx, gw.ID, gw.Name, res.Error)
 		}
 	}
+}
+
+// EdgeMuxCapableGateways probes all enabled gateways with a bounded timeout and returns
+// those running with a non-empty --edge-listen port-443 SNI multiplexer address.
+func (s *GatewayClusterService) EdgeMuxCapableGateways(ctx context.Context) []EdgeMuxGatewayEndpoint {
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	targets, err := s.ActiveTargets(ctx)
+	if err != nil || len(targets) == 0 {
+		return nil
+	}
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		out []EdgeMuxGatewayEndpoint
+	)
+	for _, t := range targets {
+		if t.Err != nil || t.Transport == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(target GatewayTarget) {
+			defer wg.Done()
+			probeCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			defer cancel()
+			st, readErr := target.Transport.ReadPolicy(probeCtx)
+			if readErr != nil {
+				return
+			}
+			addr := strings.TrimSpace(st.EdgeMuxListenAddr)
+			if addr == "" {
+				return
+			}
+			mu.Lock()
+			out = append(out, EdgeMuxGatewayEndpoint{
+				GatewayID:  target.Node.ID,
+				Name:       target.Node.Name,
+				ListenAddr: addr,
+			})
+			mu.Unlock()
+		}(t)
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool { return out[i].GatewayID < out[j].GatewayID })
+	return out
 }

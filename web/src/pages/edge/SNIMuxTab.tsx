@@ -4,21 +4,23 @@ import {
   Button,
   Card,
   Col,
+  Divider,
   Form,
   Input,
   InputNumber,
   Modal,
   Popconfirm,
   Row,
-  Segmented,
   Select,
   Space,
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
+import { CheckCircleFilled, LockOutlined } from '@ant-design/icons'
 import type {
   EdgeConnector,
   SNIMuxConfig,
@@ -35,14 +37,17 @@ const targetKindLabels: Record<TLSPassthroughRoute['TargetKind'], string> = {
   local_openvpn: '本机 OpenVPN TCP',
 }
 
+const defaultConfig: SNIMuxConfig = {
+  Enabled: false,
+  DeployMode: 'unified',
+  HandshakeTimeoutSec: 3,
+  MaxHelloBytes: 16384,
+}
+
 export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
   const { request } = useSession()
-  const [cfg, setCfg] = useState<SNIMuxConfig>({
-    Enabled: false,
-    DeployMode: 'unified',
-    HandshakeTimeoutSec: 3,
-    MaxHelloBytes: 16384,
-  })
+  const [cfg, setCfg] = useState<SNIMuxConfig>(defaultConfig)
+  const [savedCfg, setSavedCfg] = useState<SNIMuxConfig>(defaultConfig)
   const [routes, setRoutes] = useState<TLSPassthroughRoute[]>([])
   const [connectors, setConnectors] = useState<EdgeConnector[]>([])
   const [loading, setLoading] = useState(true)
@@ -68,7 +73,12 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
           (r) => r.json() as Promise<{ Routes?: TLSPassthroughRoute[] }>,
         ),
       ])
-      setCfg(cfgRes)
+      const alignedCfg: SNIMuxConfig =
+        !cfgRes.Enabled && cfgRes.Runtime?.LockedMode
+          ? { ...cfgRes, DeployMode: cfgRes.Runtime.LockedMode }
+          : cfgRes
+      setCfg(alignedCfg)
+      setSavedCfg(cfgRes)
       setRoutes(routesRes.Routes || [])
       void request('edge/connectors')
         .then((r) => r.json() as Promise<{ Connectors?: EdgeConnector[] }>)
@@ -85,12 +95,60 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
     void load()
   }, [load])
 
+  const runtime = cfg.Runtime
+  const unifiedReady = runtime ? runtime.UnifiedReady : true
+  const edgeReady = runtime ? runtime.EdgeGatewayReady : true
+
+  const unifiedDisableReason = !unifiedReady
+    ? runtime?.UnifiedReason ||
+      '控制面启动时未开启 -enable-sni-mux 参数，无法挂载单机统一 443 形态。'
+    : savedCfg.Enabled && savedCfg.DeployMode === 'edge_gateway'
+      ? '当前已启用「多网关边缘 443」形态；为避免 443 入口流量瞬断，请先关闭右上角总开关后再切换。'
+      : ''
+
+  const edgeDisableReason = !edgeReady
+    ? runtime?.EdgeGatewayReason ||
+      '集群中未检测到启用 --edge-listen 参数的在线边缘网关，无法切换至多网关边缘 443 形态。'
+    : savedCfg.Enabled && savedCfg.DeployMode === 'unified'
+      ? '当前已启用「单机统一 443」形态；为避免 443 入口流量瞬断，请先关闭右上角总开关后再切换。'
+      : ''
+
+  const selectedModeReady = cfg.DeployMode === 'unified' ? unifiedReady : edgeReady
+  const enableSwitchDisabled = !cfg.Enabled && !selectedModeReady
+  const enableSwitchTip = enableSwitchDisabled
+    ? cfg.DeployMode === 'unified'
+      ? unifiedDisableReason
+      : edgeDisableReason
+    : ''
+
+  const runtimeMismatch =
+    savedCfg.Enabled &&
+    ((savedCfg.DeployMode === 'unified' && !unifiedReady) ||
+      (savedCfg.DeployMode === 'edge_gateway' && !edgeReady))
+
+  const hasUnsavedChanges =
+    cfg.DeployMode !== savedCfg.DeployMode ||
+    cfg.HandshakeTimeoutSec !== savedCfg.HandshakeTimeoutSec ||
+    cfg.MaxHelloBytes !== savedCfg.MaxHelloBytes ||
+    (cfg.LocalWSTunnelAddr || '') !== (savedCfg.LocalWSTunnelAddr || '') ||
+    (cfg.LocalOpenVPNAddr || '') !== (savedCfg.LocalOpenVPNAddr || '')
+
   const saveConfig = async (nextCfg: SNIMuxConfig) => {
     setSaving(true)
     setErr('')
     try {
-      await request('edge/sni-mux', 'PUT', nextCfg)
-      setCfg(nextCfg)
+      const payload: SNIMuxConfig = {
+        Enabled: nextCfg.Enabled,
+        DeployMode: nextCfg.DeployMode,
+        HandshakeTimeoutSec: nextCfg.HandshakeTimeoutSec,
+        MaxHelloBytes: nextCfg.MaxHelloBytes,
+        LocalWSTunnelAddr: nextCfg.LocalWSTunnelAddr || '',
+        LocalOpenVPNAddr: nextCfg.LocalOpenVPNAddr || '',
+      }
+      await request('edge/sni-mux', 'PUT', payload)
+      const merged: SNIMuxConfig = { ...payload, Runtime: cfg.Runtime }
+      setCfg(merged)
+      setSavedCfg(merged)
       message.success('443 SNI 多路复用配置已保存并生效')
       onChanged?.()
     } catch (e) {
@@ -194,50 +252,222 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
+  const modeCards: Array<{
+    value: SNIMuxConfig['DeployMode']
+    title: string
+    flag: string
+    summary: string
+    ready: boolean
+    readyBadge: string
+    disableReason: string
+  }> = [
+    {
+      value: 'unified',
+      title: '单机统一 443',
+      flag: 'openvpn-admin -enable-sni-mux',
+      summary:
+        '由控制面进程在同一 443 端口前置挂载 SNI 分流器，未命中路由时无缝回退至管理端 HTTPS / ZTNA。',
+      ready: unifiedReady,
+      readyBadge: runtime?.UnifiedListenAddr
+        ? `已就绪 · ${runtime.UnifiedListenAddr}`
+        : '控制面已就绪',
+      disableReason: unifiedDisableReason,
+    },
+    {
+      value: 'edge_gateway',
+      title: '多网关边缘 443',
+      flag: 'openvpn-gateway serve --edge-listen 0.0.0.0:443',
+      summary: '由边缘网关节点独立监听 443 承接多区域 TLS 透传与协议分发，控制面集中下发策略快照。',
+      ready: edgeReady,
+      readyBadge: runtime?.EdgeGateways?.length
+        ? `${runtime.EdgeGateways.length} 个网关就绪 · ${runtime.EdgeGateways.map((g) => `${g.Name || g.GatewayID}(${g.ListenAddr})`).join(', ')}`
+        : '边缘网关已就绪',
+      disableReason: edgeDisableReason,
+    },
+  ]
+
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       {err && <Alert type="error" showIcon title={err} closable onClose={() => setErr('')} />}
 
+      {runtime && !unifiedReady && !edgeReady && (
+        <Alert
+          type="warning"
+          showIcon
+          title="当前未检测到任何已启动的 443 SNI 多路复用监听进程"
+          description={
+            <span>
+              两种部署形态均须在进程启动时确定：单机部署请为控制面添加 <code>-enable-sni-mux</code>
+              （需配置 TLS 证书）；多网关边缘部署请为网关进程添加{' '}
+              <code>--edge-listen 0.0.0.0:443</code> 后刷新本页。
+            </span>
+          }
+        />
+      )}
+
+      {runtimeMismatch && (
+        <Alert
+          type="warning"
+          showIcon
+          title="已保存的部署形态与当前进程启动参数不一致"
+          description="当前配置处于启用状态，但对应的 443 多路复用监听器未启动。请先关闭右上角总开关并对齐部署形态，或按对应启动参数重启进程。"
+        />
+      )}
+
       <Card
         loading={loading}
-        title="443 端口 TLS SNI 透明多路复用引擎"
+        title={
+          <Space size={8} wrap>
+            <span>443 端口 TLS SNI 透明多路复用引擎</span>
+            <Tag color={cfg.Enabled ? 'success' : 'default'}>
+              {cfg.Enabled ? '已启用' : '已关闭'}
+            </Tag>
+            {hasUnsavedChanges && <Tag color="processing">有未保存修改</Tag>}
+          </Space>
+        }
         extra={
-          <Space>
-            <Typography.Text type="secondary">{cfg.Enabled ? '已启用' : '已关闭'}</Typography.Text>
-            <Switch
-              checked={cfg.Enabled}
+          <Space size={12}>
+            <Tooltip title={enableSwitchTip}>
+              <Space size={6}>
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  引擎总开关
+                </Typography.Text>
+                <Switch
+                  checked={cfg.Enabled}
+                  disabled={enableSwitchDisabled}
+                  loading={saving}
+                  onChange={(checked) => void saveConfig({ ...cfg, Enabled: checked })}
+                />
+              </Space>
+            </Tooltip>
+            <Button
+              type="primary"
               loading={saving}
-              onChange={(checked) => void saveConfig({ ...cfg, Enabled: checked })}
-            />
+              disabled={!selectedModeReady && cfg.Enabled}
+              onClick={() => void saveConfig(cfg)}
+            >
+              保存配置
+            </Button>
           </Space>
         }
       >
         <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
-          纯 Go 零解密读取 TLS ClientHello（SNI / ALPN），单 443
-          端口同时承载控制台/ZTNA、WSTunnel、OpenVPN TCP 及 L4 TLS 透传。单机模式需在启动参数开启{' '}
-          <code>-enable-sni-mux</code>；边缘网关模式需配置 <code>-edge-listen :443</code>。
+          纯 Go 零解密读取 TLS ClientHello（SNI / ALPN），在单一 443 端口上同时承载管理端 /
+          ZTNA、WSTunnel、OpenVPN TCP 及内网 L4 TLS
+          透传。部署形态由进程启动参数决定，未启动对应监听或引擎运行中时禁止随意切换。
         </Typography.Paragraph>
 
+        {/* Section 1: Startup-locked Deploy Mode Selector */}
+        <div style={{ marginBottom: 8 }}>
+          <Typography.Text strong>部署挂载形态</Typography.Text>
+          <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+            由启动参数自动探测并锁定不可用形态
+          </Typography.Text>
+        </div>
+
+        <Row gutter={[12, 12]}>
+          {modeCards.map((item) => {
+            const selected = cfg.DeployMode === item.value
+            const disabled = Boolean(item.disableReason) && !selected
+            return (
+              <Col xs={24} md={12} key={item.value}>
+                <div
+                  role="radio"
+                  aria-checked={selected}
+                  aria-disabled={disabled}
+                  onClick={() => {
+                    if (disabled || selected) return
+                    setCfg((prev) => ({ ...prev, DeployMode: item.value }))
+                  }}
+                  style={{
+                    height: '100%',
+                    padding: '14px 16px',
+                    borderRadius: 10,
+                    border: selected
+                      ? '1.5px solid #1677ff'
+                      : disabled
+                        ? '1px dashed #d9d9d9'
+                        : '1px solid #d9d9d9',
+                    background: selected ? '#f0f7ff' : disabled ? '#fafafa' : '#ffffff',
+                    cursor: disabled ? 'not-allowed' : selected ? 'default' : 'pointer',
+                    opacity: disabled ? 0.78 : 1,
+                    transition: 'all 0.15s ease',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <Space size={6}>
+                        {selected ? (
+                          <CheckCircleFilled style={{ color: '#1677ff' }} />
+                        ) : disabled ? (
+                          <LockOutlined style={{ color: '#8c8c8c' }} />
+                        ) : null}
+                        <Typography.Text strong>{item.title}</Typography.Text>
+                        {selected && <Tag color="blue">当前形态</Tag>}
+                      </Space>
+                      <Tag color={item.ready ? 'success' : 'default'}>
+                        {item.ready ? item.readyBadge : '未启动监听'}
+                      </Tag>
+                    </div>
+
+                    <div style={{ marginBottom: 6 }}>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        启动参数：
+                      </Typography.Text>
+                      <Typography.Text code style={{ fontSize: 12 }}>
+                        {item.flag}
+                      </Typography.Text>
+                    </div>
+
+                    <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.6 }}>
+                      {item.summary}
+                    </Typography.Text>
+                  </div>
+
+                  {disabled && (
+                    <div
+                      style={{
+                        marginTop: 4,
+                        padding: '6px 10px',
+                        borderRadius: 6,
+                        background: '#f5f5f5',
+                        border: '1px solid #ececec',
+                        fontSize: 12,
+                        color: '#595959',
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <LockOutlined style={{ marginRight: 6, color: '#8c8c8c' }} />
+                      <strong>禁止切换：</strong>
+                      {item.disableReason}
+                    </div>
+                  )}
+                </div>
+              </Col>
+            )
+          })}
+        </Row>
+
+        <Divider style={{ margin: '18px 0 16px' }} />
+
+        {/* Section 2: Protocol Handshake & Loopback Targets */}
         <Row gutter={[16, 16]}>
-          <Col xs={24} md={8}>
+          <Col xs={24} sm={12} lg={6}>
             <div style={{ marginBottom: 6 }}>
-              <Typography.Text type="secondary">部署挂载形态</Typography.Text>
-            </div>
-            <Segmented
-              block
-              value={cfg.DeployMode}
-              onChange={(val) =>
-                setCfg((prev) => ({ ...prev, DeployMode: val as SNIMuxConfig['DeployMode'] }))
-              }
-              options={[
-                { label: '单机统一 443', value: 'unified' },
-                { label: '多网关边缘 443', value: 'edge_gateway' },
-              ]}
-            />
-          </Col>
-          <Col xs={12} md={4}>
-            <div style={{ marginBottom: 6 }}>
-              <Typography.Text type="secondary">首包超时（秒）</Typography.Text>
+              <Typography.Text type="secondary">首包握手超时（秒）</Typography.Text>
             </div>
             <InputNumber
               min={1}
@@ -247,9 +477,9 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
               onChange={(v) => setCfg((prev) => ({ ...prev, HandshakeTimeoutSec: Number(v || 3) }))}
             />
           </Col>
-          <Col xs={12} md={4}>
+          <Col xs={24} sm={12} lg={6}>
             <div style={{ marginBottom: 6 }}>
-              <Typography.Text type="secondary">Hello 上限（字节）</Typography.Text>
+              <Typography.Text type="secondary">ClientHello 上限（字节）</Typography.Text>
             </div>
             <InputNumber
               min={512}
@@ -260,58 +490,71 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
               onChange={(v) => setCfg((prev) => ({ ...prev, MaxHelloBytes: Number(v || 16384) }))}
             />
           </Col>
-          <Col xs={24} md={8}>
+          <Col xs={24} sm={12} lg={6}>
             <div style={{ marginBottom: 6 }}>
-              <Typography.Text type="secondary">本机隧道默认回环目标（可选）</Typography.Text>
+              <Typography.Text type="secondary">本机 WSTunnel 回环地址（可选）</Typography.Text>
             </div>
-            <Space.Compact style={{ width: '100%' }}>
-              <Input
-                placeholder="WSTunnel 如 127.0.0.1:8443"
-                value={cfg.LocalWSTunnelAddr || ''}
-                onChange={(e) => setCfg((prev) => ({ ...prev, LocalWSTunnelAddr: e.target.value }))}
-              />
-              <Input
-                placeholder="OpenVPN 如 127.0.0.1:1194"
-                value={cfg.LocalOpenVPNAddr || ''}
-                onChange={(e) => setCfg((prev) => ({ ...prev, LocalOpenVPNAddr: e.target.value }))}
-              />
-            </Space.Compact>
+            <Input
+              placeholder="如 127.0.0.1:8443"
+              value={cfg.LocalWSTunnelAddr || ''}
+              onChange={(e) => setCfg((prev) => ({ ...prev, LocalWSTunnelAddr: e.target.value }))}
+            />
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <div style={{ marginBottom: 6 }}>
+              <Typography.Text type="secondary">本机 OpenVPN TCP 回环地址（可选）</Typography.Text>
+            </div>
+            <Input
+              placeholder="如 127.0.0.1:1194"
+              value={cfg.LocalOpenVPNAddr || ''}
+              onChange={(e) => setCfg((prev) => ({ ...prev, LocalOpenVPNAddr: e.target.value }))}
+            />
           </Col>
         </Row>
 
-        <Row gutter={[16, 12]} align="middle" style={{ marginTop: 16 }}>
-          <Col xs={24} md={14}>
-            <Space.Compact style={{ width: '100%' }}>
-              <Input
-                placeholder="输入 SNI 域名试算命中路由，如 mqtt.iot.example.com"
-                value={testHost}
-                onChange={(e) => setTestHost(e.target.value)}
-                onPressEnter={() => void runTest()}
-              />
-              <Button loading={testing} onClick={() => void runTest()}>
-                SNI 试算
-              </Button>
-            </Space.Compact>
-          </Col>
-          <Col xs={24} md={10} style={{ textAlign: 'right' }}>
-            <Button type="primary" loading={saving} onClick={() => void saveConfig(cfg)}>
-              保存多路复用配置
+        {/* Section 3: Dry-run Diagnostic Panel */}
+        <div
+          style={{
+            marginTop: 18,
+            padding: '12px 16px',
+            borderRadius: 8,
+            background: '#fafafa',
+            border: '1px solid #f0f0f0',
+          }}
+        >
+          <div style={{ marginBottom: 8 }}>
+            <Typography.Text strong style={{ fontSize: 13 }}>
+              SNI 路由试算
+            </Typography.Text>
+            <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+              仅模拟校验命中结果，不会修改或下发配置
+            </Typography.Text>
+          </div>
+          <Space.Compact style={{ width: '100%', maxWidth: 640 }}>
+            <Input
+              placeholder="输入 TLS SNI 域名试算，如 mqtt.iot.example.com"
+              value={testHost}
+              onChange={(e) => setTestHost(e.target.value)}
+              onPressEnter={() => void runTest()}
+            />
+            <Button loading={testing} onClick={() => void runTest()}>
+              SNI 试算
             </Button>
-          </Col>
-        </Row>
+          </Space.Compact>
 
-        {testResult && (
-          <Alert
-            style={{ marginTop: 12 }}
-            type={testResult.Matched ? 'success' : 'info'}
-            showIcon
-            title={
-              testResult.Matched && testResult.Route
-                ? `命中路由「${testResult.Route.Name}」→ ${targetKindLabels[testResult.Route.TargetKind]} (${testResult.Route.TargetAddr || '默认本机地址'})`
-                : `未命中专用透传（Mux ${testResult.MuxEnabled ? '已启用' : '未启用'}）→ ${testResult.FallbackAction}`
-            }
-          />
-        )}
+          {testResult && (
+            <Alert
+              style={{ marginTop: 12 }}
+              type={testResult.Matched ? 'success' : 'info'}
+              showIcon
+              title={
+                testResult.Matched && testResult.Route
+                  ? `命中路由「${testResult.Route.Name}」→ ${targetKindLabels[testResult.Route.TargetKind]} (${testResult.Route.TargetAddr || '默认本机地址'})`
+                  : `未命中专用透传（Mux ${testResult.MuxEnabled ? '已启用' : '未启用'}）→ ${testResult.FallbackAction}`
+              }
+            />
+          )}
+        </div>
       </Card>
 
       <Card
@@ -327,6 +570,7 @@ export function SNIMuxTab({ onChanged }: { onChanged?: () => void }) {
           loading={loading}
           dataSource={routes}
           pagination={false}
+          scroll={{ x: 760 }}
           columns={[
             {
               title: '名称 / SNI 域名',

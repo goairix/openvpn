@@ -31,14 +31,35 @@ var (
 	sniHostLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
+// EdgeMuxGatewayListener describes one online gateway started with --edge-listen.
+type EdgeMuxGatewayListener struct {
+	GatewayID  string `json:"GatewayID"`
+	Name       string `json:"Name"`
+	ListenAddr string `json:"ListenAddr"`
+}
+
+// SNIMuxRuntimeStatus reports which port-443 SNI mux deployment modes are backed by
+// active process startup flags (-enable-sni-mux on openvpn-admin vs --edge-listen on openvpn-gateway).
+type SNIMuxRuntimeStatus struct {
+	UnifiedReady      bool                     `json:"UnifiedReady"`
+	UnifiedListenAddr string                   `json:"UnifiedListenAddr,omitempty"`
+	UnifiedReason     string                   `json:"UnifiedReason,omitempty"`
+	EdgeGatewayReady  bool                     `json:"EdgeGatewayReady"`
+	EdgeGateways      []EdgeMuxGatewayListener `json:"EdgeGateways,omitempty"`
+	EdgeGatewayReason string                   `json:"EdgeGatewayReason,omitempty"`
+	// LockedMode is non-empty ("unified" or "edge_gateway") when startup flags leave exactly one runnable mode.
+	LockedMode string `json:"LockedMode,omitempty"`
+}
+
 // SNIMuxConfig controls the pure-Go port-443 TLS SNI transparent multiplexer.
 type SNIMuxConfig struct {
-	Enabled             bool   `json:"Enabled"`
-	DeployMode          string `json:"DeployMode"` // "unified" or "edge_gateway"
-	HandshakeTimeoutSec int    `json:"HandshakeTimeoutSec"`
-	MaxHelloBytes       int    `json:"MaxHelloBytes"`
-	LocalWSTunnelAddr   string `json:"LocalWSTunnelAddr,omitempty"`
-	LocalOpenVPNAddr    string `json:"LocalOpenVPNAddr,omitempty"`
+	Enabled             bool                 `json:"Enabled"`
+	DeployMode          string               `json:"DeployMode"` // "unified" or "edge_gateway"
+	HandshakeTimeoutSec int                  `json:"HandshakeTimeoutSec"`
+	MaxHelloBytes       int                  `json:"MaxHelloBytes"`
+	LocalWSTunnelAddr   string               `json:"LocalWSTunnelAddr,omitempty"`
+	LocalOpenVPNAddr    string               `json:"LocalOpenVPNAddr,omitempty"`
+	Runtime             *SNIMuxRuntimeStatus `json:"Runtime,omitempty"`
 }
 
 // NormalizeAndValidate canonicalizes and checks SNIMuxConfig bounds.

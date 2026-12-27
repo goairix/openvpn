@@ -938,6 +938,22 @@ export type SystemOverview = {
   Policy?: OverviewPolicySummary
 }
 
+export type EdgeMuxGatewayListener = {
+  GatewayID: string
+  Name: string
+  ListenAddr: string
+}
+
+export type SNIMuxRuntimeStatus = {
+  UnifiedReady: boolean
+  UnifiedListenAddr?: string
+  UnifiedReason?: string
+  EdgeGatewayReady: boolean
+  EdgeGateways?: EdgeMuxGatewayListener[]
+  EdgeGatewayReason?: string
+  LockedMode?: 'unified' | 'edge_gateway' | ''
+}
+
 export type SNIMuxConfig = {
   Enabled: boolean
   DeployMode: 'unified' | 'edge_gateway'
@@ -945,6 +961,7 @@ export type SNIMuxConfig = {
   MaxHelloBytes: number
   LocalWSTunnelAddr?: string
   LocalOpenVPNAddr?: string
+  Runtime?: SNIMuxRuntimeStatus
 }
 
 export type TLSPassthroughRoute = {

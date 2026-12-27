@@ -178,7 +178,7 @@ func initAdminApp(ctx context.Context, cfg AdminConfig, owner *provider.Lifetime
 	iPsecProfileExporter := modules.ProvideIPsecProfileExporter(client)
 	iPsecService := service4.NewIPsecService(networkConfigRepository, grantRepository, policyUnitOfWork, iPsecProfileExporter)
 	iPsecHandler := network.NewIPsecHandler(iPsecService)
-	edgeMuxService := service4.NewEdgeMuxService(networkConfigRepository, policyUnitOfWork, idGenerator)
+	edgeMuxService := modules.ProvideEdgeMuxService(cfg, networkConfigRepository, policyUnitOfWork, idGenerator, gatewayClusterService)
 	edgeMuxHandler := network.NewEdgeMuxHandler(edgeMuxService)
 	edgeTunnelRepository := modules.ProvideEdgeTunnelRepository(store)
 	hub := modules.ProvideRevTunnelHub()

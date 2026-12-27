@@ -71,11 +71,12 @@ func FromLegacyPolicyStatus(st legacygw.PolicyStatus) gwmodel.PolicyStatus {
 		rt = &r
 	}
 	return gwmodel.PolicyStatus{
-		Version:      st.Version,
-		Digest:       st.Digest,
-		Blocked:      st.Blocked,
-		ConfigPaused: st.ConfigPaused,
-		Isolated:     st.Isolated,
-		Runtime:      rt,
+		Version:           st.Version,
+		Digest:            st.Digest,
+		Blocked:           st.Blocked,
+		ConfigPaused:      st.ConfigPaused,
+		Isolated:          st.Isolated,
+		Runtime:           rt,
+		EdgeMuxListenAddr: st.EdgeMuxListenAddr,
 	}
 }

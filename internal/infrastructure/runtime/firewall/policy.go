@@ -35,6 +35,8 @@ type PolicyStatus struct {
 	Blocked bool
 	// ConfigPaused reports the independent forwarding barrier used during configuration changes.
 	ConfigPaused bool
+	// EdgeMuxListenAddr reports the gateway's active --edge-listen address when started as an edge 443 mux node.
+	EdgeMuxListenAddr string `json:",omitempty"`
 }
 
 // Firewall serializes changes to the managed nftables table on one gateway.
@@ -56,7 +58,9 @@ type Firewall struct {
 	// ApplyMesh reconciles the gateway wg-mesh encrypted backbone interface and cross-gateway routes.
 	ApplyMesh func(context.Context, Snapshot) error
 	// ApplyPBR reconciles Linux policy routing rules/tables and DNS-to-nftables dynamic set injection.
-	ApplyPBR            func(context.Context, Snapshot) error
+	ApplyPBR func(context.Context, Snapshot) error
+	// EdgeMuxListenAddr records the configured --edge-listen address when the gateway hosts edge 443 SNI muxing.
+	EdgeMuxListenAddr   string
 	mu                  sync.Mutex
 	interfaces          Interfaces
 	appliedHooksVersion uint64
@@ -134,6 +138,7 @@ func (f *Firewall) withRuntime(ctx context.Context, status PolicyStatus) PolicyS
 		}
 		status.Runtime = &runtime
 	}
+	status.EdgeMuxListenAddr = strings.TrimSpace(f.EdgeMuxListenAddr)
 	return status
 }
 

@@ -12,6 +12,7 @@ import (
 	gwapp "github.com/goairix/openvpn/internal/application/gateway/service"
 	netapp "github.com/goairix/openvpn/internal/application/network/service"
 	obsapp "github.com/goairix/openvpn/internal/application/observability/service"
+	"github.com/goairix/openvpn/internal/di/provider"
 	gwrepoContract "github.com/goairix/openvpn/internal/domain/gateway/repository"
 	netmodel "github.com/goairix/openvpn/internal/domain/network/model"
 	netrepoContract "github.com/goairix/openvpn/internal/domain/network/repository"
@@ -168,6 +169,53 @@ func ProvideSiteHAService(
 	return netapp.NewSiteHAService(sites, configs, uow, alerts, mgmt.SyncDynamicPolicy, clock)
 }
 
+// ProvideEdgeMuxService constructs EdgeMuxService wired with live process startup capability probing.
+func ProvideEdgeMuxService(
+	cfg provider.AdminConfig,
+	configs netrepoContract.NetworkConfigRepository,
+	uow sharedport.PolicyUnitOfWork,
+	ids sharedport.IDGenerator,
+	cluster *gwapp.GatewayClusterService,
+) *netapp.EdgeMuxService {
+	svc := netapp.NewEdgeMuxService(configs, uow, ids)
+	svc.SetRuntimeProbe(func(ctx context.Context) netmodel.SNIMuxRuntimeStatus {
+		st := netmodel.SNIMuxRuntimeStatus{}
+		if cfg.EnableSNIMux && strings.TrimSpace(cfg.CertPath) != "" {
+			st.UnifiedReady = true
+			st.UnifiedListenAddr = strings.TrimSpace(cfg.ListenAddr)
+		} else if !cfg.EnableSNIMux {
+			st.UnifiedReason = "控制面启动时未开启 -enable-sni-mux 参数，无法挂载单机统一 443 形态"
+		} else {
+			st.UnifiedReason = "控制面未配置 TLS 证书（-tls-cert / -tls-key），无法挂载单机统一 443 形态"
+		}
+		if cluster != nil {
+			edgeGws := cluster.EdgeMuxCapableGateways(ctx)
+			if len(edgeGws) > 0 {
+				st.EdgeGatewayReady = true
+				st.EdgeGateways = make([]netmodel.EdgeMuxGatewayListener, 0, len(edgeGws))
+				for _, g := range edgeGws {
+					st.EdgeGateways = append(st.EdgeGateways, netmodel.EdgeMuxGatewayListener{
+						GatewayID:  g.GatewayID,
+						Name:       g.Name,
+						ListenAddr: g.ListenAddr,
+					})
+				}
+			}
+		}
+		if !st.EdgeGatewayReady {
+			st.EdgeGatewayReason = "集群中未检测到启用 --edge-listen（如 --edge-listen 0.0.0.0:443）参数的在线边缘网关"
+		}
+		switch {
+		case st.UnifiedReady && !st.EdgeGatewayReady:
+			st.LockedMode = netmodel.SNIDeployUnified
+		case !st.UnifiedReady && st.EdgeGatewayReady:
+			st.LockedMode = netmodel.SNIDeployEdgeGateway
+		}
+		return st
+	})
+	return svc
+}
+
 // ProvideEdgeTunnelRepository binds *store.Store to EdgeTunnelRepository.
 func ProvideEdgeTunnelRepository(db *store.Store) netrepoContract.EdgeTunnelRepository {
 	return db
@@ -268,7 +316,7 @@ var NetworkModuleSet = wire.NewSet(
 	ProvideIPsecProfileExporter,
 	netapp.NewIPsecService,
 	nethandler.NewIPsecHandler,
-	netapp.NewEdgeMuxService,
+	ProvideEdgeMuxService,
 	nethandler.NewEdgeMuxHandler,
 	ProvideEdgeTunnelRepository,
 	ProvideRevTunnelHub,
