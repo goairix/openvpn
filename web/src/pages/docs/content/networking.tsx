@@ -942,14 +942,49 @@ export const edgeIngressArticle: WikiArticle = {
     '私网逃逸拦截',
   ],
   headings: [
-    { id: 'edge-sni', title: '1. 端口 443 TLS SNI 透明复用（单端口承载多协议）', level: 2 },
-    { id: 'edge-connector', title: '2. 出向 443 反向连接器与 L7/L4 穿透发布', level: 2 },
-    { id: 'edge-public-guard', title: '3. 零信任模式 vs 受控公开模式安全护栏', level: 2 },
-    { id: 'edge-proxy', title: '4. 托管零信任 HTTP CONNECT / SOCKS5 代理配置与使用', level: 2 },
+    { id: 'edge-why', title: '1. 核心解决什么问题（传统 VPN 的 4 类盲区）', level: 2 },
+    { id: 'edge-sni', title: '2. 端口 443 TLS SNI 透明复用（单端口承载多协议）', level: 2 },
+    { id: 'edge-connector', title: '3. 出向 443 反向连接器与 L7/L4 穿透发布', level: 2 },
+    { id: 'edge-public-guard', title: '4. 零信任模式 vs 受控公开模式安全护栏', level: 2 },
+    { id: 'edge-proxy', title: '5. 托管零信任 HTTP CONNECT / SOCKS5 代理配置与使用', level: 2 },
   ],
   render: () => (
     <>
-      <WikiSection id="edge-sni" title="1. 端口 443 TLS SNI 透明复用（单端口承载多协议）">
+      <WikiSection id="edge-why" title="1. 核心解决什么问题（传统 VPN 的 4 类盲区）">
+        <p>
+          传统 VPN 解决的是「在网络条件允许且终端可安装客户端的前提下，把人连进内网」；但在
+          真实生产与政企/客户现场，经常遇到
+          <strong>连不上、装不了、端口不够用、临时外放不安全</strong>
+          四类痛点。统一边缘入口正是为补齐这最后一公里而设计：
+        </p>
+        <WikiTable
+          columns={['真实网络痛点', '传统做法的局限', '本模块给出的解法']}
+          rows={[
+            [
+              <strong>无公网 IP、禁入站且封死 UDP，终端又不能装 VPN 虚拟网卡</strong>,
+              'OpenVPN/WireGuard 依赖 UDP 或内核态虚拟网卡，严苛政企网或受控容器无法落地',
+              '出向 443 反向连接器（openvpn-sync connector）：纯用户态进程仅发一条出向 WSS 443 长连接，浏览器或单条 openvpn-sync forward 即可零信任接入 L7/L4 服务',
+            ],
+            [
+              <strong>公网防火墙只批了一个 TCP 443 端口</strong>,
+              '管理端 HTTPS、WSTunnel、OpenVPN TCP 与内部自签 TLS（MQTT/Git/K8s）抢端口，七层反代又不得不解密业务 TLS',
+              '443 TLS SNI 透明复用：在 TLS 握手前只读 ClientHello SNI 域名并字节级四层透传，零解密、不接触后端私钥',
+            ],
+            [
+              <strong>业务联调需临时暴露 Webhook 或演示入口</strong>,
+              '手改云安全组/Nginx 容易忘关，自建 frp/ngrok 缺乏身份治理与审计，极易留下长期后门',
+              '默认全零信任；受控公开模式强制叠加来源 CIDR 白名单 + 每 IP 限流 + 自动过期 + 全局 AllowPublicTunnels 一键熔断开关',
+            ],
+            [
+              <strong>curl / git / CI 构建机只需轻量代理，不希望接管整机路由</strong>,
+              '传统 HTTP/SOCKS5 代理缺少账号级细粒度权限，极易被 SSRF 打穿内网私网',
+              '托管零信任 HTTP CONNECT / SOCKS5 代理：个人/服务令牌先鉴权后解析，统一承接授权内网与公网出口，严防 RFC 1918 / 云元数据私网逃逸',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="edge-sni" title="2. 端口 443 TLS SNI 透明复用（单端口承载多协议）">
         <p>
           在防火墙仅开放单一 <WikiCode>TCP 443</WikiCode> 端口的云主机或企业边缘节点上，传统方案
           往往难以同时承载 HTTPS 管理端/ZTNA、WireGuard-over-TLS、OpenVPN TCP 443 以及内部自签 TLS
@@ -994,7 +1029,7 @@ export const edgeIngressArticle: WikiArticle = {
         </ol>
       </WikiSection>
 
-      <WikiSection id="edge-connector" title="2. 出向 443 反向连接器与 L7/L4 穿透发布">
+      <WikiSection id="edge-connector" title="3. 出向 443 反向连接器与 L7/L4 穿透发布">
         <p>
           当远端分支机构、客户机房或隔离 VPC <strong>既无公网 IP 又封禁所有 UDP 端口</strong>
           （甚至禁止安装内核态 WireGuard 虚拟网卡），可在内网运行轻量级纯用户态守护进程{' '}
@@ -1045,7 +1080,7 @@ psql -h 127.0.0.1 -p 15432 -U readonly appdb`}
         />
       </WikiSection>
 
-      <WikiSection id="edge-public-guard" title="3. 零信任模式 vs 受控公开模式安全护栏">
+      <WikiSection id="edge-public-guard" title="4. 零信任模式 vs 受控公开模式安全护栏">
         <WikiCallout tone="warning" title="默认全零信任；公开穿透受全局熔断开关硬约束">
           <p>
             新建穿透服务默认采用 <WikiCode>zero_trust</WikiCode> 零信任鉴权模式。若临时需要对外
@@ -1085,7 +1120,7 @@ psql -h 127.0.0.1 -p 15432 -U readonly appdb`}
         />
       </WikiSection>
 
-      <WikiSection id="edge-proxy" title="4. 托管零信任 HTTP CONNECT / SOCKS5 代理配置与使用">
+      <WikiSection id="edge-proxy" title="5. 托管零信任 HTTP CONNECT / SOCKS5 代理配置与使用">
         <p>
           对于只需让 <WikiCode>curl</WikiCode>、<WikiCode>git</WikiCode>、容器构建机或浏览器
           走零信任通道的场景，可在 <strong>「边缘入口 → 托管零信任代理」</strong> 开启标准 HTTP
@@ -1146,14 +1181,43 @@ export const sdwanRoutingArticle: WikiArticle = {
     '迟滞防抖',
   ],
   headings: [
-    { id: 'sdwan-mesh', title: '1. 多网关 wg-mesh 加密骨干网配置', level: 2 },
-    { id: 'sdwan-pbr', title: '2. 命名多出口与网关级智能分流（PBR）', level: 2 },
-    { id: 'sdwan-priv-guard', title: '3. 私网零逃逸保护与 DNS 动态 nftables 集合机制', level: 2 },
-    { id: 'sdwan-sla', title: '4. 主动链路探测（linkprobe）与 SLA 自动容灾回切', level: 2 },
+    { id: 'sdwan-why', title: '1. 核心解决什么问题（多地域调度与高可用痛点）', level: 2 },
+    { id: 'sdwan-mesh', title: '2. 多网关 wg-mesh 加密骨干网配置', level: 2 },
+    { id: 'sdwan-pbr', title: '3. 命名多出口与网关级智能分流（PBR）', level: 2 },
+    { id: 'sdwan-priv-guard', title: '4. 私网零逃逸保护与 DNS 动态 nftables 集合机制', level: 2 },
+    { id: 'sdwan-sla', title: '5. 主动链路探测（linkprobe）与 SLA 自动容灾回切', level: 2 },
   ],
   render: () => (
     <>
-      <WikiSection id="sdwan-mesh" title="1. 多网关 wg-mesh 加密骨干网配置">
+      <WikiSection id="sdwan-why" title="1. 核心解决什么问题（多地域调度与高可用痛点）">
+        <p>
+          当企业拥有多地域云网关、跨境 SaaS/API 诉求或固定白名单出口要求时，单靠传统 VPN
+          往往陷入「员工频繁切配置、流量一刀切绕路、线路抖动靠人工救火」的困境。轻量级 SD-WAN
+          专注解决以下三类核心问题：
+        </p>
+        <WikiTable
+          columns={['真实网络痛点', '传统做法的局限', '本模块给出的解法']}
+          rows={[
+            [
+              <strong>多地域网关各自为战，员工反复断开切换配置文件</strong>,
+              '想连国内内网切上海配置、调用海外服务切新加坡配置、对接北美 API 再切美西配置，体验割裂',
+              'wg-mesh 加密骨干网：多台网关之间自动建立加密全互联，员工只需就近接入最近网关，跨地域转发由骨干网透明完成',
+            ],
+            [
+              <strong>全局出口一刀切，国内外流量互相干扰且危及内网隔离</strong>,
+              '全局走海外出口导致国内网站变慢、带宽昂贵；让员工在终端手配分流规则又极难运维且易绕过策略',
+              '网关级多出口 PBR：在内核通过 nftables + fwmark + 独立路由表 + DNS 动态集合按域名/GeoIP/CIDR 集中分流，链首 @exit_private 强保内网私网零逃逸',
+            ],
+            [
+              <strong>跨境/多线出口抖动或中断，人工发现慢、盲目切换易震荡</strong>,
+              '等业务报错再手工改路由恢复太慢；简单“单次超时即切换”又会导致主备链路反复翻滚（雪崩抖动）',
+              'linkprobe 主动探测 + 迟滞防抖容灾：按连续故障次数、防抖冷却期与回切裕量自动平滑切备与回切，并沉淀完整切路审计',
+            ],
+          ]}
+        />
+      </WikiSection>
+
+      <WikiSection id="sdwan-mesh" title="2. 多网关 wg-mesh 加密骨干网配置">
         <p>
           在多地域网关部署中（例如华东主网关 + 新加坡边缘网关 + 美西边缘网关），传统模式下用户
           必须手动切换连接配置文件才能换地域出口。进入 <strong>「SD-WAN 组网 → 骨干网拓扑」</strong>{' '}
@@ -1179,7 +1243,7 @@ export const sdwanRoutingArticle: WikiArticle = {
         </ul>
       </WikiSection>
 
-      <WikiSection id="sdwan-pbr" title="2. 命名多出口与网关级智能分流（PBR）">
+      <WikiSection id="sdwan-pbr" title="3. 命名多出口与网关级智能分流（PBR）">
         <p>
           在 <strong>「SD-WAN 组网 → 多出口与分流 (PBR)」</strong> 中，管理员可零客户端改动地实现
           按域名、公网 CIDR、GeoIP 国家或用户/部门的精细化多出口分流：
@@ -1207,7 +1271,7 @@ export const sdwanRoutingArticle: WikiArticle = {
         </ol>
       </WikiSection>
 
-      <WikiSection id="sdwan-priv-guard" title="3. 私网零逃逸保护与 DNS 动态 nftables 集合机制">
+      <WikiSection id="sdwan-priv-guard" title="4. 私网零逃逸保护与 DNS 动态 nftables 集合机制">
         <WikiCallout tone="danger" title="强安全红线：私有与保留网段永远绕过出口分流">
           <p>
             控制面在校验 PBR 规则时会对超网做完整区间重叠检测（拦截 RFC 1918、CGNAT、回环、
@@ -1240,7 +1304,7 @@ ip route show table 101`}
         />
       </WikiSection>
 
-      <WikiSection id="sdwan-sla" title="4. 主动链路探测（linkprobe）与 SLA 自动容灾回切">
+      <WikiSection id="sdwan-sla" title="5. 主动链路探测（linkprobe）与 SLA 自动容灾回切">
         <p>
           在 <strong>「SD-WAN 组网 → 链路 SLA 与容灾」</strong> 中启用主动探测后，网关会周期性
           采集各命名出口 <WikiCode>ProbeTarget</WikiCode> 与骨干对端的滑动窗口 RTT、抖动与丢包率，

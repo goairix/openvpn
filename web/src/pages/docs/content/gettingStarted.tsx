@@ -31,10 +31,33 @@ export const overviewArticle: WikiArticle = {
     <>
       <WikiSection id="quick-entry" title="1. 快速导航">
         <p>
-          <strong>GoAirix OpenVPN</strong> 是基于 Go 1.26（4 层 DDD）与 React 19 构建的企业级零信任
-          VPN 与内网访问控制平台，统一纳管 <strong>OpenVPN 2.6</strong>、<strong>WireGuard</strong>
-          、<strong>原生 IPsec / IKEv2</strong> 与 <strong>无客户端 ZTNA 应用网关</strong>。
+          <strong>GoAirix OpenVPN</strong> 是基于 Go 1.26（4 层 DDD）与 React 19
+          构建的企业级零信任网络接入与调度平台，不止于传统远程拨号 VPN——它在统一纳管{' '}
+          <strong>OpenVPN 2.6</strong>、<strong>WireGuard</strong>、
+          <strong>原生 IPsec / IKEv2</strong> 与 <strong>无客户端 ZTNA</strong> 的基础上，进一步提供{' '}
+          <strong>统一边缘入口（443 SNI 复用 / 出向反向穿透 / 托管代理）</strong> 与{' '}
+          <strong>轻量级 SD-WAN（wg-mesh 骨干网 / 多出口 PBR / 链路 SLA 自动容灾）</strong>。
         </p>
+        <WikiTable
+          columns={['能力板块', '最主要解决的真实网络问题', '典型场景']}
+          rows={[
+            [
+              <strong>传统多协议 VPN + ZTNA</strong>,
+              '解决「人连进内网」与最小权限逐包隔离，淘汰粗放共享网段与明文跳板',
+              '日常办公接入云 VPC、多分支内网、Web 监控看板免客户端访问',
+            ],
+            [
+              <strong>统一边缘入口（443 复用 / 反向穿透 / 托管代理）</strong>,
+              '解决「无公网 IP、禁入站与 UDP、终端禁装 VPN 客户端、单一 443 端口复用、临时外放风险高、CLI/CI 需轻量受控代理」的接入最后一公里难题',
+              '银行/政企严苛防火墙机房穿透、单 443 端口透传 MQTT/Git、48h 限时 Webhook、curl/git 零信任代理',
+            ],
+            [
+              <strong>轻量级 SD-WAN（wg-mesh / 多出口 PBR / SLA 容灾）</strong>,
+              '解决「多地域网关各自为战需频繁换配置、全局出口一刀切绕路且易危及内网、跨境线路抖动中断靠人工救火」的流量调度与高可用难题',
+              '国内就近接入 + AI/GitHub 走新加坡 + 白名单 API 走美西 + 国内直出 + 主链路劣化自动切备',
+            ],
+          ]}
+        />
         <WikiQuickCards
           onNavigate={onNavigate}
           items={[
@@ -45,22 +68,22 @@ export const overviewArticle: WikiArticle = {
               desc: '内核检查、全端口矩阵、Compose 生产启动与 5 分钟完成首个客户端联通。',
             },
             {
-              slug: 'integrations',
-              tag: '中间件集成',
-              title: '外部中间件对接指南',
-              desc: '外部 PostgreSQL、S3/MinIO、LDAP/AD、OIDC/SCIM、Prometheus、SIEM 与 Nginx 反代。',
+              slug: 'edge-ingress',
+              tag: '边缘入口',
+              title: '443 SNI 复用、反向穿透与托管代理',
+              desc: '无公网 IP 出向 443 穿透、单端口多协议透传、受控公开熔断与防私网逃逸代理。',
             },
             {
-              slug: 'dataplane-firewall',
-              tag: '硬核原理',
-              title: '防火墙与在线撤权原理',
-              desc: '深入解析 table inet 双向逐包校验、撤权熔断隔离、NAT/路由转发与 tc QoS。',
+              slug: 'sdwan-routing',
+              tag: 'SD-WAN 组网',
+              title: 'wg-mesh 骨干、多出口 PBR 与 SLA 容灾',
+              desc: '多地域加密骨干互联、网关级域名/GeoIP/CIDR 智能分流与迟滞防抖自动切路。',
             },
             {
               slug: 'case-1-vpc',
               tag: '实战组网',
-              title: '6 大实战组网案例',
-              desc: '单云 VPC、多分支 Site HA、192.168.1.0/24 映射、跨国抗封锁、零信任闭环与家庭 PVE 全内网。',
+              title: '8 大实战组网案例',
+              desc: '涵盖单云 VPC、多分支 HA、重叠映射、跨国抗封锁、零信任闭环、家庭 PVE、443 反向穿透与 SD-WAN 多出口容灾。',
             },
           ]}
         />
@@ -80,6 +103,20 @@ export const overviewArticle: WikiArticle = {
               '纯 Go RFC 1035 私有 DNS 代理（:53 权限感知 Split-Horizon + 查询审计）；/ztna/<app-id>/ HTTP & WebSocket 零客户端应用网关（实时授权、Cookie 剥离、反 SSRF）',
               <>
                 <WikiCode>openvpn-admin</WikiCode> + <WikiCode>openvpn-gateway</WikiCode>
+              </>,
+            ],
+            [
+              <strong>统一边缘入口与反向穿透</strong>,
+              '端口 443 TLS SNI 零解密透明复用；无公网 IP 出向 WSS 443 反向连接器（零信任 L7/L4 + 限时限流一键熔断受控公开模式）；托管零信任 HTTP CONNECT / SOCKS5 代理（防私网逃逸）',
+              <>
+                <WikiCode>openvpn-admin</WikiCode> + <WikiCode>openvpn-sync</WikiCode>
+              </>,
+            ],
+            [
+              <strong>轻量级 SD-WAN 与智能分流</strong>,
+              '多网关 wg-mesh 加密骨干网（0600 本地密钥 + 默认拒绝）；命名多出口（唯一 fwmark + Linux 路由表 101–249）；DNS→nftables 动态分流（@exit_private 强豁免）；linkprobe + 迟滞防抖 SLA 自动容灾',
+              <>
+                <WikiCode>openvpn-gateway</WikiCode> + <WikiCode>openvpn-admin</WikiCode>
               </>,
             ],
             [
