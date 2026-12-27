@@ -16,7 +16,8 @@ All notable changes to **GoAirix OpenVPN** are documented in this file.
   - **多网关 WireGuard 加密全互联骨干（`wg-mesh`）**：自动化密钥分发、跨区域全互联/Hub-Spoke 拓扑编排与内核接口生命周期管理。
   - **多出口池与动态策略路由（PBR）**：按目标 CIDR、域名后缀、GeoIP 国家/地区或特定源用户/部门将流量精准分流至直连、指定区域出口网关或隧道；支持 DNS 回答自动注入内核 `nftables` 动态集合、规则优先级、回退策略与在线路径模拟。
   - **链路 SLA 主动探测与迟滞自动切流**：网关侧持续采集 RTT、抖动与丢包指标，按迟滞窗口自动触发主备出口故障切换与平滑回切，并支持管理员人工切流与事件审计。
-- **数据层、AI 运维与文档**
+- **数据层、客户端自更新、AI 运维与文档**
+  - **CLI 与 Skill 联动自更新机制（`openvpn-sync upgrade`）**：新增 `openvpn-sync upgrade`（支持 `-check`、`-version`、`-mirror`、`-from-server`、`-with-skill` / `-skill-only`），强制下载校验 `SHA256SUMS.txt` 后原子替换当前二进制并联动同步 `skills/vpn-ops/SKILL.md`；控制面在所有 `/api/` 响应附带 `X-GoAirix-Version` 并支持 `-client-releases-dir` 内网镜像分发（`/api/client-releases`），CLI/MCP 与管理端连接器列表自动提示版本漂移。
   - SQLite / PostgreSQL 新增幂等迁移脚本 `011`–`012`，覆盖边缘入口、连接器、穿透服务、托管代理、访问日志与 SD-WAN 骨干/出口/PBR/SLA 指标表。
   - `openvpn-sync mcp` 新增边缘访问日志查询工具 `vpn_query_edge_access_logs`（只读工具集扩充至 16 个，运维写模式 19 个），并同步更新 `skills/vpn-ops/SKILL.md` 新增边缘穿透排查与 SD-WAN 分流/SLA 排障 SOP。
   - 站内 Wiki 与 `README.md` 新增「边缘入口与反向穿透」「SD-WAN 与智能分流」完整运维专题、核心痛点对比定位及案例 7–8 实战组网图解。

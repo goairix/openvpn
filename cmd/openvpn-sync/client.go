@@ -8,14 +8,22 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo"
 )
 
 type apiClient struct {
-	baseURL string
-	token   string
-	http    *http.Client
+	baseURL       string
+	token         string
+	http          *http.Client
+	verMu         sync.RWMutex
+	serverVersion string
+	warnOnce      sync.Once
+	warnOut       io.Writer
 }
 
 func newAPIClient(baseURL, token string, insecure bool, timeout time.Duration) *apiClient {
@@ -31,7 +39,38 @@ func newAPIClient(baseURL, token string, insecure bool, timeout time.Duration) *
 		baseURL: strings.TrimRight(baseURL, "/"),
 		token:   token,
 		http:    &http.Client{Timeout: timeout, Transport: tr},
+		warnOut: os.Stderr,
 	}
+}
+
+func (c *apiClient) observeServerVersion(resp *http.Response) {
+	if resp == nil {
+		return
+	}
+	sv := strings.TrimSpace(resp.Header.Get("X-GoAirix-Version"))
+	if sv == "" {
+		return
+	}
+	c.verMu.Lock()
+	c.serverVersion = sv
+	c.verMu.Unlock()
+	if os.Getenv("OPENVPN_SYNC_NO_UPDATE_NOTICE") == "1" {
+		return
+	}
+	if isVersionOutdated(buildinfo.Version, sv) {
+		c.warnOnce.Do(func() {
+			if c.warnOut != nil {
+				fmt.Fprintf(c.warnOut, "[openvpn-sync] 提示: 服务端版本为 %s，当前客户端为 %s，建议执行 \"openvpn-sync upgrade\" 升级（含 vpn-ops Skill 同步）。\n",
+					normalizeTag(sv), normalizeTag(buildinfo.Version))
+			}
+		})
+	}
+}
+
+func (c *apiClient) ServerVersion() string {
+	c.verMu.RLock()
+	defer c.verMu.RUnlock()
+	return c.serverVersion
 }
 
 func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody, out any) error {
@@ -57,6 +96,7 @@ func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody, ou
 		return err
 	}
 	defer resp.Body.Close()
+	c.observeServerVersion(resp)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return err
@@ -94,6 +134,7 @@ func (c *apiClient) doProfile(ctx context.Context, path string, reqBody any) (pr
 		return profileDelivery{}, err
 	}
 	defer resp.Body.Close()
+	c.observeServerVersion(resp)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return profileDelivery{}, err

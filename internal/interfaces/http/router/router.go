@@ -30,6 +30,8 @@ type Deps struct {
 	MutationMu            *sync.Mutex
 	TrustedProxies        []netip.Prefix
 	StaticDir             string
+	ServerVersion         string
+	ClientReleasesDir     string
 	SessionHandler        *authhandler.SessionHandler
 	APITokenHandler       *authhandler.APITokenHandler
 	WebAuthnHandler       *authhandler.WebAuthnHandler
@@ -819,10 +821,13 @@ func New(d Deps) http.Handler {
 		route("POST /api/syslog/test", d.SyslogHandler.Test)
 	}
 
+	// Authenticated client CLI / skill release mirror endpoints (session, gax_me_*, gax_sa_*, or gax_cn_*).
+	registerClientReleasesRoutes(mux, d, clientIP)
+
 	// Static SPA fallback.
 	mux.HandleFunc("GET /", serveAssets(d.StaticDir))
 
-	var root http.Handler = middleware.SecurityHeaders(middleware.RealmGuard(mux))
+	var root http.Handler = versionHeaderMiddleware(d.ServerVersion, middleware.SecurityHeaders(middleware.RealmGuard(mux)))
 
 	// Edge tunnel L7 PublicHost routing runs inside ZTNA so ZTNA apps ALWAYS take precedence.
 	if d.EdgeTunnelHandler != nil {

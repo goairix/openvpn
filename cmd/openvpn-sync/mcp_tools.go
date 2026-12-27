@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo"
 )
 
 func buildMCPTools() []mcpToolDef {
@@ -32,8 +34,30 @@ func buildMCPTools() []mcpToolDef {
 			Annotations: ro,
 			Handler: func(ctx context.Context, c *apiClient, _ map[string]any) (any, error) {
 				var out any
-				err := c.doJSON(ctx, http.MethodGet, "/api/overview", nil, &out)
-				return out, err
+				if err := c.doJSON(ctx, http.MethodGet, "/api/overview", nil, &out); err != nil {
+					return nil, err
+				}
+				if m, ok := out.(map[string]any); ok {
+					sv := c.ServerVersion()
+					if sv == "" {
+						if proc, ok := m["Process"].(map[string]any); ok {
+							if v, ok := proc["Version"].(string); ok {
+								sv = v
+							}
+						}
+					}
+					outdated := isVersionOutdated(buildinfo.Version, sv)
+					clientMeta := map[string]any{
+						"client_version":   normalizeTag(buildinfo.Version),
+						"server_version":   normalizeTag(sv),
+						"update_available": outdated,
+					}
+					if outdated {
+						clientMeta["upgrade_command"] = "openvpn-sync upgrade"
+					}
+					m["_client"] = clientMeta
+				}
+				return out, nil
 			},
 		},
 		{

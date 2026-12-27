@@ -25,6 +25,7 @@ type config struct {
 	metricsTokenFile     string
 	historyRetentionDays int
 	enableSNIMux         bool
+	clientReleasesDir    string
 	printDesiredVersion  bool
 }
 
@@ -45,6 +46,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.metricsTokenFile, "metrics-token-file", "", "optional Bearer token file (>=16 bytes) protecting /metrics")
 	flag.IntVar(&cfg.historyRetentionDays, "history-retention-days", 90, "days to retain VPN session history records")
 	flag.BoolVar(&cfg.enableSNIMux, "enable-sni-mux", false, "enable port-443 TLS SNI transparent multiplexing in front of the HTTPS listener")
+	flag.StringVar(&cfg.clientReleasesDir, "client-releases-dir", "", "optional directory containing verified openvpn-sync release archives and SHA256SUMS.txt for offline/intranet self-upgrades")
 	flag.BoolVar(&cfg.printDesiredVersion, "print-desired-version", false, "print the latest desired policy version from the configured database and exit")
 	flag.Parse()
 	return cfg

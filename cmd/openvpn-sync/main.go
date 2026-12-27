@@ -45,6 +45,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return runForwardCmd(ctx, args[1:], stdout, stderr)
 	case "mcp":
 		return runMCPCmd(ctx, args[1:], stdout, stderr)
+	case "upgrade":
+		return runUpgradeCmd(ctx, args[1:], stdout, stderr)
 	case "version", "-v", "--version":
 		fmt.Fprintln(stdout, buildinfo.FormatLine("openvpn-sync"))
 		return 0
@@ -59,7 +61,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: openvpn-sync <sync|status|check|probe|tunnel|connector|forward|mcp|version> [flags]")
+	fmt.Fprintln(w, "Usage: openvpn-sync <sync|status|check|probe|tunnel|connector|forward|mcp|upgrade|version> [flags]")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Commands:")
 	fmt.Fprintln(w, "  sync       Sync OpenVPN (.ovpn) and/or WireGuard (.conf) configs (auto-renewing expiring certs & drifted WG routes)")
@@ -70,6 +72,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  connector  Run an outbound HTTPS 443 reverse tunnel agent for zero-public-IP internal services")
 	fmt.Fprintln(w, "  forward    Forward a local TCP port to an authorized L4 reverse tunnel service over HTTPS 443")
 	fmt.Fprintln(w, "  mcp        Run a stdio MCP (Model Context Protocol) server for AI-assisted VPN diagnostics and governance")
+	fmt.Fprintln(w, "  upgrade    Self-update openvpn-sync (and optionally vpn-ops SKILL.md) with SHA-256 verification")
 	fmt.Fprintln(w, "  version    Print CLI version")
 }
 

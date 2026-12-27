@@ -8,6 +8,7 @@ import (
 
 	"github.com/goairix/openvpn/internal/di/modules"
 	"github.com/goairix/openvpn/internal/di/provider"
+	"github.com/goairix/openvpn/internal/infrastructure/pkg/buildinfo"
 	accesshandler "github.com/goairix/openvpn/internal/interfaces/http/handler/access"
 	authhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/auth"
 	credhandler "github.com/goairix/openvpn/internal/interfaces/http/handler/credential"
@@ -80,6 +81,8 @@ func ProvideRouterDeps(
 		MutationMu:            mutationMu,
 		TrustedProxies:        trusted,
 		StaticDir:             cfg.StaticDir,
+		ServerVersion:         buildinfo.Version,
+		ClientReleasesDir:     cfg.ClientReleasesDir,
 		SessionHandler:        sessionHandler,
 		APITokenHandler:       apiTokenHandler,
 		WebAuthnHandler:       webAuthnHandler,

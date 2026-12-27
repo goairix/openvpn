@@ -41,6 +41,7 @@ func run(cfg config) error {
 		MetricsTokenFile:     cfg.metricsTokenFile,
 		HistoryRetentionDays: cfg.historyRetentionDays,
 		EnableSNIMux:         cfg.enableSNIMux,
+		ClientReleasesDir:    cfg.clientReleasesDir,
 		DefaultLDAP:          defaultLDAP,
 	})
 	if err != nil {

@@ -34,6 +34,7 @@ type AdminConfig struct {
 	MetricsTokenFile     string
 	HistoryRetentionDays int
 	EnableSNIMux         bool
+	ClientReleasesDir    string
 	DefaultLDAP          idmodel.LDAPConfig
 }
 

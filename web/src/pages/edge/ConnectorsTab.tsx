@@ -40,6 +40,7 @@ export function ConnectorsTab() {
     PortRangeEnd: 39999,
   })
   const [connectors, setConnectors] = useState<EdgeConnector[]>([])
+  const [serverVersion, setServerVersion] = useState('')
   const [services, setServices] = useState<TunnelService[]>([])
   const [serviceFilter, setServiceFilter] = useState<'all' | 'l7' | 'l4' | 'public'>('all')
   const [loading, setLoading] = useState(true)
@@ -68,15 +69,17 @@ export function ConnectorsTab() {
     setLoading(true)
     setErr('')
     try {
-      const [connsRes, svcsRes] = await Promise.all([
-        request('edge/connectors').then(
-          (r) => r.json() as Promise<{ Connectors?: EdgeConnector[] }>,
-        ),
+      const [connsResp, svcsRes] = await Promise.all([
+        request('edge/connectors').then(async (r) => ({
+          version: r.headers.get('X-GoAirix-Version') || '',
+          body: (await r.json()) as { Connectors?: EdgeConnector[] },
+        })),
         request('edge/tunnel-services').then(
           (r) => r.json() as Promise<{ Services?: TunnelService[] }>,
         ),
       ])
-      setConnectors(connsRes.Connectors || [])
+      setServerVersion(connsResp.version)
+      setConnectors(connsResp.body.Connectors || [])
       setServices(svcsRes.Services || [])
       if (isSuper) {
         const polRes = (await request('edge/tunnels/policy').then((r) =>
@@ -322,12 +325,26 @@ export function ConnectorsTab() {
             },
             {
               title: '出口 IP / 版本',
-              render: (_, c) => (
-                <div>
-                  <div>{c.LastRemoteIP || '-'}</div>
-                  <Typography.Text type="secondary">{c.LastVersion || '-'}</Typography.Text>
-                </div>
-              ),
+              render: (_, c) => {
+                const normalize = (v: string) => v.trim().replace(/^v/i, '')
+                const outdated =
+                  Boolean(serverVersion) &&
+                  Boolean(c.LastVersion) &&
+                  normalize(c.LastVersion || '') !== normalize(serverVersion)
+                return (
+                  <div>
+                    <div>{c.LastRemoteIP || '-'}</div>
+                    <Space size={6} wrap>
+                      <Typography.Text type="secondary">{c.LastVersion || '-'}</Typography.Text>
+                      {outdated && (
+                        <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                          可升级至 v{normalize(serverVersion)}
+                        </Tag>
+                      )}
+                    </Space>
+                  </div>
+                )
+              },
             },
             { title: '活跃流', dataIndex: 'ActiveStreams' },
             {

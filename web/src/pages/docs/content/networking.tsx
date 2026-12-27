@@ -1103,6 +1103,18 @@ openvpn-sync forward -server https://vpn.example.com -listen 127.0.0.1:15432 svc
 # 另开终端直接连本机端口即可安全访问远端隔离数据库：
 psql -h 127.0.0.1 -p 15432 -U readonly appdb`}
         />
+        <WikiCallout tone="tip" title="openvpn-sync CLI / 连接器 / vpn-ops Skill 一体化升级">
+          控制面在所有 API 响应头返回 <WikiCode>X-GoAirix-Version</WikiCode>
+          ，当客户端或连接器版本落后时会自动提示升级。执行 <WikiCode>
+            openvpn-sync upgrade
+          </WikiCode>{' '}
+          可自动校验 <WikiCode>SHA256SUMS.txt</WikiCode>、原子替换二进制并同步更新{' '}
+          <WikiCode>~/.agents/skills/vpn-ops/SKILL.md</WikiCode>；无法直连 GitHub
+          的隔离内网主机可在控制面配置 <WikiCode>-client-releases-dir</WikiCode> 后使用{' '}
+          <WikiCode>openvpn-sync upgrade -from-server -server https://... -token-file ...</WikiCode>
+          （也支持 <WikiCode>-mirror</WikiCode> 私有镜像源、<WikiCode>-check</WikiCode> 仅检测与{' '}
+          <WikiCode>-skill-only</WikiCode> 仅同步 Skill）。
+        </WikiCallout>
       </WikiSection>
 
       <WikiSection id="edge-public-guard" title="4. 零信任模式 vs 受控公开模式安全护栏">
