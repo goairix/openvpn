@@ -32,7 +32,7 @@ func versionHeaderMiddleware(version string, next http.Handler) http.Handler {
 func registerClientReleasesRoutes(mux *http.ServeMux, d Deps, clientIP func(*http.Request) string) {
 	authenticate := func(r *http.Request) bool {
 		ip := clientIP(r)
-		if d.EdgeTunnelHandler != nil && d.EdgeTunnelHandler.AuthenticateConnectorBearer(r, ip) {
+		if d.EdgeTunnelHandler != nil && d.EdgeTunnelHandler.AuthenticateConnectorBearer(r) {
 			return true
 		}
 		authz := strings.TrimSpace(r.Header.Get("Authorization"))

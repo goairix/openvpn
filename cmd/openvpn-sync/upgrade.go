@@ -163,6 +163,11 @@ func executeUpgrade(ctx context.Context, opts upgradeOptions) (upgradeResult, er
 	if opts.fromServer && strings.TrimSpace(opts.mirror) != "" {
 		return upgradeResult{}, errors.New("-from-server and -mirror cannot be used together")
 	}
+	if strings.TrimSpace(opts.version) != "" {
+		if _, ok := parseSemVer(opts.version); !ok {
+			return upgradeResult{}, fmt.Errorf("invalid -version %q (expected SemVer like v1.3.0)", opts.version)
+		}
+	}
 
 	targetOS := opts.goos
 	if targetOS == "" {
@@ -210,9 +215,14 @@ func executeUpgrade(ctx context.Context, opts upgradeOptions) (upgradeResult, er
 	if opts.check {
 		return res, nil
 	}
-	if !updateNeeded && !opts.force && !opts.skillOnly && !(opts.withSkill && !skillExists) {
-		res.Message = fmt.Sprintf("当前已是最新版本 %s（如需强制重装或刷新 Skill，请加 -force）", res.CurrentVersion)
-		return res, nil
+	skipBinary := opts.skillOnly
+	if !updateNeeded && !opts.force && !opts.skillOnly {
+		if opts.withSkill && shouldSyncSkill {
+			skipBinary = true
+		} else {
+			res.Message = fmt.Sprintf("当前已是最新版本 %s（如需强制重装或刷新 Skill，请加 -force 或 -skill-only）", res.CurrentVersion)
+			return res, nil
+		}
 	}
 
 	if plan.sumsURL == "" || plan.archiveURL == "" {
@@ -251,8 +261,8 @@ func executeUpgrade(ctx context.Context, opts upgradeOptions) (upgradeResult, er
 		return res, fmt.Errorf("extract %s: %w", plan.archiveName, err)
 	}
 
-	// 4. Atomically replace binary unless -skill-only.
-	if !opts.skillOnly {
+	// 4. Atomically replace binary unless -skill-only or only refreshing skill.
+	if !skipBinary {
 		if len(binBytes) == 0 {
 			return res, fmt.Errorf("archive %s does not contain %s", plan.archiveName, binName)
 		}
@@ -410,16 +420,22 @@ func resolveMirrorPlan(ctx context.Context, client *http.Client, mirrorBase, req
 	}, nil
 }
 
+var githubRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
 func resolveGitHubPlan(ctx context.Context, client *http.Client, repo, requestedVersion, targetOS, targetArch string) (resolvedUpgradePlan, error) {
 	repo = strings.Trim(strings.TrimSpace(repo), "/")
-	if !strings.Contains(repo, "/") {
+	if !githubRepoPattern.MatchString(repo) {
 		return resolvedUpgradePlan{}, fmt.Errorf("invalid GitHub repo %q (expected owner/name)", repo)
 	}
 	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(githubAPIBase, "/"), repo)
 	if tag := normalizeTag(requestedVersion); tag != "" {
 		apiURL = fmt.Sprintf("%s/repos/%s/releases/tags/%s", strings.TrimRight(githubAPIBase, "/"), repo, tag)
 	}
-	raw, err := fetchUpgradeBytes(ctx, client, apiURL, "", 4<<20)
+	ghToken := strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+	if ghToken == "" {
+		ghToken = strings.TrimSpace(os.Getenv("GH_TOKEN"))
+	}
+	raw, err := fetchUpgradeBytes(ctx, client, apiURL, ghToken, 4<<20)
 	if err != nil {
 		return resolvedUpgradePlan{}, fmt.Errorf("query GitHub release %s: %w", apiURL, err)
 	}

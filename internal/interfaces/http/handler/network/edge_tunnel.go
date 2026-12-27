@@ -199,7 +199,7 @@ func (h *EdgeTunnelHandler) HandleConnectorWS(w http.ResponseWriter, r *http.Req
 }
 
 // AuthenticateConnectorBearer reports whether r carries a valid outbound connector Bearer token (gax_cn_*).
-func (h *EdgeTunnelHandler) AuthenticateConnectorBearer(r *http.Request, clientIP string) bool {
+func (h *EdgeTunnelHandler) AuthenticateConnectorBearer(r *http.Request) bool {
 	if h == nil || h.svc == nil {
 		return false
 	}
@@ -208,11 +208,8 @@ func (h *EdgeTunnelHandler) AuthenticateConnectorBearer(r *http.Request, clientI
 		return false
 	}
 	token := strings.TrimSpace(authz[len("bearer "):])
-	if !strings.HasPrefix(token, "gax_cn_") {
-		return false
-	}
-	_, _, err := h.svc.AuthenticateConnector(r.Context(), token, clientIP, strings.TrimSpace(r.Header.Get("X-Connector-Version")))
-	return err == nil
+	_, ok, err := h.svc.VerifyConnectorToken(r.Context(), token)
+	return err == nil && ok
 }
 
 // HandlePersonalForward handles GET /api/me/tunnels/{id}/forward (zero-trust L4 WebSocket stream forwarding).

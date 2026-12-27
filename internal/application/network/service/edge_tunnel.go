@@ -275,18 +275,30 @@ func (s *EdgeTunnelService) DeleteConnector(ctx context.Context, actorID, id str
 	return nil
 }
 
-// AuthenticateConnector verifies a raw gax_cn_* token and returns the connector and its active target allowlist.
-func (s *EdgeTunnelService) AuthenticateConnector(ctx context.Context, rawToken, remoteIP, version string) (netmodel.EdgeConnector, []ConnectorTargetSpec, error) {
+// VerifyConnectorToken validates a raw gax_cn_* token without mutating connector telemetry.
+func (s *EdgeTunnelService) VerifyConnectorToken(ctx context.Context, rawToken string) (netmodel.EdgeConnector, bool, error) {
 	rawToken = strings.TrimSpace(rawToken)
 	if !strings.HasPrefix(rawToken, "gax_cn_") {
-		return netmodel.EdgeConnector{}, nil, sharederr.ErrUnauthorized.WithMessage("无效的连接器令牌")
+		return netmodel.EdgeConnector{}, false, nil
 	}
 	wantHash := HashConnectorToken(rawToken)
 	conn, found, err := s.tunnels.LookupConnectorByTokenHash(ctx, wantHash)
 	if err != nil {
-		return netmodel.EdgeConnector{}, nil, err
+		return netmodel.EdgeConnector{}, false, err
 	}
 	if !found || !conn.Enabled || subtle.ConstantTimeCompare([]byte(conn.TokenHash), []byte(wantHash)) != 1 {
+		return netmodel.EdgeConnector{}, false, nil
+	}
+	return conn, true, nil
+}
+
+// AuthenticateConnector verifies a raw gax_cn_* token and returns the connector and its active target allowlist.
+func (s *EdgeTunnelService) AuthenticateConnector(ctx context.Context, rawToken, remoteIP, version string) (netmodel.EdgeConnector, []ConnectorTargetSpec, error) {
+	conn, ok, err := s.VerifyConnectorToken(ctx, rawToken)
+	if err != nil {
+		return netmodel.EdgeConnector{}, nil, err
+	}
+	if !ok {
 		return netmodel.EdgeConnector{}, nil, sharederr.ErrUnauthorized.WithMessage("连接器令牌无效或已停用")
 	}
 	_ = s.tunnels.TouchConnectorTelemetry(ctx, conn.ID, remoteIP, version, s.now())

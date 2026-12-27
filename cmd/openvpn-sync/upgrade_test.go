@@ -315,3 +315,17 @@ func TestAPIClientVersionDriftNoticeFiresOnce(t *testing.T) {
 		t.Fatalf("expected exactly 1 version drift notice, got %d (%q)", count, warnBuf.String())
 	}
 }
+
+func TestExecuteUpgradeRejectsInvalidVersionAndRepo(t *testing.T) {
+	if _, err := executeUpgrade(context.Background(), upgradeOptions{
+		version: "../../etc/passwd",
+		repo:    "goairix/openvpn",
+	}); err == nil || !strings.Contains(err.Error(), "invalid -version") {
+		t.Fatalf("expected invalid -version error, got %v", err)
+	}
+	if _, err := executeUpgrade(context.Background(), upgradeOptions{
+		repo: "goairix/openvpn/../../evil",
+	}); err == nil || !strings.Contains(err.Error(), "invalid GitHub repo") {
+		t.Fatalf("expected invalid GitHub repo error, got %v", err)
+	}
+}

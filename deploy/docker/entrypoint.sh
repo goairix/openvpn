@@ -63,6 +63,12 @@ case "${1:-}" in
     if [ -n "${HISTORY_RETENTION_DAYS:-}" ]; then
       extra_args+=(-history-retention-days "$HISTORY_RETENTION_DAYS")
     fi
+    if [ "${ENABLE_SNI_MUX:-}" = "true" ] || [ "${ENABLE_SNI_MUX:-}" = "1" ]; then
+      extra_args+=(-enable-sni-mux)
+    fi
+    if [ -n "${CLIENT_RELEASES_DIR:-}" ]; then
+      extra_args+=(-client-releases-dir "$CLIENT_RELEASES_DIR")
+    fi
     if test -f /run/input-secrets/encryption-key && test -s /run/input-secrets/encryption-key; then
       install -m 0600 -o 10001 -g 10001 /run/input-secrets/encryption-key /run/admin-private/encryption-key
       extra_args+=(-encryption-key-file /run/admin-private/encryption-key)
@@ -114,7 +120,11 @@ case "${1:-}" in
     trap 'exit 0' TERM INT
     tail -n 0 -F /run/supervisor/openvpn.log /run/supervisor/charon.log 2>/dev/null &
     tail_pid="$!"
-    openvpn-gateway serve tun-vpn /run/openvpn-management/gateway.sock \
+    gw_extra_args=()
+    if [ -n "${EDGE_LISTEN:-}" ]; then
+      gw_extra_args+=(--edge-listen "$EDGE_LISTEN")
+    fi
+    openvpn-gateway serve "${gw_extra_args[@]}" tun-vpn /run/openvpn-management/gateway.sock \
       /var/lib/openvpn-management "$OPENVPN_PUBLIC_HOST" &
     children+=("$!")
     ready=false

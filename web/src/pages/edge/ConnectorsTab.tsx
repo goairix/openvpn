@@ -29,6 +29,31 @@ import { errorMessage } from '@/api/client'
 import { useSession } from '@/auth/sessionContext'
 import { useAdminData } from '@/layout/useAdminState'
 
+function parseSemVer(raw: string): [number, number, number, string] | null {
+  const s = raw.trim().replace(/^v/i, '').split('+')[0]
+  const dash = s.indexOf('-')
+  const core = dash >= 0 ? s.slice(0, dash) : s
+  const pre = dash >= 0 ? s.slice(dash + 1) : ''
+  const parts = core.split('.')
+  if (parts.length !== 3) return null
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN))
+  if (nums.some((n) => Number.isNaN(n))) return null
+  return [nums[0], nums[1], nums[2], pre]
+}
+
+function isOlderSemVer(current: string, target: string): boolean {
+  const a = parseSemVer(current)
+  const b = parseSemVer(target)
+  if (!a || !b) return false
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i]
+  }
+  if (a[3] === b[3]) return false
+  if (!a[3]) return false
+  if (!b[3]) return true
+  return a[3] < b[3]
+}
+
 export function ConnectorsTab() {
   const { me, request } = useSession()
   const { data: adminData } = useAdminData()
@@ -330,7 +355,7 @@ export function ConnectorsTab() {
                 const outdated =
                   Boolean(serverVersion) &&
                   Boolean(c.LastVersion) &&
-                  normalize(c.LastVersion || '') !== normalize(serverVersion)
+                  isOlderSemVer(c.LastVersion || '', serverVersion)
                 return (
                   <div>
                     <div>{c.LastRemoteIP || '-'}</div>
